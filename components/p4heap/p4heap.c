@@ -47,10 +47,12 @@ static uint32_t s_tag_overflow;
  * for a block we allocated through p4heap_alloc_*_tagged. An untagged
  * heap_caps_malloc block guarantees only its own (smaller) chunk header, and
  * for an mmapped block that read can land on an unmapped page. Keep an explicit
- * set of tagged user pointers instead of sniffing a magic value. */
-#define P4HEAP_TAGGED_MAX 64
-static void *s_tagged_ptrs[P4HEAP_TAGGED_MAX];
+ * set of tagged user pointers instead of sniffing a magic value. The set is a
+ * PSRAM array: the editor alone can hold hundreds of tagged line buffers, so a
+ * fixed table would overflow and silently mis-tag a block. */
+static void **s_tagged_ptrs = NULL;
 static size_t s_tagged_count;
+static size_t s_tagged_cap;
 
 /** Bytes currently used in the pool selected by @p caps. */
 static size_t p4heap_pool_used(uint32_t caps)
@@ -133,16 +135,42 @@ static void p4heap_tag_note(const char *tag, ptrdiff_t delta)
     }
 }
 
-static void p4heap_tag_register(void *user_ptr)
+static bool p4heap_tag_grow(size_t need)
+{
+    void **grown;
+    size_t cap;
+
+    if (need <= s_tagged_cap) {
+        return true;
+    }
+    cap = s_tagged_cap ? s_tagged_cap * 2 : 64;
+    if (cap < need) {
+        cap = need;
+    }
+    grown = p4heap_alloc_psram(cap * sizeof(*grown));
+    if (grown == NULL) {
+        return false;
+    }
+    if (s_tagged_ptrs != NULL) {
+        memcpy(grown, s_tagged_ptrs, s_tagged_count * sizeof(*grown));
+        p4heap_free(s_tagged_ptrs);
+    }
+    s_tagged_ptrs = grown;
+    s_tagged_cap = cap;
+    return true;
+}
+
+static bool p4heap_tag_register(void *user_ptr)
 {
     if (user_ptr == NULL) {
-        return;
+        return true;
     }
-    if (s_tagged_count < P4HEAP_TAGGED_MAX) {
-        s_tagged_ptrs[s_tagged_count++] = user_ptr;
-    } else {
+    if (!p4heap_tag_grow(s_tagged_count + 1)) {
         s_tag_overflow++;
+        return false;
     }
+    s_tagged_ptrs[s_tagged_count++] = user_ptr;
+    return true;
 }
 
 static int p4heap_tag_index(void *user_ptr)
@@ -168,6 +196,18 @@ static void p4heap_tag_unregister(void *user_ptr)
         return;
     }
     s_tagged_ptrs[i] = s_tagged_ptrs[--s_tagged_count];
+    /* Give PSRAM back when the table is mostly empty (never below 64 slots). */
+    if (s_tagged_cap > 64 && s_tagged_count * 4 < s_tagged_cap) {
+        size_t cap = s_tagged_cap / 2;
+        void **shrunk = p4heap_alloc_psram(cap * sizeof(*shrunk));
+
+        if (shrunk != NULL) {
+            memcpy(shrunk, s_tagged_ptrs, s_tagged_count * sizeof(*shrunk));
+            p4heap_free(s_tagged_ptrs);
+            s_tagged_ptrs = shrunk;
+            s_tagged_cap = cap;
+        }
+    }
 }
 
 /** The tagged header for @p user_ptr, or NULL when it is not a tagged block.
@@ -551,6 +591,7 @@ static void *p4heap_alloc_tagged_internal(uint32_t caps, const char *tag,
 {
     p4heap_tag_block_t *header;
     void *base;
+    void *user;
 
     if (size == 0) {
         size = 1;
@@ -569,8 +610,14 @@ static void *p4heap_alloc_tagged_internal(uint32_t caps, const char *tag,
     }
     p4heap_note_alloc(caps, size);
     p4heap_tag_note(tag, (ptrdiff_t)size);
-    p4heap_tag_register((uint8_t *)base + sizeof(*header));
-    return (uint8_t *)base + sizeof(*header);
+    user = (uint8_t *)base + sizeof(*header);
+    if (!p4heap_tag_register(user)) {
+        /* Never publish a tagged block the registry cannot track: it would be
+         * freed as untagged and abort the process. Fail the allocation. */
+        heap_caps_free(base);
+        return NULL;
+    }
+    return user;
 }
 
 void *p4heap_alloc_tagged(uint32_t caps, const char *tag, size_t size)
