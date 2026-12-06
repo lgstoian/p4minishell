@@ -90,6 +90,8 @@ gosub %APPROOT%/APPLIB.BAT::meter 53 8 22 75 "HULL 75%"
 gosub %APPROOT%/APPLIB.BAT::meter 53 11 22 60 "FUEL 60%"
 gosub %APPROOT%/APPLIB.BAT::statusbar 21 "credits=%credits%  dock=%sname%" "b buy  s sell  t travel  q quit"
 echo [M-DOS-ELITE] screen=ELITE-MARKET panels=3 head="ELITE" theme=amber bars=2 table=Y spark=0 status=Y
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel ELITE
 draw run 55 2 "[M-RICH-ELITE] market" /fg 14 /bg 0
 draw text 3 2 %sname% station
 draw table 3 %TY% 14 0 "Good|Price|Hold" "Food|%PRICE[0]%|%HOLD[0]%" "Textiles|%PRICE[1]%|%HOLD[1]%" "Computers|%PRICE[2]%|%HOLD[2]%"

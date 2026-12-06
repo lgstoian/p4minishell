@@ -1,3 +1,12 @@
+/**
+ * @file dom.h
+ * @brief The one DOM tree and node attribute store for HTML pages.
+ *
+ * Attributes are parsed into these bounded node fields; responsive image
+ * candidates (srcset/sizes/data-src/loading) live here and are selected by
+ * the pure helpers in dom_image.h. Bounded-drop counters are reported by
+ * render_stats.h. No second parser or renderer is introduced.
+ */
 #ifndef P4MINISHELL_DOM_H
 #define P4MINISHELL_DOM_H
 
@@ -27,7 +36,21 @@ typedef struct dom_node {
     char id[64];
     char class[128];
     char href[512];
+    /* Link/form metadata used by the browser verdict and the DOM attribute
+     * API. Bounded raw values, no second attribute store. */
+    char rel[24];
+    char action[512];
+    char name[64];
+    char method[16];
     char src[512];
+    /* Responsive image attributes. Raw values stay in these bounded slots;
+     * choosing among srcset candidates is the pure function in dom_image.h,
+     * so no decoder (and no second one) is ever involved in selection. */
+    char srcset[256];
+    char sizes[128];
+    char data_src[256];
+    bool lazy;            /* loading="lazy" (deferred by the caller) */
+    bool image_attr_trunc; /* a raw image attribute exceeded its bounded slot */
     char alt[256];
     char text[1024];
     char style[256];      /* raw style="..." attribute (inline CSS, applied last) */

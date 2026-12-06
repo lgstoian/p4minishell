@@ -12,7 +12,7 @@ See [`readme.md`](readme.md) for the feature tour and
 
 ---
 
-## Deferred (after v1.6.0)
+## Deferred (after v1.7.0)
 
 ### Tear-free partial presents on the DSI panels
 
@@ -328,7 +328,7 @@ verified on hardware; host/static gates are pre-flight only.
   scroll/route; `mpick`/`mprog`/`mformx`/`mstack` on the shared modal runtime;
   `webapp event`/`tick` on the one DOM/JS engine.
 - **Proofs:** host gates for batch, webapp, gfx, tui, modal and **33 enriched
-  apps** (`tools/host_apps_gate.py --check`: 363 host assertions, 40 honest
+  apps** (`tools/host_apps_gate.py --check`: 1060 host assertions, 58 honest
   hardware SKIPs, 7 canaries). All pre-existing `[M-*]` markers preserved;
   `[M-RICH-*]` lines are additive. Host-generated webapp/TUI/gfx proofs are
   labelled as such. **Open:** the new transcripts need a board rebaseline of
@@ -369,8 +369,8 @@ commitments.
 | Build-tree hygiene | Release-ready tree | Done: `build-tab5/` + `test/build-tab5/` untracked from git (were committed before the ignore rules); `git ls-files` shows no build output. See [`release.md`](release.md) §0 |
 | Single capability-query style | One way to ask | Done: runtime code queries `board_caps_*` (battery ADC/INA226, RTC BSP-I2C, keyboard RGB routing); preprocessor `#if BOARD_CFG` remains only where required (macro definitions, includes, table entries, value defaults). Both boards + `test/` build clean |
 | CI board auto-discovery | Scaling | Done: `build.yml` discovers `boards/*/` for the matrix and completeness lint — adding a profile needs no workflow edit |
-| Hardware-free host unit lane | PR-time logic coverage | Done: `test/host/` on the IDF `linux` target, **375 generated cases** (manifest count; refresh the last-run count), CI `host-unit` job; manifest + generator + prelude + guard classification. Hardware sign-off unchanged ([`harness.md`](harness.md) 2.2) |
-| Host gate ladder (v1.6) | PR-time surface coverage | Done: batch, webapp, tui, modal, gfx wiring, native payload checker and the 33-app host proof gate; all compile/drive shipped code, honest SKIPs for hardware surfaces, never a board sign-off ([`harness.md`](harness.md) 2.2) |
+| Hardware-free host unit lane | PR-time logic coverage | Done: `test/host/` on the IDF `linux` target, **382 generated cases** (manifest count; refresh the last-run count), CI `host-unit` job; manifest + generator + prelude + guard classification. Hardware sign-off unchanged ([`harness.md`](harness.md) 2.2) |
+| Host gate ladder (v1.7) | PR-time surface coverage | Done: batch, webapp, tui, modal, gfx wiring, native payload checker and the 36-app host proof gate; all compile/drive shipped code, honest SKIPs for hardware surfaces, never a board sign-off ([`harness.md`](harness.md) 2.2) |
 | DOS visual proof gates | Keep the DOS presentation honest | In progress: `make_web_screenshots.py --check` and `visual_proof_gate.py --check` / `--self-test` assert palette, CP437 box borders, ink bands and distinct signatures over labelled host proofs; board-free pre-gate only, no device capture ([`harness.md`](harness.md) 2.1) |
 | App transcript rebaseline | Hardware parity | Open: `[M-RICH-*]` lines changed all 33 apps, so `tools/appdiff/baseline/*.transcript.txt` needs a board rebaseline before hardware parity can be green |
 | Remaining hardware-coupled models | More host coverage | Open: `batch_expr` needs `shell_sd_begin/end` and `svc` needs `storage_ini_file_foreach` (a file-I/O seam); `tui` is NO-GO - the selftest needs real `lv_font_t` metrics and `tui_font_cell_t` embeds an LVGL pointer. LVGL-on-host is rejected (esp_lcd/esp_vfs_fat) |

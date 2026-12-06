@@ -4,6 +4,13 @@
  */
 /**
  * @file js_canvas.h
+ * @module jsengine
+ * @layer leaf
+ * @domain app
+ * @provides Canvas 2D RGBA rasterizer API (pure C, one paint path)
+ * @status stable
+ * @test test/main/test_js_canvas.c
+ * @hard-rule ai-context.md#module-layering-rules
  * @brief Stripped-down HTML Canvas 2D core (WHATWG HTML Living Standard 4.12.5).
  *
  * The firmware has no GPU and the browser is a cell grid, so this is a small,
@@ -118,6 +125,26 @@ int js_canvas_measure_text(const js_canvas_t *canvas, const char *text);
  *  Transparent pixels keep alpha 0. Returns false on bad args/OOM. */
 bool js_canvas_snapshot_rgba(const js_canvas_t *canvas, int max_w, int max_h,
                              uint8_t *out_rgba, int *out_w, int *out_h);
+
+/** Pixel access used by ImageData/putImageData/drawImage. Both stay on the
+ *  ONE rasterizer: read_rect copies straight RGBA out, put_rgba composites
+ *  straight RGBA in through the same source-over blend (and clip) as every
+ *  other draw. Both clip the requested rectangle to the bitmap. */
+bool js_canvas_read_rect_rgba(const js_canvas_t *canvas, int x, int y,
+                              int w, int h, uint8_t *out_rgba);
+bool js_canvas_put_rgba(js_canvas_t *canvas, const uint8_t *rgba,
+                        int w, int h, int dx, int dy);
+
+/** Clipping is a axis-aligned rectangle derived from the current path's
+ *  bounding box (the rasterizer has no arbitrary clip mask). save/restore
+ *  preserve it with the rest of the drawing state. */
+void js_canvas_set_clip(js_canvas_t *canvas, float x, float y, float w, float h);
+/** Clip to the bounding box of the current path (the rasterizer's clip
+ *  subset). An empty path clears the clip. */
+void js_canvas_clip_path(js_canvas_t *canvas);
+void js_canvas_clear_clip(js_canvas_t *canvas);
+/** Even-odd test over the stored subpaths, in canvas user coordinates. */
+bool js_canvas_is_point_in_path(const js_canvas_t *canvas, float x, float y);
 
 /** Linear gradient subset. Reuses the ONE CSS gradient parser (css_color.c),
  *  so CSS `linear-gradient()` and Canvas `createLinearGradient()` quantise the

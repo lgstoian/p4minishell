@@ -148,6 +148,15 @@ static const unsigned long HTML_C1_REMAP[0x20] = {
     0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0xFFFD, 0x017E, 0x0178,
 };
 
+/** The one C1/Windows-1252 remap, exposed so a browser verdict or a host gate
+ *  never needs a second copy of this table. Undefined slots and bytes outside
+ *  0x80..0x9F become U+FFFD, matching html_numeric_cp()'s behaviour. */
+unsigned long html_c1_remap_cp(unsigned char b)
+{
+    if (b < 0x80 || b > 0x9F) return 0xFFFD;
+    return HTML_C1_REMAP[b - 0x80];
+}
+
 /** True for a codepoint the renderer treats as collapsible whitespace. */
 static bool html_cp_is_space(unsigned long cp)
 {
@@ -161,7 +170,7 @@ static unsigned long html_numeric_cp(unsigned long cp)
         return 0xFFFD;
     }
     if (cp >= 0x80 && cp <= 0x9F) {
-        return HTML_C1_REMAP[cp - 0x80];
+        return html_c1_remap_cp((unsigned char)cp);
     }
     if (cp == 0xA0) {
         return ' ';             /* one collapsible cell, like the named form */

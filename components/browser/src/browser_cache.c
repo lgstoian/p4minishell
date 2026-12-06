@@ -209,6 +209,99 @@ bool browser_image_cache_put(const char *url, const dom_image_t *img)
     return true;
 }
 
+/* ---- responsive candidate aliases ---------------------------------------- *
+ * dom_image_best_src() picks a srcset/<picture>/lazy URL from the ONE parsed
+ * DOM. The DOM renderer still calls load_image with the *written* source, so
+ * this small bounded map translates written -> chosen before the cache lookup.
+ * It is deliberately a table of (source, effective) strings, not a second image
+ * store: the decoded pixels still live in exactly one cache entry. */
+#define BROWSER_IMAGE_ALIAS_MAX 64
+
+typedef struct {
+    char request[P4_CONFIG_BROWSER_URL_BYTES];
+    char effective[P4_CONFIG_BROWSER_URL_BYTES];
+} browser_image_alias_t;
+
+static browser_image_alias_t *s_aliases;
+static int s_alias_count;
+
+static browser_image_alias_t *alias_table_locked(void)
+{
+    if (s_aliases == NULL) {
+        s_aliases = p4heap_calloc_psram(BROWSER_IMAGE_ALIAS_MAX,
+                                        sizeof(*s_aliases));
+    }
+    return s_aliases;
+}
+
+bool browser_image_alias_set(const char *request, const char *effective)
+{
+    browser_image_alias_t *table;
+    int slot = -1;
+
+    if (request == NULL || request[0] == '\0' ||
+        effective == NULL || effective[0] == '\0' ||
+        strlen(request) >= P4_CONFIG_BROWSER_URL_BYTES ||
+        strlen(effective) >= P4_CONFIG_BROWSER_URL_BYTES) {
+        return false;
+    }
+    if (strcmp(request, effective) == 0) return true;   /* no alias needed */
+    cache_lock();
+    table = alias_table_locked();
+    if (table == NULL) {
+        cache_unlock();
+        return false;
+    }
+    for (int i = 0; i < s_alias_count; i++) {
+        if (strcmp(table[i].request, request) == 0) { slot = i; break; }
+    }
+    if (slot < 0) {
+        if (s_alias_count >= BROWSER_IMAGE_ALIAS_MAX) {
+            cache_unlock();
+            return false;
+        }
+        slot = s_alias_count++;
+    }
+    snprintf(table[slot].request, sizeof(table[slot].request), "%s", request);
+    snprintf(table[slot].effective, sizeof(table[slot].effective), "%s", effective);
+    cache_unlock();
+    return true;
+}
+
+bool browser_image_alias_get(const char *request, char *out, size_t size)
+{
+    bool found = false;
+
+    if (request == NULL || request[0] == '\0' || out == NULL || size == 0) {
+        return false;
+    }
+    cache_lock();
+    for (int i = 0; i < s_alias_count && s_aliases != NULL; i++) {
+        if (strcmp(s_aliases[i].request, request) == 0) {
+            snprintf(out, size, "%s", s_aliases[i].effective);
+            found = true;
+            break;
+        }
+    }
+    cache_unlock();
+    return found;
+}
+
+size_t browser_image_fetch_cap(size_t want)
+{
+    size_t base = (size_t)P4_CONFIG_BROWSER_IMAGE_MAX_BYTES;
+    void *probe;
+
+    if (want <= base) return base;
+    /* Only raise the cap when the extra bytes can actually be reserved from
+     * PSRAM. The probe is released immediately; it proves headroom, not a
+     * reservation, so a concurrent consumer can still fail honestly. */
+    probe = p4heap_alloc_psram(want);
+    if (probe == NULL) return base;
+    p4heap_free(probe);
+    return want;
+}
+
 /* ---- negative cache: URLs whose decode failed ---------------------------- */
 
 #define BROWSER_IMAGE_BAD_MAX 48
@@ -281,6 +374,7 @@ bool browser_image_cache_is_bad(const char *url)
 void browser_image_cache_clear(void)
 {
     s_bad_count = 0;
+    s_alias_count = 0;
 
     if (s_images == NULL) {
         return;

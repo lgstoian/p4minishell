@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Stoian Alexandru -->
+<!-- SPDX-License-Identifier: MIT -->
+<!--
+  Project-authored, offline fixture for the v1.7.0 full-frame indexed canvas
+  contract. NOT part of the real-renderer baseline set (it lives in a subdir).
+  The host source-contract gate asserts the firmware paints this canvas as one
+  320x200x256 frame through gfx_vga_vram_mut/gfx_vga_column/gfx_present_vsync.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Indexed full frame</title>
+</head>
+<body>
+<header>INDEXED FULL FRAME / 320x200 / 256 COLOURS</header>
+<main>
+<canvas id="stage" width="320" height="200">CANVAS OFFLINE</canvas>
+<p>Text, links and CSS colours remain on the one 80x25 DOS cell path.</p>
+<button id="paint" onclick="frame(stage)">Paint</button>
+</main>
+<footer>HOST PROOF - NOT A DEVICE CAPTURE</footer>
+</body>
+</html>

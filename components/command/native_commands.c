@@ -17,8 +17,10 @@
  *     primitives as the manifest trust core;
  *   - the single `p4sign` public key loaded through `pkg_sign_pubkey_load()`
  *     (there is no second key store and no embedded key);
- *   - an executable-memory map hook (a capability request, not an MMU claim);
- *   - one versioned API table built from applib helpers.
+ *   - an executable-memory map hook pair (begin + bounded chunk copy, a
+ *     capability request, not an MMU claim);
+ *   - one versioned (v2) API table: the frozen six pointers plus appended
+ *     gfx/input/audio/time/fs/mem wrappers over the existing owners.
  *
  * Two thin front doors share ONE core (`native_run_app` -> `native_exec_launch`):
  *   - the diagnostics verb `native info|verify <APP>|status`;
@@ -37,6 +39,12 @@
 #include "native_payload.h"
 #include "nativeexec.h"
 #include "applib.h"
+#include "applib_gamepad.h"
+#include "audio_engine.h"
+
+/* Owner symbols come from command.h -> gfx.h with their REAL types. Each
+ * wrapper below calls the ONE owner function; no second implementation.
+ * gfx_present is declared in command.h; the rest in gfx.h. */
 
 #include "esp_heap_caps.h"
 #include "hal/cache_ll.h"
@@ -152,37 +160,47 @@ static int native_ecdsa_verify_p256(const uint8_t digest[NATIVE_PAY_SHA256_BYTES
 
 /** A capability request for executable heap, not an MMU mapping. No per-app
  *  address space, relocation or isolation is claimed; failure is explicit.
- *
- *  ESP32-P4 coherency (board-proven): instruction fetch reads the mapped SRAM
- *  through the I side, which is NOT coherent with the L1/L2 D-cache lines that
- *  memcpy() just dirtied. Writing back the region on both harts and both cache
- *  levels, then invalidating both L1 I-caches, is what makes the signed bytes
- *  executable. Without the D-cache write-back the CPU fetches stale bytes and
- *  traps "Illegal instruction" with MEPC inside the mapped region. */
-static void *native_map_payload(const uint8_t *payload, size_t size)
+ *  The begin hook reserves ONE bounded region; the chunk hook copies at most
+ *  P4_CONFIG_NATIVE_MAP_CHUNK_BYTES bytes per call. */
+static void *native_map_payload(size_t total_size)
 {
     void *code = NULL;
 
-    if (payload == NULL || size == 0u) {
+    if (total_size == 0u) {
         return NULL;
     }
 #if defined(MALLOC_CAP_EXEC)
-    code = heap_caps_malloc(size, (uint32_t)MALLOC_CAP_EXEC | (uint32_t)MALLOC_CAP_8BIT);
+    code = heap_caps_malloc(total_size, (uint32_t)MALLOC_CAP_EXEC |
+                            (uint32_t)MALLOC_CAP_8BIT);
     if (code == NULL) {
-        code = heap_caps_malloc(size, (uint32_t)MALLOC_CAP_EXEC);
+        code = heap_caps_malloc(total_size, (uint32_t)MALLOC_CAP_EXEC);
     }
 #endif
-    if (code == NULL) {
-        return NULL;
-    }
-    memcpy(code, payload, size);
-    cache_ll_l1_writeback_dcache_addr(CACHE_LL_ID_ALL, (uint32_t)(uintptr_t)code,
-                                       (uint32_t)size);
-    cache_ll_l2_writeback_cache_addr(CACHE_LL_ID_ALL, (uint32_t)(uintptr_t)code,
-                                      (uint32_t)size);
-    cache_ll_l1_invalidate_icache_all(CACHE_LL_ID_ALL);
-    __builtin___clear_cache((char *)code, (char *)code + size);
     return code;
+}
+
+/** ESP32-P4 coherency (board-proven): instruction fetch reads the mapped SRAM
+ *  through the I side, which is NOT coherent with the L1/L2 D-cache lines that
+ *  memcpy() just dirtied. Each chunk writes back its own range on both harts
+ *  and both cache levels, then invalidates both L1 I-caches, before the single
+ *  indirect call. Without the write-back the CPU fetches stale bytes and traps
+ *  "Illegal instruction" with MEPC inside the mapped region. */
+static bool native_map_chunk_payload(void *code, size_t offset,
+                                     const uint8_t *src, size_t n)
+{
+    uintptr_t dst;
+
+    if (code == NULL || src == NULL || n == 0u ||
+        n > (size_t)P4_CONFIG_NATIVE_MAP_CHUNK_BYTES) {
+        return false;
+    }
+    dst = (uintptr_t)code + (uintptr_t)offset;
+    memcpy((void *)dst, src, n);
+    cache_ll_l1_writeback_dcache_addr(CACHE_LL_ID_ALL, (uint32_t)dst, (uint32_t)n);
+    cache_ll_l2_writeback_cache_addr(CACHE_LL_ID_ALL, (uint32_t)dst, (uint32_t)n);
+    cache_ll_l1_invalidate_icache_all(CACHE_LL_ID_ALL);
+    __builtin___clear_cache((char *)dst, (char *)dst + n);
+    return true;
 }
 
 static void native_unmap_payload(void *code, size_t size)
@@ -235,14 +253,166 @@ static uint32_t native_api_time_ms(void)
     return (uint32_t)app_now_ms();
 }
 
+/* ---- v2 appended capabilities: one thin wrapper per owner ---- */
+static uint8_t *native_api_gfx_vram_mut(native_exec_gfx_surface_t *s)
+{
+    return gfx_vga_vram_mut((gfx_surface_t *)s);
+}
+
+static void native_api_gfx_dirty(native_exec_gfx_surface_t *s, int x, int y,
+                                 int w, int h)
+{
+    gfx_vga_dirty((gfx_surface_t *)s, x, y, w, h);
+}
+
+static void native_api_gfx_column(native_exec_gfx_surface_t *s, int x, int y,
+                                  int h, const uint8_t *colormap,
+                                  const uint8_t *src, int src_step)
+{
+    gfx_vga_column((gfx_surface_t *)s, x, y, h, colormap, src, src_step);
+}
+
+static void native_api_gfx_palette_set(native_exec_gfx_surface_t *s,
+                                       unsigned idx, uint32_t rgb)
+{
+    gfx_vga_palette_set((gfx_surface_t *)s, idx, rgb);
+}
+
+static bool native_api_gfx_present(bool force_full)
+{
+    return gfx_present(force_full);
+}
+
+static void native_api_frame_stats_sample(native_exec_frame_stats_t *stats,
+                                          uint64_t now_us)
+{
+    gfx_frame_stats_sample((gfx_frame_stats_t *)stats, now_us);
+}
+
+static bool native_api_key_poll(char *key_out)
+{
+    return app_wait_key(0u, key_out);
+}
+
+static bool native_api_event_poll(native_exec_event_t *out)
+{
+    app_gamepad_t gp;
+
+    if (out == NULL) {
+        return false;
+    }
+    memset(out, 0, sizeof(*out));
+    if (app_gamepad_state(0u, &gp) != ESP_OK) {
+        return false;
+    }
+    out->buttons = gp.buttons;
+    out->x = gp.axis[0];
+    out->y = gp.axis[1];
+    out->connected = gp.connected;
+    return true;
+}
+
+static int native_api_pcm_stream(native_exec_audio_mix_t *mix,
+                                 const int16_t *pcm, size_t frames,
+                                 unsigned rate_hz)
+{
+    return (int)audio_mix_stream_pcm((audio_mix_t *)mix, pcm, frames, rate_hz);
+}
+
+static uint64_t native_api_now_us(void)
+{
+    return app_now_us();
+}
+
+static void native_api_delay_ms(uint32_t ms)
+{
+    app_delay_ms(ms);
+}
+
+static int native_api_chunk_open(const char *path,
+                                 native_exec_storage_chunk_t *out)
+{
+    return (int)storage_chunk_open(path, (storage_chunk_t *)out);
+}
+
+static int native_api_chunk_read_at(native_exec_storage_chunk_t *c, uint32_t off,
+                                    void *dst, size_t n)
+{
+    return (int)storage_chunk_read_at((storage_chunk_t *)c, off, dst, n);
+}
+
+static int native_api_chunk_write_at(native_exec_storage_chunk_t *c, uint32_t off,
+                                     const void *src, size_t n)
+{
+    return (int)storage_chunk_write_at((storage_chunk_t *)c, off, src, n);
+}
+
+static void native_api_chunk_close(native_exec_storage_chunk_t *c)
+{
+    storage_chunk_close((storage_chunk_t *)c);
+}
+
+static int native_api_save_put(unsigned slot, const void *data, size_t n,
+                               uint32_t version)
+{
+    return (int)app_save_slot_put(slot, data, n, version);
+}
+
+static int native_api_save_get(unsigned slot, void *dst, size_t cap,
+                               size_t *out_n, uint32_t *version)
+{
+    return (int)app_save_slot_get(slot, dst, cap, out_n, version);
+}
+
+static void *native_api_alloc_psram(size_t size)
+{
+    return p4heap_alloc_psram(size);
+}
+
+static void native_api_free(void *ptr)
+{
+    p4heap_free(ptr);
+}
+
+static void native_api_log(const char *text)
+{
+    if (text != NULL) {
+        shell_transcript_appendf_ansi("%s", text);
+    }
+}
+
+/* Exactly 26 fields in the frozen order. A v1 provider with six pointers is
+ * still accepted by the loader; this is the firmware's v2 table. */
 static const native_exec_api_t s_native_api = {
     NATIVE_EXEC_API_VERSION,
+    /* v1 prefix (frozen) */
     native_api_print,
     native_api_env_get,
     native_api_env_set,
     native_api_state_get,
     native_api_state_set,
-    native_api_time_ms
+    native_api_time_ms,
+    /* v2 appended capabilities */
+    native_api_gfx_vram_mut,
+    native_api_gfx_dirty,
+    native_api_gfx_column,
+    native_api_gfx_palette_set,
+    native_api_gfx_present,
+    native_api_frame_stats_sample,
+    native_api_key_poll,
+    native_api_event_poll,
+    native_api_pcm_stream,
+    native_api_now_us,
+    native_api_delay_ms,
+    native_api_chunk_open,
+    native_api_chunk_read_at,
+    native_api_chunk_write_at,
+    native_api_chunk_close,
+    native_api_save_put,
+    native_api_save_get,
+    native_api_alloc_psram,
+    native_api_free,
+    native_api_log
 };
 
 /** Re-read the ONE `p4sign` trust key immediately before any native front
@@ -276,7 +446,8 @@ int native_commands_init(void)
     native_pay_set_crypto_ops(&ops);
     native_trust_sync();
 
-    native_exec_set_map_ops(native_map_payload, native_unmap_payload);
+    native_exec_set_map_ops(native_map_payload, native_map_chunk_payload,
+                            native_unmap_payload);
     native_exec_set_api(&s_native_api);
     return native_pay_verifier_ready() ? 0 : 1;
 }
@@ -435,8 +606,15 @@ static void native_print_info(void)
     shell_transcript_appendf_ansi(
         SH_KV_FMT, "map hook", native_yes_no(native_exec_map_ready()));
     shell_transcript_appendf_ansi(
-        "  supported api: 0x%02lX (console, env, state, time)\n",
+        "  api version: %u (%u pointers)\n",
+        (unsigned int)NATIVE_EXEC_API_VERSION,
+        (unsigned int)NATIVE_EXEC_API_V2_POINTERS);
+    shell_transcript_appendf_ansi(
+        "  supported api: 0x%04lX (console, env, state, input, time, gfx, audio, fs, mem, time_us)\n",
         (unsigned long)P4_CONFIG_NATIVE_API_SUPPORTED_MASK);
+    shell_transcript_appendf_ansi(
+        "  map chunk: %lu bytes\n",
+        (unsigned long)P4_CONFIG_NATIVE_MAP_CHUNK_BYTES);
     shell_transcript_appendf_ansi(
         "  max payload: %lu bytes; exports: %u\n",
         (unsigned long)P4_CONFIG_NATPAY_MAX_PAYLOAD_BYTES,

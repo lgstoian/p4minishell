@@ -169,5 +169,53 @@
     "values": [5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000],
     "split": 3,
     "expect_sample": 5000
+  },
+  "stream": {
+    "mixer_rate": 48000,
+    "cases": [
+      {
+        "name": "stream.flat_48k",
+        "chunks": [
+          { "rate": 48000, "values": [1000, 2000, 3000, 4000] }
+        ],
+        "flush": true,
+        "render_frames": 4,
+        "gain_pct": 100,
+        "compare_chunks": true,
+        "expect": [1000, 1000, 2000, 2000, 3000, 3000, 4000, 4000]
+      },
+      {
+        "name": "stream.chunked_24k_resample",
+        "chunks": [
+          { "rate": 24000, "values": [1000, 3000] },
+          { "rate": 24000, "values": [5000, 7000] }
+        ],
+        "flush": true,
+        "render_frames": 8,
+        "gain_pct": 100,
+        "compare_chunks": true,
+        "expect": [1000, 1000, 2000, 2000, 3000, 3000, 4000, 4000, 5000, 5000, 6000, 6000, 7000, 7000, 7000, 7000]
+      },
+      {
+        "name": "stream.half_gain",
+        "chunks": [
+          { "rate": 48000, "values": [2000, 4000] }
+        ],
+        "flush": true,
+        "render_frames": 2,
+        "gain_pct": 50,
+        "expect": [1000, 1000, 2000, 2000]
+      }
+    ],
+    "reject_rate": 12345,
+    "underrun_frames": 3,
+    "overflow_extra": 16
+  },
+  "clock": {
+    "now_us": 1234567,
+    "expect_ms": 1234,
+    "advance_us": 2500,
+    "expect_us_after": 1237067,
+    "expect_ms_after": 1237
   }
 }

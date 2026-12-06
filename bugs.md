@@ -1,4 +1,4 @@
-# P4MiniShell - Bug Log (v1.6.0)
+# P4MiniShell - Bug Log (v1.7.0)
 
 This file is the working log for bug hunting and hardware stress testing. It
 was reset for the v1.2.0 campaign (the two-board release) and carried into
@@ -7,7 +7,7 @@ v1.3.0, so it reflects what is **still open**.
 Fixed entries are removed at each reset (their history lives in
 [`changelog.md`](changelog.md) and git).
 
-- **Firmware:** v1.6.0 (ESP-IDF v5.5.5; board-free release candidate)
+- **Firmware:** v1.7.0 (ESP-IDF v5.5.6; board-free release candidate)
 - **Boards under test (in parallel):**
   - `jc1060p470c` — ESP32-P4 Function EV Board (COM3), ESP32-C6 co-processor,
     JD9165 1024x600, GT911 touch, SD card present.
@@ -333,10 +333,23 @@ title, red event status, cyan table header).
 ---
 
 
-## Open findings
+## Open findings (v1.7.0 campaign)
 
-None as of v1.4.2. F53 is closed below; the remaining entries document
-hardware/environment limitations that are gated instead of fatal.
+The v1.6.0 hardware record closed its four blockers but left two verification
+gaps that are still open, plus the board-only items below. v1.7.0 is a
+**board-free release candidate**: none of these can be closed on this host.
+
+| ID | Finding | Status |
+|----|---------|--------|
+| V1 | `screenshot_gate` determinism: code fix landed, one 11-frame run observed, but `--update` rebaseline plus two plain verification passes were not completed | OPEN - needs COM3/COM6 |
+| V2 | `apps_gallery` MOOD timing: the 180 s/420 s budget was calibrated after the last full-tier run and has not been re-proven by a clean strict-green sweep | OPEN - needs both boards |
+| V3 | App transcript rebaseline for `[M-RICH-*]` lines (37 apps) and the new `browser.open.*` verdict lines | OPEN - needs a board rebaseline |
+| V4 | Gallery/live-Wikipedia DOS-redesign recapture, P4Sync `full-image` board baseline | OPEN - needs both boards |
+| V5 | F45 USB MSC attach hang: fix applied but never confirmed with a physical stick; keep `usb msc` labelled experimental | OPEN - hardware repro required |
+| V6 | s24 stale-surface quirk (alpha reads black after long sessions until power-cycle) | OPEN - unroot-caused |
+| V7 | Live TLS E2E (`net tls`, `pim net`) blocked by bench topology (F37) | TRACKED - environment |
+
+Historical fixed findings and quirks below remain for the record.
 
 ### F53. Long-sweep heap exhaustion / editor unnamed-buffer fault - **FIXED (v1.4.1)**
 

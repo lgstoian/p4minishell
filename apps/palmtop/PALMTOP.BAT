@@ -49,6 +49,8 @@ gosub %APPROOT%/APPLIB.BAT::tile 42 5 37 11 single "DESK CLOCK"
 draw text 46 9 "local %TIME%" 15
 gosub %APPROOT%/APPLIB.BAT::statusbar 20 "tool=desk  grid=80x25" "1 calc  2 timer  3 csv  4 crypt  q quit"
 echo [M-DOS-PALMTOP] screen=PALM-DESK panels=3 head="PALMTOP" theme=ice bars=0 table=Y spark=0 status=Y
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel PALM
 draw run 52 2 "[M-RICH-PALM] func/str/map" /fg 14 /bg 0
 draw text 5 2 "palmtop-parity primitives demo  (%APPNAME% on %APPDRIVE%)" 14
 draw text 45 2 "local %TIME%" 7

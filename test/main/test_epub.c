@@ -19,9 +19,9 @@
 /* --- Config init --- */
 TEST_CASE("epub config init default", "[epub]")
 {
-    /* The config is defined in p4minishell_config.h */
-    TEST_ASSERT_EQUAL_STRING("P4MiniShell-Chat", P4_CONFIG_CHAT_AP_SSID); /* Just checking config loads */
-    TEST_ASSERT_EQUAL(1, P4_CONFIG_CHAT_ENABLE);
+    /* EPUB capacities come from p4minishell_config.h (not the chat section). */
+    TEST_ASSERT_GREATER_THAN(0, P4_CONFIG_EPUB_MAX_CHAPTERS);
+    TEST_ASSERT_GREATER_THAN(0, P4_CONFIG_EPUB_MAX_TOC);
 }
 
 /* --- Config bounds --- */
@@ -96,20 +96,18 @@ TEST_CASE("epub href resolution relative", "[epub]")
     TEST_ASSERT_EQUAL_STRING("ch1.xhtml", out);
 }
 
-/* --- NCX/nav parsing not implemented as standalone --- */
-TEST_CASE("epub NCX parsing placeholder", "[epub]")
+/* --- NCX/nav capacities (standalone parse lives in epub_open) --- */
+TEST_CASE("epub NCX/TOC capacity constants", "[epub]")
 {
-    /* NCX/nav parsing is integrated in epub_open() via Expat callbacks.
-     * Standalone test not implemented; use epub_open() for full integration test. */
-    TEST_ASSERT_TRUE(true);
+    TEST_ASSERT_GREATER_THAN(0, P4_CONFIG_EPUB_MAX_TOC);
+    TEST_ASSERT_GREATER_THAN(0, P4_CONFIG_EPUB_MAX_CHAPTERS);
 }
 
-/* --- OPF parsing not implemented as standalone --- */
-TEST_CASE("epub OPF parsing placeholder", "[epub]")
+/* --- OPF manifest capacities (standalone parse lives in epub_open) --- */
+TEST_CASE("epub OPF manifest capacity constants", "[epub]")
 {
-    /* OPF parsing is integrated in epub_open() via Expat callbacks.
-     * Standalone test not implemented; use epub_open() for full integration test. */
-    TEST_ASSERT_TRUE(true);
+    TEST_ASSERT_GREATER_THAN(0, P4_CONFIG_EPUB_MAX_MANIFEST);
+    TEST_ASSERT_GREATER_THAN(0, P4_CONFIG_EPUB_ONMSG_BYTES);
 }
 
 /* --- Config constants --- */

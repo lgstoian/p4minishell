@@ -8,6 +8,9 @@ W=package
 [M-RICH-PKGTEST-F] result=42
 [M-RICH-PKGTEST-S] rev=egakcap count=2 pad=package--- vals=p4,80
 [M-RICH-PKGTEST-T] code=4 msg=errorlevel 4
+[M-VGA-PKGTEST] mode=320x200 colors=256
+[M-VGA-PKGTEST-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-PKGTEST-DONE]
 [M-HOST-BATCH-DONE]
 exit: leaving this batch file (errorlevel 0)
 ERRORLEVEL 0

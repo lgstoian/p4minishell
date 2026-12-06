@@ -33,6 +33,10 @@
 
 #include "usb.h"
 #include "usb_hid_layout.h"
+/* Leaf -> app is the correct direction (AGENTS.md layer order): the USB host
+ * uses the app-owned stable slots after the ONE decoder produced a report. */
+#include "../applib/applib_gamepad.h"
+#include "../applib/applib_input.h"
 #include "ansi.h"
 #include "ansi_palette.h"
 #include "audio.h"
@@ -186,6 +190,9 @@ static bool s_usb_msc_automount;
 static usb_hid_slot_t s_usb_keyboard;
 static usb_hid_slot_t s_usb_mouse;
 static usb_hid_slot_t s_usb_consumer;   /* HID consumer/media-key interface */
+static usb_hid_slot_t s_usb_gamepad;    /* HID gamepad (report protocol) */
+static usb_gamepad_layout_t s_gamepad_layout;
+static unsigned s_gamepad_index = APP_GAMEPAD_MAX;
 static hid_keyboard_input_report_boot_t s_prev_keyboard_report;
 static int s_mouse_x;
 static int s_mouse_y;
@@ -925,6 +932,17 @@ static void usb_handle_mouse_input_locked(const usb_module_event_t *event)
     }
     s_mouse_last_buttons = buttons;
 
+    /* Raw mouse events use the same one path as keys/touch/gamepads. */
+    {
+        tui_raw_input_event_t raw = {
+            .kind = TUI_RAW_MOUSE,.source = TUI_RAW_SRC_USB,
+            .code = buttons,.modifiers = (uint8_t)buttons,
+            .pressed = (buttons & 0x01u) != 0,
+            .dx = (int16_t)dx,.dy = (int16_t)dy,
+        };
+        app_raw_input_publish(&raw);
+    }
+
     /* Scroll the transcript regardless of echo mode: one wheel notch moves the
      * view by the configured step, positive wheel scrolling up (negative delta
      * in the transcript convention). Routed through the app bridge so the LVGL
@@ -1072,6 +1090,32 @@ static void usb_handle_consumer_input_locked(const usb_module_event_t *event)
     default:
         usb_emit_asyncf("usb keyboard: media 0x%04X\n", (unsigned)usage);
         break;
+    }
+}
+
+/** One gamepad report path: the SAME decoder BLE uses, then the app-owned
+ *  stable slot. A malformed report never creates a connected controller. */
+static void usb_handle_gamepad_input_locked(const usb_module_event_t *event)
+{
+    app_gamepad_t state;
+    uint8_t report_id = 0;
+
+    if (s_gamepad_index >= APP_GAMEPAD_MAX) {
+        return;
+    }
+    if (s_gamepad_layout.has_report_id) {
+        if (event->data.hid_input.length == 0) {
+            return;
+        }
+        report_id = event->data.hid_input.data[0];
+        if (report_id != s_gamepad_layout.axis[0].report_id) {
+            return;
+        }
+    }
+    if (usb_gamepad_decode_report(event->data.hid_input.data,
+                                  event->data.hid_input.length,
+                                  &s_gamepad_layout, &state)) {
+        app_gamepad_update(s_gamepad_index, &state);
     }
 }
 
@@ -1239,13 +1283,38 @@ static void usb_module_task(void *arg)
                 uint8_t *desc = hid_host_get_report_descriptor(
                     event.data.hid_connected.handle, &desc_len);
                 usb_consumer_layout_t consumer;
+                usb_gamepad_layout_t gamepad;
 
                 usb_consumer_parse_layout(desc, desc_len, &consumer);
+                usb_gamepad_parse_layout(desc, desc_len, &gamepad);
                 if (slot == &s_usb_keyboard && s_usb_keyboard.attached &&
                     consumer.valid) {
                     slot = &s_usb_consumer;
+                } else if (slot == &s_usb_consumer && !consumer.valid &&
+                           gamepad.valid) {
+                    /* Game pads declare no boot protocol; the ONE decoder says
+                     * whether this is really a controller before we claim it.
+                     * One USB slot is tracked here; BLE has its own path. */
+                    unsigned index;
+
+                    if (s_usb_gamepad.attached) {
+                        usb_record_infof("USB gamepad interface already attached");
+                        (void)hid_host_device_close(event.data.hid_connected.handle);
+                        break;
+                    }
+                    index = app_gamepad_attach();
+
+                    if (index >= APP_GAMEPAD_MAX) {
+                        usb_record_warningf("USB gamepad refused: all %u slots busy",
+                                            (unsigned)APP_GAMEPAD_MAX);
+                        (void)hid_host_device_close(event.data.hid_connected.handle);
+                        break;
+                    }
+                    s_gamepad_index = index;
+                    s_gamepad_layout = gamepad;
+                    slot = &s_usb_gamepad;
                 } else if (params.proto == HID_PROTOCOL_NONE && !consumer.valid) {
-                    usb_record_infof("USB HID interface with no consumer map (protocol 0 ignored)");
+                    usb_record_infof("USB HID interface with no known map (protocol 0 ignored)");
                     (void)hid_host_device_close(event.data.hid_connected.handle);
                     break;
                 }
@@ -1270,7 +1339,8 @@ static void usb_module_task(void *arg)
                  * parser expects and is identical on every boot-capable
                  * keyboard. */
                 hid_report_protocol_t requested =
-                    (params.proto == HID_PROTOCOL_MOUSE || slot == &s_usb_consumer)
+                    (params.proto == HID_PROTOCOL_MOUSE ||
+                     slot == &s_usb_consumer || slot == &s_usb_gamepad)
                         ? HID_REPORT_PROTOCOL_REPORT
                         : HID_REPORT_PROTOCOL_BOOT;
 
@@ -1310,6 +1380,10 @@ static void usb_module_task(void *arg)
             error = hid_host_device_start(event.data.hid_connected.handle);
             if (error != ESP_OK) {
                 usb_record_errorf(error, "USB HID start failed for protocol %u", (unsigned int)params.proto);
+                if (slot == &s_usb_gamepad && s_gamepad_index < APP_GAMEPAD_MAX) {
+                    app_gamepad_detach(s_gamepad_index);
+                    s_gamepad_index = APP_GAMEPAD_MAX;
+                }
                 (void)hid_host_device_close(event.data.hid_connected.handle);
                 break;
             }
@@ -1328,6 +1402,10 @@ static void usb_module_task(void *arg)
 
             if (xSemaphoreTake(s_usb_lock, portMAX_DELAY) != pdTRUE) {
                 /* No handle recorded, so close it here or it leaks. */
+                if (slot == &s_usb_gamepad && s_gamepad_index < APP_GAMEPAD_MAX) {
+                    app_gamepad_detach(s_gamepad_index);
+                    s_gamepad_index = APP_GAMEPAD_MAX;
+                }
                 (void)hid_host_device_stop(event.data.hid_connected.handle);
                 (void)hid_host_device_close(event.data.hid_connected.handle);
                 break;
@@ -1340,17 +1418,22 @@ static void usb_module_task(void *arg)
             } else if (slot == &s_usb_mouse) {
                 s_mouse_x = 0;
                 s_mouse_y = 0;
+            } else if (slot == &s_usb_gamepad) {
+                s_consumer_last_usage = 0;
             } else {
                 s_consumer_last_usage = 0;
             }
-            usb_emit_asyncf("usb: HID %s connected\n",
+            usb_emit_asyncf("usb: HID %s connected%s\n",
                             slot == &s_usb_keyboard ? "keyboard"
                             : slot == &s_usb_mouse ? "mouse"
-                                                   : "media keys");
+                            : slot == &s_usb_gamepad ? "gamepad"
+                                                     : "media keys",
+                            slot == &s_usb_gamepad ? " (report map decoded)" : "");
             usb_notify_headerf(3500,
                                slot == &s_usb_keyboard ? "USB keyboard connected"
                                : slot == &s_usb_mouse ? "USB mouse connected"
-                                                      : "USB media keys connected");
+                               : slot == &s_usb_gamepad ? "USB gamepad connected"
+                                                        : "USB media keys connected");
             xSemaphoreGive(s_usb_lock);
             break;
         }
@@ -1367,6 +1450,9 @@ static void usb_module_task(void *arg)
             } else if (s_usb_mouse.attached &&
                        event.data.hid_input.handle == s_usb_mouse.handle) {
                 usb_handle_mouse_input_locked(&event);
+            } else if (s_usb_gamepad.attached &&
+                       event.data.hid_input.handle == s_usb_gamepad.handle) {
+                usb_handle_gamepad_input_locked(&event);
             }
             xSemaphoreGive(s_usb_lock);
             break;
@@ -1392,6 +1478,18 @@ static void usb_module_task(void *arg)
                 s_mouse_y = 0;
                 usb_emit_asyncf("usb: HID mouse disconnected\n");
                 usb_notify_headerf(3500, "USB mouse disconnected");
+            }
+            if (s_usb_gamepad.handle == event.data.hid_interface.handle) {
+                (void)hid_host_device_stop(s_usb_gamepad.handle);
+                (void)hid_host_device_close(s_usb_gamepad.handle);
+                usb_clear_hid_slot(&s_usb_gamepad);
+                memset(&s_gamepad_layout, 0, sizeof(s_gamepad_layout));
+                if (s_gamepad_index < APP_GAMEPAD_MAX) {
+                    app_gamepad_detach(s_gamepad_index);
+                    s_gamepad_index = APP_GAMEPAD_MAX;
+                }
+                usb_emit_asyncf("usb: HID gamepad disconnected\n");
+                usb_notify_headerf(3500, "USB gamepad disconnected");
             }
             if (s_usb_consumer.handle == event.data.hid_interface.handle) {
                 (void)hid_host_device_stop(s_usb_consumer.handle);
@@ -1689,6 +1787,11 @@ void usb_status(void)
     usb_emit_syncf("usb.hid.mouse: attached=%s echo=%s\n",
                    s_usb_mouse.attached ? "yes" : "no",
                    s_usb_mouse.echo_enabled ? "on" : "off");
+    usb_emit_syncf("usb.hid.gamepad: attached=%s slot=%u axes=%u buttons=%s\n",
+                   s_usb_gamepad.attached ? "yes" : "no",
+                   s_gamepad_index < APP_GAMEPAD_MAX ? (unsigned)s_gamepad_index : 0u,
+                   (unsigned)(s_gamepad_layout.valid ? 4u : 0u),
+                   s_gamepad_layout.buttons.valid ? "yes" : "no");
     usb_emit_syncf("usb.hid.consumer: attached=%s map=%s last=0x%04X reports=%lu\n",
                    s_usb_consumer.attached ? "yes" : "no",
                    s_consumer_layout.valid

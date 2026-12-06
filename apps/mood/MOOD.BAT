@@ -60,6 +60,8 @@ gosub %APPROOT%/APPLIB.BAT::meter 45 8 28 72 "HEAP FREE 72%"
 gosub %APPROOT%/APPLIB.BAT::meter 45 11 28 45 "PSRAM FREE 45%"
 gosub %APPROOT%/APPLIB.BAT::statusbar 21 "mood=CALM  samples=5" "1 live  r rgb  t tone  s snap  q quit"
 echo [M-DOS-MOOD] screen=MOOD-LIVE panels=3 head="MOOD" theme=green bars=2 table=N spark=1 status=Y
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel MOOD
 draw run 58 2 "[M-RICH-MOOD] map/forK/func" /fg 10 /bg 0
 draw text 5 2 "board mood from live heap (mem includes PSRAM)" 14
 draw text 45 2 "local %TIME%" 7

@@ -1,0 +1,2 @@
+modal: default image surface=rgb565
+modal: default runtime=modal_surface_run

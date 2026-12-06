@@ -36,6 +36,8 @@ gosub %APPROOT%/APPLIB.BAT::tile 47 5 33 11 single "KNOWN NETS"
 gosub %APPROOT%/APPLIB.BAT::table 49 8 "SSID|BSSID|Band" "lab|a4:11|2.4" "mesh|b8:02|5" "guest|c1:90|2.4"
 gosub %APPROOT%/APPLIB.BAT::statusbar 21 "link=offline  dns=local" "1 wifi  2 join  3 ping  4 dns  q quit"
 echo [M-DOS-NET] screen=NET-TOOLS panels=3 head="NETWORK TOOLS" theme=ice bars=2 table=Y spark=0 status=Y
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel NET
 draw text 32 2 "NETWORK TOOLS ★" 14
 gosub %APPROOT%/APPLIB.BAT::panel 4 10 single "Tools"
 draw text 5 6 "Wi-Fi status, connect, ping, dns, fetch"

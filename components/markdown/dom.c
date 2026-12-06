@@ -5,6 +5,7 @@
 #include "strutil.h"
 #include "p4heap.h"
 #include "p4minishell_config.h"
+#include "render_stats.h"
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
@@ -18,6 +19,16 @@ static uint32_t s_style_epoch = 1;
 uint32_t dom_style_epoch(void)
 {
     return s_style_epoch;
+}
+
+/** Record a bounded parse drop through the shared counter store. */
+static void dom_record_drop(uint32_t nodes, uint32_t depth)
+{
+    render_stats_t delta = {0};
+
+    delta.dom_nodes_dropped = nodes;
+    delta.dom_depth_drops = depth;
+    render_stats_add(&delta);
 }
 
 void dom_mark_style_dirty(void)
@@ -273,9 +284,38 @@ static void parse_attributes(const char **p, dom_node_t *node) {
              * URL or the fetch asks for `...&amp;goto=...`. */
             dom_decode_entities(attr_value, strlen(attr_value), node->href,
                                 sizeof(node->href));
+        } else if (strcmp(attr_name, "rel") == 0) {
+            strncpy(node->rel, attr_value, sizeof(node->rel) - 1);
+        } else if (strcmp(attr_name, "action") == 0) {
+            dom_decode_entities(attr_value, strlen(attr_value), node->action,
+                                sizeof(node->action));
+        } else if (strcmp(attr_name, "name") == 0) {
+            strncpy(node->name, attr_value, sizeof(node->name) - 1);
+        } else if (strcmp(attr_name, "method") == 0) {
+            strncpy(node->method, attr_value, sizeof(node->method) - 1);
         } else if (strcmp(attr_name, "src") == 0) {
             dom_decode_entities(attr_value, strlen(attr_value), node->src,
                                 sizeof(node->src));
+        } else if (strcmp(attr_name, "srcset") == 0) {
+            /* Candidate lists are kept raw; the pure selector in dom_image.c
+             * parses them. Bounded copy, with the over-long case flagged so a
+             * host gate can report it instead of guessing from the prefix. */
+            if (strlen(attr_value) >= sizeof(node->srcset)) {
+                node->image_attr_trunc = true;
+            }
+            strncpy(node->srcset, attr_value, sizeof(node->srcset) - 1);
+        } else if (strcmp(attr_name, "sizes") == 0) {
+            if (strlen(attr_value) >= sizeof(node->sizes)) {
+                node->image_attr_trunc = true;
+            }
+            strncpy(node->sizes, attr_value, sizeof(node->sizes) - 1);
+        } else if (strcmp(attr_name, "data-src") == 0) {
+            if (strlen(attr_value) >= sizeof(node->data_src)) {
+                node->image_attr_trunc = true;
+            }
+            strncpy(node->data_src, attr_value, sizeof(node->data_src) - 1);
+        } else if (strcmp(attr_name, "loading") == 0) {
+            node->lazy = (strcasecmp(attr_value, "lazy") == 0);
         } else if (strcmp(attr_name, "alt") == 0) {
             strncpy(node->alt, attr_value, sizeof(node->alt) - 1);
         } else if (strcmp(attr_name, "style") == 0) {
@@ -322,7 +362,7 @@ static bool is_void_element(const char *tag) {
 }
 
 static bool is_block_element(const char *tag) {
-    static const char *block_tags[] = {"address","article","aside","blockquote","body","br","caption","dd","details","dialog","div","dl","dt","fieldset","figcaption","figure","footer","form","canvas","h1","h2","h3","h4","h5","h6","header","hr","html","legend","li","main","nav","ol","p","pre","section","summary","table","tbody","td","tfoot","th","thead","tr","ul",NULL};
+    static const char *block_tags[] = {"address","article","aside","blockquote","body","br","caption","dd","details","dialog","div","dl","dt","fieldset","figcaption","figure","footer","form","canvas","h1","h2","h3","h4","h5","h6","header","hr","html","legend","li","main","nav","ol","p","pre","section","summary","table","tbody","td","textarea","tfoot","th","thead","tr","ul",NULL};
     for (int i = 0; block_tags[i]; i++) {
         if (strcmp(tag, block_tags[i]) == 0) return true;
     }
@@ -427,7 +467,7 @@ static void skip_element_content(const char **p, const char *tag) {
     }
 }
 
-static dom_node_t *parse_element(const char **p, dom_node_t *parent, int depth,
+static dom_node_t *parse_element(const char **p, int depth,
                                  dom_arena_t *arena, size_t *node_count) {
     if (**p != '<') return NULL;
     (*p)++;
@@ -441,7 +481,10 @@ static dom_node_t *parse_element(const char **p, dom_node_t *parent, int depth,
         if (**p == '>') (*p)++;
         return (dom_node_t *)-1;
     }
-    if (*node_count >= P4_CONFIG_DOM_MAX_NODES) return NULL;
+    if (*node_count >= P4_CONFIG_DOM_MAX_NODES) {
+        dom_record_drop(1, 0);
+        return NULL;
+    }
     dom_node_t *node = dom_node_new_in(arena, DOM_NODE_ELEMENT);
     if (!node) return NULL;
     (*node_count)++;
@@ -460,6 +503,9 @@ static dom_node_t *parse_element(const char **p, dom_node_t *parent, int depth,
         return node;
     }
     if (depth >= DOM_MAX_DEPTH) {
+        /* Bounded degradation: the subtree's content is consumed without
+         * building nodes, and the drop is reported instead of silent. */
+        dom_record_drop(0, 1);
         skip_element_content(p, node->tag);
         return node;
     }
@@ -553,7 +599,7 @@ static dom_node_t *parse_element(const char **p, dom_node_t *parent, int depth,
             }
         }
         if (**p == '<') {
-            dom_node_t *child = parse_element(p, node, depth + 1, arena, node_count);
+            dom_node_t *child = parse_element(p, depth + 1, arena, node_count);
             if (child == (dom_node_t *)-1) break;
             if (child) dom_node_append_child(node, child);
         } else {
@@ -635,7 +681,7 @@ static dom_tree_t *dom_parse_impl(const char *html) {
     while (*p) {
         skip_whitespace(&p);
         if (*p == '<') {
-            dom_node_t *child = parse_element(&p, tree->root, 0, tree->arena, &node_count);
+            dom_node_t *child = parse_element(&p, 0, tree->arena, &node_count);
             if (child == (dom_node_t *)-1) break;
             if (child) {
                 dom_node_append_child(tree->root, child);
@@ -788,7 +834,15 @@ const char *dom_get_attribute(const dom_node_t *node, const char *name) {
     if (strcmp(name, "id") == 0) return node->id;
     if (strcmp(name, "class") == 0) return node->class;
     if (strcmp(name, "href") == 0) return node->href;
+    if (strcmp(name, "rel") == 0) return node->rel;
+    if (strcmp(name, "action") == 0) return node->action;
+    if (strcmp(name, "name") == 0) return node->name;
+    if (strcmp(name, "method") == 0) return node->method;
     if (strcmp(name, "src") == 0) return node->src;
+    if (strcmp(name, "srcset") == 0) return node->srcset;
+    if (strcmp(name, "sizes") == 0) return node->sizes;
+    if (strcmp(name, "data-src") == 0) return node->data_src;
+    if (strcmp(name, "loading") == 0) return node->lazy ? "lazy" : "";
     if (strcmp(name, "alt") == 0) return node->alt;
     if (strcmp(name, "style") == 0) return node->style;
     if (strcmp(name, "onclick") == 0) return node->onclick;
@@ -813,8 +867,27 @@ void dom_set_attribute(dom_node_t *node, const char *name, const char *value) {
         style_selector = true;
     } else if (strcmp(name, "href") == 0) {
         strncpy(node->href, value, sizeof(node->href) - 1);
+    } else if (strcmp(name, "rel") == 0) {
+        strncpy(node->rel, value, sizeof(node->rel) - 1);
+    } else if (strcmp(name, "action") == 0) {
+        strncpy(node->action, value, sizeof(node->action) - 1);
+    } else if (strcmp(name, "name") == 0) {
+        strncpy(node->name, value, sizeof(node->name) - 1);
+    } else if (strcmp(name, "method") == 0) {
+        strncpy(node->method, value, sizeof(node->method) - 1);
     } else if (strcmp(name, "src") == 0) {
         strncpy(node->src, value, sizeof(node->src) - 1);
+    } else if (strcmp(name, "srcset") == 0) {
+        if (strlen(value) >= sizeof(node->srcset)) node->image_attr_trunc = true;
+        strncpy(node->srcset, value, sizeof(node->srcset) - 1);
+    } else if (strcmp(name, "sizes") == 0) {
+        if (strlen(value) >= sizeof(node->sizes)) node->image_attr_trunc = true;
+        strncpy(node->sizes, value, sizeof(node->sizes) - 1);
+    } else if (strcmp(name, "data-src") == 0) {
+        if (strlen(value) >= sizeof(node->data_src)) node->image_attr_trunc = true;
+        strncpy(node->data_src, value, sizeof(node->data_src) - 1);
+    } else if (strcmp(name, "loading") == 0) {
+        node->lazy = (strcasecmp(value, "lazy") == 0);
     } else if (strcmp(name, "alt") == 0) {
         strncpy(node->alt, value, sizeof(node->alt) - 1);
     } else if (strcmp(name, "style") == 0) {
@@ -1226,11 +1299,11 @@ void dom_dispatch_event(dom_node_t *node, const char *event)
     } else if (strcmp(event, "load") == 0) {
         handler = node->onload;
     }
-    if (s_event_hook != NULL && handler != NULL && handler[0] != '\0') {
-        s_event_hook(s_event_hook_ctx, node, event, handler);
-    }
-    /* Document-level listeners see bubbling events from any node. */
+    /* ONE hook call per event: the inline handler (when present) and document
+     * listeners are both resolved by the single registered owner. The old
+     * two-call form fired document listeners twice per click (W3 PR-1). */
     if (s_event_hook != NULL) {
-        s_event_hook(s_event_hook_ctx, node, event, NULL);
+        s_event_hook(s_event_hook_ctx, node, event,
+                     handler != NULL && handler[0] != '\0' ? handler : NULL);
     }
 }

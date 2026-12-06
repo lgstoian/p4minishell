@@ -31,6 +31,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "esp_err.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -156,6 +157,113 @@ void audio_engine_meter_accumulate(const int16_t *stereo, size_t frames,
 
 /** Finish a meter reading: RMS in 16-bit LSB units, rounded to nearest. */
 int audio_engine_meter_finish(int64_t sum_sq, uint64_t sample_count);
+
+/** Release one channel slot (used by the continuous-stream ring). */
+void audio_engine_drop_channel(audio_engine_t *engine, int index);
+
+/* ------------------------------------------------------------------------
+ * Continuous audio stream (v1.7 capability) - still the ONE engine.
+ *
+ * A stream is a bounded ring of mixer-rate mono frames fed by
+ * audio_mix_stream_pcm() and drained by audio_mix_stream_render(). The render
+ * stages each chunk as a normal PCM channel on the SAME engine and calls the
+ * SAME audio_engine_render(); it never writes the codec or bypasses the mixer.
+ * On the board the existing playback task calls the render function; on the
+ * host this translation unit is compiled directly by tools/host_audio_gate.py.
+ * ---------------------------------------------------------------------- */
+
+/** Bounded ring depth in mixer-rate mono frames (one slot reserved). */
+#define AUDIO_STREAM_RING_FRAMES 4096u
+/** Staging chunk used when handing ring frames to the mixer. */
+#define AUDIO_STREAM_STAGE_FRAMES 512u
+
+/** Explicit, queryable reason for the last stream refusal. */
+typedef enum {
+    AUDIO_STREAM_REASON_NONE = 0,
+    AUDIO_STREAM_REASON_BAD_ARG,
+    AUDIO_STREAM_REASON_RATE_UNSUPPORTED,
+    AUDIO_STREAM_REASON_RING_FULL,
+} audio_stream_reason_t;
+
+/** Honest, cumulative stream counters (never reset by a render). */
+typedef struct {
+    uint64_t frames_accepted;    /* source frames absorbed by the feed */
+    uint64_t frames_produced;    /* resampled frames stored in the ring */
+    uint64_t frames_rendered;    /* mixer-rate frames consumed by render */
+    uint32_t underruns;          /* render saw an empty ring */
+    uint32_t overflows;          /* feed saw a full ring */
+    uint32_t rate_rejects;       /* unsupported-rate refusals */
+    bool active;                 /* true while a stream should be playing */
+    audio_stream_reason_t last_reason;
+} audio_stream_status_t;
+
+/** Continuous-stream handle: one borrowed mixer + one bounded ring. */
+typedef struct {
+    audio_engine_t *engine;      /* borrowed; the ONE mixer instance */
+    int16_t ring[AUDIO_STREAM_RING_FRAMES];
+    uint32_t head;               /* read cursor (ring index) */
+    uint32_t tail;               /* write cursor (ring index) */
+    uint64_t written;            /* total frames pushed */
+    uint64_t read;               /* total frames popped */
+    uint64_t gen_frames;         /* resampled frames generated (incl. dropped) */
+    uint64_t pos_q32;            /* next output time in source units, Q32 */
+    uint64_t src_frames;         /* total source frames consumed */
+    uint64_t step_q32;           /* (source_rate << 32) / mixer_rate */
+    uint16_t source_rate_hz;
+    int16_t prev;                /* previous source sample (interpolator) */
+    bool have_prev;
+    bool flushed;                /* tail emitted; no more source data expected */
+    int16_t stage[AUDIO_STREAM_STAGE_FRAMES];
+    audio_stream_status_t status;
+    /* Optional board-supplied lock (NULL on the host). The task calls render
+     * while already holding the mixer lock, so render never re-locks here. */
+    void (*lock_cb)(void *ctx);
+    void (*unlock_cb)(void *ctx);
+    void (*kick_cb)(void *ctx);   /* board: arm the one playback task once */
+    void *cb_ctx;
+    bool kick_sent;
+} audio_mix_t;
+
+/**
+ * Set the process-wide default stream (the board's one mixer). A NULL @p mix
+ * passed to the stream API then resolves to this handle, which is how opaque
+ * native-ABI callers reach it without a second mixer.
+ */
+esp_err_t audio_mix_stream_set_default(audio_mix_t *mix);
+
+/** Bind a stream to the one mixer. Clears the ring and all counters. */
+esp_err_t audio_mix_stream_init(audio_mix_t *mix, audio_engine_t *engine);
+
+/**
+ * Feed a bounded mono PCM chunk at @p rate_hz into the one mixer's ring.
+ *
+ * Supported source rates are 8000/11025/16000/22050/24000/32000/44100/48000 Hz;
+ * any other rate is refused with ESP_ERR_INVALID_ARG and the explicit reason
+ * AUDIO_STREAM_REASON_RATE_UNSUPPORTED (counted in status.rate_rejects).
+ * Resampling is deterministic linear interpolation with carried phase, so
+ * chunked feeds render byte-identically to one large feed. A full ring drops
+ * frames, counts overflow and returns ESP_ERR_NO_MEM; it never grows or opens
+ * another codec path.
+ */
+esp_err_t audio_mix_stream_pcm(audio_mix_t *mix, const int16_t *pcm,
+                               size_t frames, unsigned rate_hz);
+
+/** Emit the resampler tail into the ring (call once at end of source data). */
+esp_err_t audio_mix_stream_flush(audio_mix_t *mix);
+
+/** Mark the stream stopped; the board playback task exits on the next chunk. */
+esp_err_t audio_mix_stream_stop(audio_mix_t *mix);
+
+/**
+ * Drain up to @p frames mixer-rate frames THROUGH the one engine into stereo.
+ * Empty-ring frames are silence and increment status.underruns.
+ */
+esp_err_t audio_mix_stream_render(audio_mix_t *mix, int16_t *stereo_out,
+                                  size_t frames);
+
+/** Copy the honest status counters; @p out may be NULL to test liveness. */
+esp_err_t audio_mix_stream_status(const audio_mix_t *mix,
+                                  audio_stream_status_t *out);
 
 #ifdef __cplusplus
 }

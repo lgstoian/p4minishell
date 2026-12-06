@@ -32,6 +32,8 @@ gosub %APPROOT%/APPLIB.BAT::meter 50 9 25 80 "BRIGHT 80%"
 gosub %APPROOT%/APPLIB.BAT::meter 50 12 25 60 "VOLUME 60%"
 gosub %APPROOT%/APPLIB.BAT::statusbar 21 "store=CONFIG.SYS  saved=Y" "1..8 edit  Esc back"
 echo [M-DOS-SET] screen=SET-PREFS panels=2 head="PREFERENCES" theme=ice bars=2 table=Y spark=0 status=Y
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel SET
 draw text 34 2 "PREFERENCES ★" 14
 rem The Options panel takes the extra panel rows (4..19 on the classic grid).
 gosub %APPROOT%/APPLIB.BAT::panel 4 16 single "Options"

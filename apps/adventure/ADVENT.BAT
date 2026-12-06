@@ -71,6 +71,8 @@ draw text 45 7 "lantern  key  amulet" 12
 gosub %APPROOT%/APPLIB.BAT::meter 45 10 24 60 "TORCH 60%"
 gosub %APPROOT%/APPLIB.BAT::statusbar 21 "room=COURTYARD  turn=live" "n/e/s/w move  i inv  q quit"
 echo [M-DOS-ADVENT] screen=ADVENT-MAP panels=3 head="COURTYARD" theme=amber bars=1 table=N spark=0 status=Y
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel ADV
 draw text 5 %RT% "A quiet stone courtyard. A hall lies north, a garden east." 15
 draw text 5 %EX% "Exits: n e    (%APPNAME% on %APPDRIVE%)"
 goto prompt

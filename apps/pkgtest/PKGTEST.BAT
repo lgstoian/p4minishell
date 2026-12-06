@@ -8,6 +8,8 @@ rem  `pkg remove PKGTEST`. Markers: [M-PKGTEST] / [M-PKGTEST-DONE].
 rem =====================================================================
 echo [M-PKGTEST] 
 echo [M-DOS-PKGTEST] screen=PKGTEST-HEADLESS panels=0 head="NONE" theme=mono bars=0 table=N spark=0 status=N
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel PKGTEST
 if "%P4_APP_FEATURES%"=="1" gosub %APPROOT%/APPLIB.BAT::probe
 title "Package Test"
 echo pkgtest: installed package is running on %APPDRIVE%

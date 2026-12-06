@@ -68,7 +68,15 @@ typedef struct {
     bool tui;            /**< Sample into TUI cells instead of the gfx canvas. */
     bool bare;           /**< /b: one machine-readable status/report line. */
     int frame_budget;    /**< Maximum frames presented in one run. */
+    bool vga;            /**< /vga: opt-in indexed 256-colour canvas. */
 } video_options_t;
+
+/** Presentation surface selected for one frame. Default is GFX (RGB565). */
+typedef enum {
+    VIDEO_SURFACE_GFX = 0,  /**< The existing RGB565 gfx canvas (default). */
+    VIDEO_SURFACE_TUI = 1,  /**< The ONE TUI cell sampler (/tui). */
+    VIDEO_SURFACE_VGA = 2,  /**< Opt-in indexed 320x200 canvas (/vga). */
+} video_surface_t;
 
 /** The single playback cursor (one state store, no second scheduler). */
 typedef struct {
@@ -157,7 +165,7 @@ bool video_manifest_line(const char *line, char *path_out, size_t path_size);
  * leaf never includes command.h (that would invert the layer dependency).
  * @p tui selects the ONE cell sampler path, otherwise the existing gfx canvas.
  */
-typedef esp_err_t (*video_present_cb_t)(const gfx_surface_t *frame, bool tui,
+typedef esp_err_t (*video_present_cb_t)(const gfx_surface_t *frame, video_surface_t surface,
                                         void *ctx);
 
 /** Install (or clear with NULL) the one presentation callback. */

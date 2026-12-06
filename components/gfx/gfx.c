@@ -8,6 +8,19 @@
  */
 
 #include "gfx.h"
+/* The ONE CGA table provider (no private copy). Firmware builds expose ansi.h
+ * through the component dependency; a host harness that compiles this file
+ * alone may not, so fall back to a weak link-time declaration. The indexed
+ * host gate supplies the real symbol; gfx never duplicates palette data. */
+#if defined(__has_include)
+#  if __has_include("ansi.h")
+#    include "ansi.h"
+#    define GFX_HAS_ANSI_HEADER 1
+#  endif
+#endif
+#ifndef GFX_HAS_ANSI_HEADER
+uint32_t ansi_cga_color(uint8_t index) __attribute__((weak));
+#endif
 #include "esp_heap_caps.h"
 #include "p4heap.h"
 #include "p4minishell_config.h"
@@ -16,7 +29,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-uint16_t gfx_rgb_to_565(uint32_t rgb)
+/* The ONE RGB565 conversion is also called by the panel vsync owner while the
+ * flash cache may be unavailable, so it and the one row expander live in IRAM
+ * on firmware. Host harnesses compile the same source with an empty macro. */
+#if defined(ESP_PLATFORM) || defined(__XTENSA__) || defined(__riscv)
+#  include "esp_attr.h"
+#  define GFX_IRAM_ATTR IRAM_ATTR
+#else
+#  define GFX_IRAM_ATTR
+#endif
+
+GFX_IRAM_ATTR uint16_t gfx_rgb_to_565(uint32_t rgb)
 {
     uint16_t r = (uint16_t)((rgb >> 16) & 0xFFu);
     uint16_t g = (uint16_t)((rgb >> 8) & 0xFFu);
@@ -251,7 +274,7 @@ bool gfx_bmp_decode_scaled_565(const uint8_t *buf, size_t len,
                                const gfx_bmp_info_t *info,
                                int dst_w, int dst_h, gfx_surface_t *out)
 {
-    gfx_surface_t tmp = {NULL, 0, 0};
+    gfx_surface_t tmp = {0};
     size_t src_row_bytes;
 
     if (out != NULL) {
@@ -903,6 +926,256 @@ int gfx_frame_stats_format(const gfx_frame_stats_t *s, char *out, size_t out_siz
                     fps10, (unsigned)(s->target_us ? 1000000u / s->target_us : 0u));
 }
 
+/* -------------------------------------------------------------------------
+ * v1.7 rich-gfx extension.
+ *
+ * Additive and deliberately inside this one raster translation unit: the
+ * dither sampler only emits palette indices (it paints nothing), while the
+ * gradient/alpha/blit entry points paint exclusively through the existing
+ * pixel, span and blend primitives above. There is no second surface type,
+ * raster loop, font or palette copy here.
+ * ------------------------------------------------------------------------- */
+
+const uint8_t gfx_bayer4[16] = {
+     0,  8,  2, 10,
+    12,  4, 14,  6,
+     3, 11,  1,  9,
+    15,  7, 13,  5,
+};
+
+/** Nearest palette index for an RGB888 word over @p n entries. Strict '<'
+ *  keeps ties on the lower index, so a given colour always resolves
+ *  identically. This is the ONE nearest-colour core: the 16-entry DOS path
+ *  and the 256-entry indexed canvas both call it, so there is no second
+ *  quantiser hidden in the VGA path. */
+static uint8_t gfx_dos_nearest(uint32_t rgb, const uint32_t *palette,
+                               unsigned n)
+{
+    uint8_t best = 0;
+    uint32_t best_d = (uint32_t)-1;
+    int r = (int)((rgb >> 16) & 0xFFu);
+    int g = (int)((rgb >> 8) & 0xFFu);
+    int b = (int)(rgb & 0xFFu);
+
+    if (palette == NULL || n == 0) return 0;
+    for (unsigned i = 0; i < n; i++) {
+        int dr = r - (int)((palette[i] >> 16) & 0xFFu);
+        int dg = g - (int)((palette[i] >> 8) & 0xFFu);
+        int db = b - (int)(palette[i] & 0xFFu);
+        uint32_t d = (uint32_t)(dr * dr + dg * dg + db * db);
+
+        if (d < best_d) {
+            best_d = d;
+            best = (uint8_t)i;
+        }
+    }
+    return best;
+}
+
+/** Ordered dither into a palette of @p n entries: the ONE Bayer core, used
+ *  by both the 16-colour DOS sampler and the 256-colour indexed blit. */
+static uint8_t gfx_dither_to_dos_n(uint16_t rgb565, int x, int y,
+                                   const uint32_t *palette, unsigned n)
+{
+    unsigned threshold = gfx_bayer4[((y & 3) << 2) | (x & 3)];
+    int delta = ((int)threshold - 7) * 8; /* -56..+64, centred around zero */
+    int r = (int)(((rgb565 >> 11) & 0x1Fu) * 255u / 31u) + delta;
+    int g = (int)(((rgb565 >> 5) & 0x3Fu) * 255u / 63u) + delta;
+    int b = (int)((rgb565 & 0x1Fu) * 255u / 31u) + delta;
+    uint32_t rgb;
+
+    if (r < 0) r = 0; else if (r > 255) r = 255;
+    if (g < 0) g = 0; else if (g > 255) g = 255;
+    if (b < 0) b = 0; else if (b > 255) b = 255;
+    rgb = ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+    return gfx_dos_nearest(rgb, palette, n);
+}
+
+uint8_t gfx_dither_to_dos(uint16_t rgb565, int x, int y,
+                          const uint32_t palette[16])
+{
+    return gfx_dither_to_dos_n(rgb565, x, y, palette, 16);
+}
+
+void gfx_surface_to_dos_cells(const gfx_surface_t *s, int x, int y,
+                              int w, int h, const uint32_t palette[16],
+                              uint8_t *out)
+{
+    if (s == NULL || out == NULL || w < 1 || h < 1) return;
+    for (int cy = 0; cy < h; cy++) {
+        for (int cx = 0; cx < w; cx++) {
+            uint16_t px = gfx_surface_get(s, x + cx, y + cy);
+
+            out[(size_t)cy * (size_t)w + (size_t)cx] =
+                gfx_dither_to_dos(px, x + cx, y + cy, palette);
+        }
+    }
+}
+
+uint16_t gfx_blend_565_q10(uint16_t dst, uint16_t src, unsigned coverage10)
+{
+    unsigned a;
+    unsigned dr;
+    unsigned dg;
+    unsigned db;
+    unsigned sr;
+    unsigned sg;
+    unsigned sb;
+
+    if (coverage10 == 0) return dst;
+    if (coverage10 >= 1024) return src;
+    a = coverage10;
+    dr = (dst >> 11) & 0x1Fu;
+    dg = (dst >> 5) & 0x3Fu;
+    db = dst & 0x1Fu;
+    sr = (src >> 11) & 0x1Fu;
+    sg = (src >> 5) & 0x3Fu;
+    sb = src & 0x1Fu;
+    return (uint16_t)((((sr * a + dr * (1024u - a) + 512u) / 1024u) << 11) |
+                      (((sg * a + dg * (1024u - a) + 512u) / 1024u) << 5) |
+                       ((sb * a + db * (1024u - a) + 512u) / 1024u));
+}
+
+void gfx_surface_composite_q10(gfx_surface_t *dst, const gfx_surface_t *src,
+                               int x, int y, unsigned coverage10)
+{
+    if (dst == NULL || dst->px == NULL || src == NULL || src->px == NULL) return;
+    if (coverage10 == 0) return;
+    if (coverage10 > 1024) coverage10 = 1024;
+    for (int sy = 0; sy < src->h; sy++) {
+        int dy = y + sy;
+
+        if (dy < 0 || dy >= dst->h) continue;
+        for (int sx = 0; sx < src->w; sx++) {
+            int dx = x + sx;
+            uint16_t old;
+            uint16_t px;
+
+            if (dx < 0 || dx >= dst->w) continue;
+            old = dst->px[(size_t)dy * (size_t)dst->w + (size_t)dx];
+            px = src->px[(size_t)sy * (size_t)src->w + (size_t)sx];
+            dst->px[(size_t)dy * (size_t)dst->w + (size_t)dx] =
+                gfx_blend_565_q10(old, px, coverage10);
+        }
+    }
+}
+
+void gfx_surface_gradient_stops(gfx_surface_t *s, int x, int y, int w, int h,
+                                const uint32_t *colors, const uint16_t *stops,
+                                int n, bool vertical)
+{
+    int x0;
+    int x1;
+    int y0;
+    int y1;
+    int count;
+
+    if (s == NULL || s->px == NULL || colors == NULL || stops == NULL) return;
+    if (w < 1 || h < 1 || n < 1 || n > GFX_GRAD_MAX_STOPS) return;
+    for (int i = 1; i < n; i++) {
+        if (stops[i] < stops[i - 1]) return; /* stop list must ascend */
+    }
+    x0 = (x < 0) ? 0 : x;
+    y0 = (y < 0) ? 0 : y;
+    x1 = x + w;
+    y1 = y + h;
+    if (x1 > s->w) x1 = s->w;
+    if (y1 > s->h) y1 = s->h;
+    if (x0 >= x1 || y0 >= y1) return;
+
+    count = vertical ? h : w;
+    for (int pos = 0; pos < count; pos++) {
+        int t256 = (count > 1) ? (pos * 256) / (count - 1) : 0;
+        uint32_t rgb;
+        uint16_t c;
+
+        if (n == 1) {
+            rgb = colors[0];
+        } else {
+            int seg = 0;
+            int denom;
+            int frac;
+
+            while (seg < n - 2 && t256 > (int)stops[seg + 1]) seg++;
+            denom = (int)stops[seg + 1] - (int)stops[seg];
+            frac = (denom > 0) ? ((t256 - (int)stops[seg]) * 256) / denom : 0;
+            if (frac < 0) frac = 0; else if (frac > 256) frac = 256;
+            {
+                uint32_t c0 = colors[seg];
+                uint32_t c1 = colors[seg + 1];
+                unsigned r = (((c0 >> 16) & 0xFFu) * (256u - (unsigned)frac) +
+                              ((c1 >> 16) & 0xFFu) * (unsigned)frac + 128u) / 256u;
+                unsigned g = (((c0 >> 8) & 0xFFu) * (256u - (unsigned)frac) +
+                              ((c1 >> 8) & 0xFFu) * (unsigned)frac + 128u) / 256u;
+                unsigned b = ((c0 & 0xFFu) * (256u - (unsigned)frac) +
+                              (c1 & 0xFFu) * (unsigned)frac + 128u) / 256u;
+
+                rgb = (r << 16) | (g << 8) | b;
+            }
+        }
+        c = gfx_rgb_to_565(rgb);
+        if (vertical) {
+            int yy = y + pos;
+
+            if (yy >= y0 && yy < y1) gfx_surface_hline(s, x0, yy, x1 - x0, c);
+        } else {
+            int xx = x + pos;
+
+            if (xx >= x0 && xx < x1) gfx_surface_vline(s, xx, y0, y1 - y0, c);
+        }
+    }
+}
+
+uint16_t gfx_surface_sample_bilinear(const gfx_surface_t *s, int sx8, int sy8)
+{
+    int x0;
+    int y0;
+    int x1;
+    int y1;
+    int fx;
+    int fy;
+    uint16_t top;
+    uint16_t bot;
+
+    if (s == NULL || s->px == NULL || s->w < 1 || s->h < 1) return 0;
+    fx = sx8 & 0xFF;
+    fy = sy8 & 0xFF;
+    x0 = sx8 >> 8;
+    y0 = sy8 >> 8;
+    x1 = x0 + 1;
+    y1 = y0 + 1;
+    if (x0 < 0) x0 = 0; else if (x0 >= s->w) x0 = s->w - 1;
+    if (x1 < 0) x1 = 0; else if (x1 >= s->w) x1 = s->w - 1;
+    if (y0 < 0) y0 = 0; else if (y0 >= s->h) y0 = s->h - 1;
+    if (y1 < 0) y1 = 0; else if (y1 >= s->h) y1 = s->h - 1;
+    top = gfx_blend_565(s->px[(size_t)y0 * (size_t)s->w + (size_t)x0],
+                        s->px[(size_t)y0 * (size_t)s->w + (size_t)x1],
+                        (unsigned)fx);
+    bot = gfx_blend_565(s->px[(size_t)y1 * (size_t)s->w + (size_t)x0],
+                        s->px[(size_t)y1 * (size_t)s->w + (size_t)x1],
+                        (unsigned)fx);
+    return gfx_blend_565(top, bot, (unsigned)fy);
+}
+
+void gfx_surface_blit_scaled_smooth(gfx_surface_t *dst, const gfx_surface_t *src,
+                                    int x, int y, int dw, int dh,
+                                    bool use_transparent, uint16_t transparent)
+{
+    if (dst == NULL || dst->px == NULL || src == NULL || src->px == NULL) return;
+    if (dw < 1 || dh < 1 || dw > GFX_MAX_W || dh > GFX_MAX_H) return;
+    for (int dy = 0; dy < dh; dy++) {
+        int sy8 = (int)(((int64_t)(2 * dy + 1) * 128 * src->h) / dh) - 128;
+
+        for (int dx = 0; dx < dw; dx++) {
+            int sx8 = (int)(((int64_t)(2 * dx + 1) * 128 * src->w) / dw) - 128;
+            uint16_t px = gfx_surface_sample_bilinear(src, sx8, sy8);
+
+            if (use_transparent && px == transparent) continue;
+            gfx_surface_pixel(dst, x + dx, y + dy, px);
+        }
+    }
+}
+
 /*
  * Additive toolkit extensions. They live in this one raster translation unit
  * so pixel access and colour blending still have exactly one implementation;
@@ -1268,8 +1541,8 @@ static void gfx_tile_flip_inplace(gfx_surface_t *s, bool flip_x, bool flip_y)
 
 void gfx_tilemap_draw(const gfx_tilemap_t *map, gfx_surface_t *dst, int x, int y)
 {
-    gfx_surface_t cell = {NULL, 0, 0};
-    gfx_surface_t rot = {NULL, 0, 0};
+    gfx_surface_t cell = {0};
+    gfx_surface_t rot = {0};
 
     if (map == NULL || map->cells == NULL || map->sheet == NULL ||
         map->sheet->px == NULL || dst == NULL || dst->px == NULL) return;
@@ -1586,4 +1859,328 @@ void gfx_layer_present_all(gfx_surface_t *dst, gfx_layer_t **layers, int count)
     for (int i = 0; i < n; i++) {
         gfx_layer_present(dst, layers[order[i]]);
     }
+}
+
+/* -------------------------------------------------------------------------
+ * Mode 13h-style indexed canvas.
+ *
+ * 320x200 indices live in PSRAM; the palette holds RGB888 words. Every write
+ * expands into the SAME RGB565 `px` buffer through gfx_surface_pixel() /
+ * gfx_surface_hline(), so the existing presenter (shadow diff + vsync staged
+ * path) needs no changes and no LVGL I8 canvas exists. The DOS dither core
+ * above is shared with the 256-entry palette via gfx_dither_to_dos_n().
+ * ------------------------------------------------------------------------- */
+
+uint32_t gfx_vga_default_palette(unsigned idx)
+{
+    if (idx >= P4_CONFIG_VGA_PALETTE_ENTRIES) return 0u;
+    if (idx < 16u) {
+        /* The ONE fixed CGA table — never copied into this translation unit. */
+        return ansi_cga_color((uint8_t)idx);
+    }
+    if (idx < 232u) {
+        /* xterm-256 cube (identical to the one decoder in tui_256_rgb(); gfx
+         * is a leaf below tui, so it cannot include tui_frame.h). No second
+         * palette data: these are the decoder's fixed level values. */
+        static const int levels[6] = {0, 95, 135, 175, 215, 255};
+        unsigned n = idx - 16u;
+
+        return ((uint32_t)levels[n / 36u] << 16) |
+               ((uint32_t)levels[(n / 6u) % 6u] << 8) |
+               (uint32_t)levels[n % 6u];
+    }
+    {
+        int v = 8 + (int)(idx - 232u) * 10;
+
+        if (v > 255) v = 255;
+        return ((uint32_t)v << 16) | ((uint32_t)v << 8) | (uint32_t)v;
+    }
+}
+
+/** The ONE clipping path for indexed writes: fill, column, dirty and pixel
+ *  all reduce a requested rect to the same half-open, in-bounds box. */
+static bool gfx_vga_clip(const gfx_surface_t *s, int *x, int *y, int *w, int *h)
+{
+    int x0;
+    int y0;
+    int x1;
+    int y1;
+
+    if (s == NULL || !s->vga_mode || s->w < 1 || s->h < 1) return false;
+    if (*w < 1 || *h < 1) return false;
+    x0 = (*x < 0) ? 0 : *x;
+    y0 = (*y < 0) ? 0 : *y;
+    x1 = *x + *w;
+    y1 = *y + *h;
+    if (x1 > s->w) x1 = s->w;
+    if (y1 > s->h) y1 = s->h;
+    if (x0 >= x1 || y0 >= y1) return false;
+    *x = x0;
+    *y = y0;
+    *w = x1 - x0;
+    *h = y1 - y0;
+    return true;
+}
+
+void gfx_vga_close(gfx_surface_t *s)
+{
+    if (s == NULL) return;
+    heap_caps_free(s->vga_vram);
+    s->vga_vram = NULL;
+    s->vga_mode = false;
+    heap_caps_free(s->vga_palette);
+    s->vga_palette = NULL;
+    gfx_vga_dirty_clear(s);
+    gfx_surface_free(s);
+}
+
+bool gfx_vga_init(gfx_surface_t *s)
+{
+    size_t vram_bytes;
+
+    if (s == NULL) return false;
+    /* Idempotent: tear down any previous indexed canvas (and any ordinary
+     * surface) before allocating the new one, so no VRAM is ever leaked. */
+    gfx_vga_close(s);
+    if (!gfx_surface_alloc(s, P4_CONFIG_VGA_W, P4_CONFIG_VGA_H)) return false;
+    vram_bytes = (size_t)P4_CONFIG_VGA_W * (size_t)P4_CONFIG_VGA_H;
+    s->vga_vram = p4heap_alloc_psram(vram_bytes);
+    if (s->vga_vram == NULL) {
+        gfx_surface_free(s);
+        return false;
+    }
+    memset(s->vga_vram, 0, vram_bytes);
+    /* The palette lives in PSRAM too: embedding 1 KiB in every gfx_surface_t
+     * would multiply internal BSS across all static surfaces and overflow the
+     * P4 test image. Only an active indexed canvas pays for it. */
+    s->vga_palette = p4heap_alloc_psram(
+        P4_CONFIG_VGA_PALETTE_ENTRIES * sizeof(uint32_t));
+    if (s->vga_palette == NULL) {
+        heap_caps_free(s->vga_vram);
+        s->vga_vram = NULL;
+        gfx_surface_free(s);
+        return false;
+    }
+    for (unsigned i = 0; i < P4_CONFIG_VGA_PALETTE_ENTRIES; i++) {
+        s->vga_palette[i] = gfx_vga_default_palette(i);
+    }
+    s->vga_mode = true;
+    /* Palette 0 is CGA black: seed every RGB565 pixel from VRAM index 0. */
+    gfx_vga_refresh(s);
+    return true;
+}
+
+void gfx_vga_palette_set(gfx_surface_t *s, unsigned idx, uint32_t rgb)
+{
+    if (s == NULL || !s->vga_mode ||
+        idx >= P4_CONFIG_VGA_PALETTE_ENTRIES) return;
+    s->vga_palette[idx] = rgb & 0x00FFFFFFu;
+    /* A palette edit recolours every VRAM index without changing one index,
+     * so a shadow diff cannot see it. Mark one full dirty frame instead of
+     * eagerly re-expanding 64K pixels; the present expands VRAM+palette
+     * directly into the panel framebuffer. */
+    gfx_vga_dirty(s, 0, 0, 0, 0);
+}
+
+uint8_t *gfx_vga_vram_mut(gfx_surface_t *s)
+{
+    if (s == NULL || !s->vga_mode) return NULL;
+    return s->vga_vram;
+}
+
+void gfx_vga_dirty(gfx_surface_t *s, int x, int y, int w, int h)
+{
+    int x0;
+    int y0;
+    int w0;
+    int h0;
+
+    if (s == NULL || !s->vga_mode) return;
+    if (s->vga_dirty_full) return; /* already whole-frame: nothing to add */
+    if (w < 1 || h < 1) {
+        s->vga_dx = 0;
+        s->vga_dy = 0;
+        s->vga_dw = s->w;
+        s->vga_dh = s->h;
+        s->vga_dirty = true;
+        s->vga_dirty_full = true;
+        return;
+    }
+    x0 = x;
+    y0 = y;
+    w0 = w;
+    h0 = h;
+    if (!gfx_vga_clip(s, &x0, &y0, &w0, &h0)) return;
+    if (!s->vga_dirty) {
+        s->vga_dx = x0;
+        s->vga_dy = y0;
+        s->vga_dw = w0;
+        s->vga_dh = h0;
+        s->vga_dirty = true;
+        return;
+    }
+    {
+        int nx0 = (x0 < s->vga_dx) ? x0 : s->vga_dx;
+        int ny0 = (y0 < s->vga_dy) ? y0 : s->vga_dy;
+        int nx1 = (x0 + w0 > s->vga_dx + s->vga_dw) ?
+                  x0 + w0 : s->vga_dx + s->vga_dw;
+        int ny1 = (y0 + h0 > s->vga_dy + s->vga_dh) ?
+                  y0 + h0 : s->vga_dy + s->vga_dh;
+
+        s->vga_dx = nx0;
+        s->vga_dy = ny0;
+        s->vga_dw = nx1 - nx0;
+        s->vga_dh = ny1 - ny0;
+    }
+}
+
+bool gfx_vga_dirty_rect(const gfx_surface_t *s, int *x, int *y, int *w, int *h,
+                        bool *full)
+{
+    if (s == NULL || !s->vga_mode || !s->vga_dirty) return false;
+    if (x != NULL) *x = s->vga_dx;
+    if (y != NULL) *y = s->vga_dy;
+    if (w != NULL) *w = s->vga_dw;
+    if (h != NULL) *h = s->vga_dh;
+    if (full != NULL) *full = s->vga_dirty_full;
+    return true;
+}
+
+void gfx_vga_dirty_clear(gfx_surface_t *s)
+{
+    if (s == NULL) return;
+    s->vga_dirty = false;
+    s->vga_dirty_full = false;
+    s->vga_dx = 0;
+    s->vga_dy = 0;
+    s->vga_dw = 0;
+    s->vga_dh = 0;
+}
+
+GFX_IRAM_ATTR void gfx_vga_expand_row(uint16_t *dst, const uint8_t *idx,
+                                      const uint32_t *palette, int n)
+{
+    if (dst == NULL || idx == NULL || palette == NULL || n < 1) return;
+    for (int i = 0; i < n; i++) {
+        dst[i] = gfx_rgb_to_565(palette[idx[i]]);
+    }
+}
+
+void gfx_vga_refresh(gfx_surface_t *s)
+{
+    if (s == NULL || !s->vga_mode || s->px == NULL || s->vga_vram == NULL) return;
+    for (int y = 0; y < s->h; y++) {
+        size_t row = (size_t)y * (size_t)s->w;
+
+        gfx_vga_expand_row(s->px + row, s->vga_vram + row,
+                           s->vga_palette, s->w);
+    }
+    gfx_vga_dirty(s, 0, 0, 0, 0);
+}
+
+void gfx_vga_pixel(gfx_surface_t *s, int x, int y, uint8_t idx)
+{
+    if (s == NULL || !s->vga_mode || s->px == NULL || s->vga_vram == NULL) return;
+    if (x < 0 || y < 0 || x >= s->w || y >= s->h) return;
+    /* idx is uint8_t; palette entries are 256, so any value is in range. */
+    s->vga_vram[(size_t)y * (size_t)s->w + (size_t)x] = idx;
+    gfx_surface_pixel(s, x, y, gfx_rgb_to_565(s->vga_palette[idx]));
+    gfx_vga_dirty(s, x, y, 1, 1);
+}
+
+void gfx_vga_column(gfx_surface_t *s, int x, int y, int h,
+                    const uint8_t *colormap, const uint8_t *src, int src_step)
+{
+    int cx;
+    int cy;
+    int cw;
+    int ch;
+
+    if (src == NULL) return;
+    cx = x;
+    cy = y;
+    cw = 1;
+    ch = h;
+    if (!gfx_vga_clip(s, &cx, &cy, &cw, &ch)) return;
+    if (src_step < 1) src_step = 1;
+    src += (size_t)(cy - y) * (size_t)src_step;
+    for (int r = 0; r < ch; r++) {
+        uint8_t v = src[(size_t)r * (size_t)src_step];
+        uint8_t idx = (colormap != NULL) ? colormap[v] : v;
+
+        /* One raster path: gfx_vga_pixel writes VRAM + px and marks dirty. */
+        gfx_vga_pixel(s, cx, cy + r, idx);
+    }
+}
+
+void gfx_vga_fill(gfx_surface_t *s, int x, int y, int w, int h, uint8_t idx)
+{
+    int x0;
+    int y0;
+    int w0;
+    int h0;
+    uint16_t color;
+
+    if (s == NULL || !s->vga_mode || s->px == NULL || s->vga_vram == NULL) return;
+    x0 = x;
+    y0 = y;
+    w0 = w;
+    h0 = h;
+    if (!gfx_vga_clip(s, &x0, &y0, &w0, &h0)) return;
+    color = gfx_rgb_to_565(s->vga_palette[idx]);
+    for (int yy = y0; yy < y0 + h0; yy++) {
+        size_t row = (size_t)yy * (size_t)s->w + (size_t)x0;
+
+        memset(s->vga_vram + row, idx, (size_t)w0);
+        gfx_surface_hline(s, x0, yy, w0, color);
+    }
+    gfx_vga_dirty(s, x0, y0, w0, h0);
+}
+
+void gfx_vga_blit_rgb565(gfx_surface_t *s, const gfx_surface_t *src,
+                         int x, int y)
+{
+    if (s == NULL || !s->vga_mode || s->px == NULL || s->vga_vram == NULL) return;
+    if (src == NULL || src->px == NULL) return;
+    for (int sy = 0; sy < src->h; sy++) {
+        const uint16_t *row = src->px + (size_t)sy * (size_t)src->w;
+
+        for (int sx = 0; sx < src->w; sx++) {
+            uint8_t idx = gfx_dither_to_dos_n(row[sx], x + sx, y + sy,
+                                              s->vga_palette,
+                                              P4_CONFIG_VGA_PALETTE_ENTRIES);
+
+            gfx_vga_pixel(s, x + sx, y + sy, idx);
+        }
+    }
+}
+
+int gfx_vga_scale_for_board(int panel_w, int panel_h, int *scale)
+{
+    int k;
+
+    if (scale != NULL) *scale = 1;
+    if (panel_w < P4_CONFIG_VGA_W || panel_h < P4_CONFIG_VGA_H) return 1;
+    k = panel_w / P4_CONFIG_VGA_W;
+    {
+        int kh = panel_h / P4_CONFIG_VGA_H;
+
+        if (kh < k) k = kh;
+    }
+    if (k > P4_CONFIG_VGA_MAX_SCALE) k = P4_CONFIG_VGA_MAX_SCALE;
+    if (k < 1) k = 1;
+    if (scale != NULL) *scale = k;
+    return k;
+}
+
+const uint8_t *gfx_vga_vram(const gfx_surface_t *s)
+{
+    if (s == NULL || !s->vga_mode) return NULL;
+    return s->vga_vram;
+}
+
+const uint32_t *gfx_vga_palette(const gfx_surface_t *s)
+{
+    if (s == NULL || !s->vga_mode) return NULL;
+    return s->vga_palette;
 }

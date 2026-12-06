@@ -1,3 +1,23 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Stoian Alexandru
+ * SPDX-License-Identifier: MIT
+ */
+/**
+ * @file js_bindings.c
+ * @brief Hardware binding tier: shell, batch, storage, TUI, modal, network,
+ *        Promise-fetch, GPIO, audio, locale, errors and event bus.
+ *
+ * @module jsengine
+ * @layer leaf
+ * @domain app
+ * @provides Hardware-backed JS globals (firmware tier)
+ * @status stable
+ * @test test/main/test_js_canvas.c, tools/host_js_gate.py
+ * @hard-rule ai-context.md#module-layering-rules
+ *
+ * The pure timer/performance tier lives in js_bindings_core.c. Firmware calls
+ * both through jsengine_init(); host gates call only the core tier.
+ */
 #include "quickjs.h"
 #include "jsengine.h"
 #include "p4minishell_config.h"
@@ -12,6 +32,9 @@
 #include "storage.h"
 #include "networking.h"
 #include "audio.h"
+#include "audio_engine.h"   /* audio_mix_stream_pcm: the one PCM feed */
+#include "applib_time.h"    /* app_now_us: the one microsecond clock */
+#include "applib_gamepad.h" /* app_gamepad_state: the ONE HID-decoded slot */
 #include "locale.h"
 #include "error_strings.h"
 #include "event_bus.h"
@@ -510,6 +533,79 @@ static JSValue js_audio_volume(JSContext *ctx, JSValueConst this_val,
     return JS_NewInt32(ctx, audio_get_volume());
 }
 
+/** audio.pcm(rate, samples): feed decoded PCM through the ONE mixer. There is
+ *  no second codec or playback task - this is the same stream handle `audio
+ *  mix` and `audio.play()` use. `samples` is a JS array of int16 values; the
+ *  feed is bounded so a page cannot allocate an unbounded buffer. */
+/* Bounded on purpose: the command worker already runs near its stack ceiling
+ * under deep batch nesting, so a JS binding never reserves a large local. */
+#define JS_AUDIO_PCM_MAX 1024u
+static JSValue js_audio_pcm(JSContext *ctx, JSValueConst this_val,
+                            int argc, JSValueConst *argv)
+{
+    int32_t rate = 0;
+    int16_t pcm[JS_AUDIO_PCM_MAX];
+    size_t frames = 0;
+    JSValue arr;
+    uint32_t len = 0;
+
+    (void)this_val;
+    if (argc < 2) return JS_NewBool(ctx, false);
+    (void)JS_ToInt32(ctx, &rate, argv[0]);
+    if (rate <= 0) return JS_NewBool(ctx, false);
+    arr = JS_GetPropertyStr(ctx, argv[1], "length");
+    if (!JS_IsNumber(arr)) {
+        JS_FreeValue(ctx, arr);
+        return JS_NewBool(ctx, false);
+    }
+    (void)JS_ToUint32(ctx, &len, arr);
+    JS_FreeValue(ctx, arr);
+    if (len == 0 || len > JS_AUDIO_PCM_MAX) return JS_NewBool(ctx, false);
+    for (uint32_t i = 0; i < len; i++) {
+        int32_t v = 0;
+        JSValue item = JS_GetPropertyUint32(ctx, argv[1], i);
+
+        (void)JS_ToInt32(ctx, &v, item);
+        JS_FreeValue(ctx, item);
+        if (v < -32768) v = -32768;
+        if (v > 32767) v = 32767;
+        pcm[frames++] = (int16_t)v;
+    }
+    return JS_NewBool(ctx, audio_mix_stream_pcm(audio_mix_stream_handle(),
+                                               pcm, frames,
+                                               (unsigned)rate) == ESP_OK);
+}
+
+/** gamepad(index): a minimal Web-Gamepad-like read over the ONE HID-decoded
+ *  slot. A disconnected/fake controller is reported honestly, never fabricated. */
+static JSValue js_gamepad(JSContext *ctx, JSValueConst this_val,
+                          int argc, JSValueConst *argv)
+{
+    int32_t index = 0;
+    app_gamepad_t gp;
+    JSValue out;
+    JSValue axes;
+
+    (void)this_val;
+    if (argc < 1) return JS_NULL;
+    (void)JS_ToInt32(ctx, &index, argv[0]);
+    if (index < 0 || (unsigned)index >= APP_GAMEPAD_MAX) return JS_NULL;
+    memset(&gp, 0, sizeof(gp));
+    if (app_gamepad_state((unsigned)index, &gp) != ESP_OK) return JS_NULL;
+    out = JS_NewObject(ctx);
+    axes = JS_NewArray(ctx);
+    for (int i = 0; i < 4; i++) {
+        JS_SetPropertyUint32(ctx, axes, (uint32_t)i,
+                             JS_NewInt32(ctx, (int32_t)gp.axis[i]));
+    }
+    JS_SetPropertyStr(ctx, out, "axis", axes);
+    JS_SetPropertyStr(ctx, out, "axes", JS_DupValue(ctx, axes));
+    JS_SetPropertyStr(ctx, out, "buttons", JS_NewInt32(ctx, (int32_t)gp.buttons));
+    JS_SetPropertyStr(ctx, out, "connected", JS_NewBool(ctx, gp.connected));
+    JS_SetPropertyStr(ctx, out, "index", JS_NewInt32(ctx, index));
+    return out;
+}
+
 static JSValue js_locale_set(JSContext *ctx, JSValueConst this_val,
                               int argc, JSValueConst *argv)
 {
@@ -575,82 +671,10 @@ static JSValue js_event_subscribers(JSContext *ctx, JSValueConst this_val,
 }
 
 /* ========================================================================
- * ASYNC TIMERS + SAFE WEB APIS (same QuickJS runtime)
+ * REGISTRATION (hardware tier only; pure tier is js_bindings_core.c)
  * ======================================================================== */
 
-static JSValue js_set_timeout(JSContext *ctx, JSValueConst this_val,
-                              int argc, JSValueConst *argv)
-{
-    (void)this_val;
-    if (argc < 2) return JS_NewInt32(ctx, 0);
-    {
-        int32_t delay = 0;
-
-        (void)JS_ToInt32(ctx, &delay, argv[1]);
-        if (delay < 0) delay = 0;
-        return JS_NewInt32(ctx, (int32_t)jsengine_timer_add(ctx, &argv[0],
-                                                           (uint32_t)delay, false));
-    }
-}
-
-static JSValue js_set_interval(JSContext *ctx, JSValueConst this_val,
-                               int argc, JSValueConst *argv)
-{
-    (void)this_val;
-    if (argc < 2) return JS_NewInt32(ctx, 0);
-    {
-        int32_t delay = 0;
-
-        (void)JS_ToInt32(ctx, &delay, argv[1]);
-        if (delay < 1) delay = 1;
-        return JS_NewInt32(ctx, (int32_t)jsengine_timer_add(ctx, &argv[0],
-                                                           (uint32_t)delay, true));
-    }
-}
-
-static JSValue js_clear_timeout(JSContext *ctx, JSValueConst this_val,
-                                int argc, JSValueConst *argv)
-{
-    int32_t id = 0;
-
-    (void)ctx; (void)this_val;
-    if (argc >= 1) (void)JS_ToInt32(ctx, &id, argv[0]);
-    return JS_NewBool(ctx, jsengine_timer_cancel((uint32_t)id));
-}
-
-static JSValue js_timers_pending(JSContext *ctx, JSValueConst this_val,
-                                 int argc, JSValueConst *argv)
-{
-    (void)ctx; (void)this_val; (void)argc; (void)argv;
-    return JS_NewInt32(ctx, jsengine_timers_pending());
-}
-
-static JSValue js_timers_run(JSContext *ctx, JSValueConst this_val,
-                             int argc, JSValueConst *argv)
-{
-    int64_t now = jsengine_now_ms();
-
-    (void)this_val;
-    if (argc >= 1) {
-        double provided = 0.0;
-
-        if (JS_ToFloat64(ctx, &provided, argv[0]) == 0) now = (int64_t)provided;
-    }
-    return JS_NewInt32(ctx, jsengine_timers_run_due(now));
-}
-
-static JSValue js_performance_now(JSContext *ctx, JSValueConst this_val,
-                                  int argc, JSValueConst *argv)
-{
-    (void)this_val; (void)argc; (void)argv;
-    return JS_NewFloat64(ctx, (double)jsengine_now_ms());
-}
-
-/* ========================================================================
- * REGISTRATION
- * ======================================================================== */
-
-void js_bindings_register(JSContext *ctx)
+void js_bindings_register_hw(JSContext *ctx)
 {
     JSValue global = JS_GetGlobalObject(ctx);
 
@@ -708,7 +732,16 @@ void js_bindings_register(JSContext *ctx)
     JS_SetPropertyStr(ctx, audio, "play", JS_NewCFunction(ctx, js_audio_play, "play", 1));
     JS_SetPropertyStr(ctx, audio, "stop", JS_NewCFunction(ctx, js_audio_stop, "stop", 0));
     JS_SetPropertyStr(ctx, audio, "volume", JS_NewCFunction(ctx, js_audio_volume, "volume", 1));
+    JS_SetPropertyStr(ctx, audio, "pcm", JS_NewCFunction(ctx, js_audio_pcm, "pcm", 2));
     JS_SetPropertyStr(ctx, global, "audio", audio);
+
+    /* The ONE gamepad read path (shared by USB and Bluetooth HID decoders). */
+    JS_SetPropertyStr(ctx, global, "gamepad",
+                      JS_NewCFunction(ctx, js_gamepad, "gamepad", 1));
+
+    /* Firmware's performance.now() reads the ONE esp_timer core through
+     * app_now_us(); a host gate may override the provider for determinism. */
+    jsengine_set_clock_us_fn(app_now_us);
 
     JSValue locale = JS_NewObject(ctx);
     JS_SetPropertyStr(ctx, locale, "set", JS_NewCFunction(ctx, js_locale_set, "set", 1));
@@ -726,32 +759,6 @@ void js_bindings_register(JSContext *ctx)
     JS_SetPropertyStr(ctx, event, "subscribers", JS_NewCFunction(ctx, js_event_subscribers, "subscribers", 0));
     JS_SetPropertyStr(ctx, global, "event", event);
 
-    /* Web-style async timers on the SAME runtime. `timers.run()` is a
-     * deterministic pump for scripts/host gates with no wall-clock wait. */
-    JS_SetPropertyStr(ctx, global, "setTimeout",
-                      JS_NewCFunction(ctx, js_set_timeout, "setTimeout", 2));
-    JS_SetPropertyStr(ctx, global, "setInterval",
-                      JS_NewCFunction(ctx, js_set_interval, "setInterval", 2));
-    JS_SetPropertyStr(ctx, global, "clearTimeout",
-                      JS_NewCFunction(ctx, js_clear_timeout, "clearTimeout", 1));
-    JS_SetPropertyStr(ctx, global, "clearInterval",
-                      JS_NewCFunction(ctx, js_clear_timeout, "clearInterval", 1));
-    {
-        JSValue timers = JS_NewObject(ctx);
-
-        JS_SetPropertyStr(ctx, timers, "pending",
-                          JS_NewCFunction(ctx, js_timers_pending, "pending", 0));
-        JS_SetPropertyStr(ctx, timers, "run",
-                          JS_NewCFunction(ctx, js_timers_run, "run", 0));
-        JS_SetPropertyStr(ctx, global, "timers", timers);
-    }
-    {
-        JSValue performance = JS_NewObject(ctx);
-
-        JS_SetPropertyStr(ctx, performance, "now",
-                          JS_NewCFunction(ctx, js_performance_now, "now", 0));
-        JS_SetPropertyStr(ctx, global, "performance", performance);
-    }
-
+    /* Async timers and performance.now are registered by the core tier. */
     JS_FreeValue(ctx, global);
 }

@@ -52,6 +52,11 @@ typedef struct {
     int shadow_dx;
     int shadow_dy;
     int shadow_blur;
+    bool use_clip;
+    int clip_x0;
+    int clip_y0;
+    int clip_x1;
+    int clip_y1;
 } canvas_state_t;
 
 typedef struct {
@@ -121,6 +126,11 @@ static void canvas_blend(js_canvas_t *canvas, int x, int y,
     if (x < 0 || y < 0 || x >= canvas->width || y >= canvas->height) {
         return;
     }
+    if (canvas->state.use_clip &&
+        (x < canvas->state.clip_x0 || x >= canvas->state.clip_x1 ||
+         y < canvas->state.clip_y0 || y >= canvas->state.clip_y1)) {
+        return;
+    }
     if (coverage == 0) {
         return;
     }
@@ -149,6 +159,11 @@ static void canvas_clear_pixel(js_canvas_t *canvas, int x, int y)
     uint8_t *dst;
 
     if (x < 0 || y < 0 || x >= canvas->width || y >= canvas->height) {
+        return;
+    }
+    if (canvas->state.use_clip &&
+        (x < canvas->state.clip_x0 || x >= canvas->state.clip_x1 ||
+         y < canvas->state.clip_y0 || y >= canvas->state.clip_y1)) {
         return;
     }
     dst = canvas->pixels + ((size_t)y * (size_t)canvas->width + (size_t)x) * 4u;
@@ -1099,6 +1114,122 @@ bool js_canvas_snapshot_rgba(const js_canvas_t *canvas, int max_w, int max_h,
     if (out_w != NULL) *out_w = w;
     if (out_h != NULL) *out_h = h;
     return true;
+}
+
+bool js_canvas_read_rect_rgba(const js_canvas_t *canvas, int x, int y,
+                              int w, int h, uint8_t *out_rgba)
+{
+    if (canvas == NULL || out_rgba == NULL || w < 1 || h < 1) return false;
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (x >= canvas->width || y >= canvas->height || w < 1 || h < 1) return false;
+    if (w > canvas->width - x) w = canvas->width - x;
+    if (h > canvas->height - y) h = canvas->height - y;
+    for (int row = 0; row < h; row++) {
+        const uint8_t *src = canvas->pixels +
+            ((size_t)(y + row) * (size_t)canvas->width + (size_t)x) * 4u;
+        memcpy(out_rgba + (size_t)row * (size_t)w * 4u, src, (size_t)w * 4u);
+    }
+    return true;
+}
+
+bool js_canvas_put_rgba(js_canvas_t *canvas, const uint8_t *rgba,
+                        int w, int h, int dx, int dy)
+{
+    if (canvas == NULL || rgba == NULL || w < 1 || h < 1) return false;
+    for (int row = 0; row < h; row++) {
+        for (int col = 0; col < w; col++) {
+            const uint8_t *src = rgba + ((size_t)row * (size_t)w + (size_t)col) * 4u;
+            js_canvas_rgba_t color = { src[0], src[1], src[2], src[3] };
+
+            canvas_blend(canvas, dx + col, dy + row, color, 255);
+        }
+    }
+    return true;
+}
+
+void js_canvas_clip_path(js_canvas_t *canvas)
+{
+    float min_x;
+    float min_y;
+    float max_x;
+    float max_y;
+
+    if (canvas == NULL || canvas->path_count < 1) {
+        js_canvas_clear_clip(canvas);
+        return;
+    }
+    min_x = max_x = canvas->path[0].x;
+    min_y = max_y = canvas->path[0].y;
+    for (int i = 1; i < canvas->path_count; i++) {
+        if (canvas->path[i].x < min_x) min_x = canvas->path[i].x;
+        if (canvas->path[i].x > max_x) max_x = canvas->path[i].x;
+        if (canvas->path[i].y < min_y) min_y = canvas->path[i].y;
+        if (canvas->path[i].y > max_y) max_y = canvas->path[i].y;
+    }
+    js_canvas_set_clip(canvas, min_x, min_y, max_x - min_x, max_y - min_y);
+}
+
+void js_canvas_clear_clip(js_canvas_t *canvas)
+{
+    if (canvas != NULL) canvas->state.use_clip = false;
+}
+
+void js_canvas_set_clip(js_canvas_t *canvas, float x, float y, float w, float h)
+{
+    float tx0;
+    float ty0;
+    float tx1;
+    float ty1;
+    int x0;
+    int y0;
+
+    if (canvas == NULL) return;
+    if (w <= 0.0f || h <= 0.0f) {
+        js_canvas_clear_clip(canvas);
+        return;
+    }
+    canvas_transform_xy(canvas, x, y, &tx0, &ty0);
+    canvas_transform_xy(canvas, x + w, y + h, &tx1, &ty1);
+    x0 = (int)floorf(tx0 < tx1 ? tx0 : tx1);
+    y0 = (int)floorf(ty0 < ty1 ? ty0 : ty1);
+    canvas->state.clip_x0 = x0 < 0 ? 0 : x0;
+    canvas->state.clip_y0 = y0 < 0 ? 0 : y0;
+    canvas->state.clip_x1 = (int)ceilf(tx0 > tx1 ? tx0 : tx1);
+    canvas->state.clip_y1 = (int)ceilf(ty0 > ty1 ? ty0 : ty1);
+    if (canvas->state.clip_x1 > canvas->width) canvas->state.clip_x1 = canvas->width;
+    if (canvas->state.clip_y1 > canvas->height) canvas->state.clip_y1 = canvas->height;
+    canvas->state.use_clip = true;
+}
+
+bool js_canvas_is_point_in_path(const js_canvas_t *canvas, float x, float y)
+{
+    float px;
+    float py;
+    bool inside = false;
+
+    if (canvas == NULL || canvas->path_count < 3) return false;
+    canvas_transform_xy(canvas, x, y, &px, &py);
+    for (int start = 0; start < canvas->path_count;) {
+        int end = start + 1;
+
+        while (end < canvas->path_count && !canvas->path[end].move) end++;
+        if (end - start >= 3) {
+            for (int i = start, j = end - 1; i < end; j = i++) {
+                float xi = canvas->path[i].x;
+                float yi = canvas->path[i].y;
+                float xj = canvas->path[j].x;
+                float yj = canvas->path[j].y;
+
+                if (((yi > py) != (yj > py)) &&
+                    (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) {
+                    inside = !inside;
+                }
+            }
+        }
+        start = end;
+    }
+    return inside;
 }
 
 js_canvas_t *js_canvas_find_node(struct dom_node *node)

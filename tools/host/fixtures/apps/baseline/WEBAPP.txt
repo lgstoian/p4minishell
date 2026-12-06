@@ -8,6 +8,9 @@ W=webapp
 [M-RICH-WEBAPP-F] result=42
 [M-RICH-WEBAPP-S] rev=ppabew count=1 pad=webapp---- vals=p4,80
 [M-RICH-WEBAPP-T] code=4 msg=errorlevel 4
+[M-VGA-WEBAPP] mode=320x200 colors=256
+[M-VGA-WEBAPP-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-WEBAPP-DONE]
 [M-HOST-BATCH-DONE]
 exit: leaving this batch file (errorlevel 0)
 ERRORLEVEL 0

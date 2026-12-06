@@ -24,6 +24,277 @@
 #include <string.h>
 
 /* ---------------------------------------------------------------------- */
+/* Game controller: ONE decoder for USB HID and BLE HID reports            */
+/* ---------------------------------------------------------------------- */
+
+static void usb_hid_field_set(usb_hid_field_t *field, uint32_t bit_cursor,
+                              bool has_report_id, uint8_t report_id,
+                              uint8_t width, uint8_t bit_offset);
+int32_t usb_hid_field_value(const uint8_t *data, size_t len,
+                            const usb_hid_field_t *field);
+
+/** Hat-switch position (0..7, 8 = centered) to D-pad bits Up/Right/Down/Left. */
+static const uint16_t s_hat_to_dpad[9] = {
+    0x0001u, 0x0003u, 0x0002u, 0x0006u, 0x0004u,
+    0x000Cu, 0x0008u, 0x0009u, 0x0000u,
+};
+
+static int usb_gamepad_axis_slot(uint32_t usage)
+{
+    switch (usage) {
+    case 0x30u: return 0;  /* X  */
+    case 0x31u: return 1;  /* Y  */
+    case 0x33u: return 2;  /* Rx */
+    case 0x34u: return 3;  /* Ry */
+    case 0x32u: return 2;  /* Z  -> Rx fallback */
+    case 0x35u: return 3;  /* Rz -> Ry fallback */
+    default:    return -1;
+    }
+}
+
+void usb_gamepad_parse_layout(const uint8_t *desc, size_t len,
+                              usb_gamepad_layout_t *out)
+{
+    uint32_t usage_page = 0;
+    uint32_t usage_min = 0;
+    uint32_t usage_max = 0;
+    uint32_t usages[16];
+    uint8_t usage_count = 0;
+    uint32_t report_size = 0;
+    uint32_t report_count = 0;
+    uint32_t report_id = 0;
+    uint32_t bit_cursor = 0;
+    bool any_report_id = false;
+    bool unsupported = false;
+    int axis_count = 0;
+    size_t pos = 0;
+
+    if (out == NULL) {
+        return;
+    }
+    memset(out, 0, sizeof(*out));
+    memset(usages, 0, sizeof(usages));
+    if (desc == NULL || len == 0) {
+        return;
+    }
+
+    while (pos < len) {
+        uint8_t prefix = desc[pos++];
+        uint8_t size_code;
+        uint8_t size;
+        uint8_t type;
+        uint8_t tag;
+        uint32_t value = 0;
+
+        if (prefix == 0xFEu) {                  /* long item: skip payload */
+            uint8_t data_size;
+            if (pos + 2u > len) break;
+            data_size = desc[pos++];
+            pos++;                              /* long item tag */
+            if (pos + data_size > len) break;
+            pos += data_size;
+            continue;
+        }
+        size_code = (uint8_t)(prefix & 0x03u);
+        size = (size_code == 3u) ? 4u : size_code;
+        type = (uint8_t)((prefix >> 2u) & 0x03u);
+        tag = (uint8_t)((prefix >> 4u) & 0x0Fu);
+        if (pos + size > len) break;
+        for (uint8_t b = 0; b < size; b++) {
+            value |= (uint32_t)desc[pos + b] << (8u * b);
+        }
+        pos += size;
+
+        if (type == 1u) {                       /* Global */
+            switch (tag) {
+            case 0x0u: usage_page = value; break;
+            case 0x7u: report_size = value; break;
+            case 0x8u:
+                report_id = value;
+                any_report_id = true;
+                bit_cursor = 0;                 /* each report ID restarts */
+                break;
+            case 0x9u: report_count = value; break;
+            default: break;
+            }
+            continue;
+        }
+        if (type == 2u) {                       /* Local */
+            if (tag == 0x0u && usage_count < 16u) {
+                usages[usage_count++] = value & 0xFFFFu;
+            } else if (tag == 0x1u) {
+                usage_min = value & 0xFFFFu;
+            } else if (tag == 0x2u) {
+                usage_max = value & 0xFFFFu;
+            }
+            continue;
+        }
+        if (type != 0u) {
+            continue;
+        }
+        if (tag == 0x9u) {                      /* Output occupies bits too */
+            bit_cursor += report_size * report_count;
+            usage_count = 0; usage_min = 0; usage_max = 0;
+            continue;
+        }
+        if (tag != 0x8u) {                      /* Collection / End / Feature */
+            usage_count = 0; usage_min = 0; usage_max = 0;
+            continue;
+        }
+        {                                       /* Input */
+            bool constant = (value & 0x01u) != 0;
+            bool variable = (value & 0x02u) != 0;
+
+            if (constant || report_size == 0 || report_count == 0) {
+                bit_cursor += report_size * report_count;
+                usage_count = 0; usage_min = 0; usage_max = 0;
+                continue;
+            }
+            for (uint32_t j = 0; j < report_count; j++) {
+                uint32_t u;
+
+                if (usage_min != 0 && usage_max != 0) {
+                    u = usage_min + j;
+                } else if (j < usage_count) {
+                    u = usages[j];
+                } else if (usage_count > 0) {
+                    u = usages[usage_count - 1u];
+                } else {
+                    u = 0;
+                }
+
+                if (usage_page == 0x09u && !out->buttons.valid) {
+                    /* Button page: variable one-bit usages are the common
+                     * gamepad shape; wider fields are taken low-16. */
+                    uint8_t bits = (uint8_t)((report_size == 1u && report_count >= 8u)
+                                             ? (report_count > 16u ? 16u : report_count)
+                                             : report_size);
+                    if (bits > 16u) bits = 16u;
+                    usb_hid_field_set(&out->buttons, bit_cursor, any_report_id,
+                                      (uint8_t)report_id, bits,
+                                      (uint8_t)(bit_cursor % 8u));
+                } else if (usage_page == 0x01u) {
+                    int slot = usb_gamepad_axis_slot(u);
+
+                    if (slot >= 0) {
+                        if (report_size != 8u && report_size != 16u && report_size != 32u) {
+                            unsupported = true;  /* explicit refusal, no boot fallback */
+                        } else if (!out->axis[slot].valid) {
+                            usb_hid_field_set(&out->axis[slot], bit_cursor,
+                                              any_report_id, (uint8_t)report_id,
+                                              (uint8_t)report_size,
+                                              (uint8_t)(bit_cursor % 8u));
+                            out->axis_bits[slot] = (uint8_t)report_size;
+                            axis_count++;
+                        }
+                    } else if (u == 0x39u && !out->hat_valid) {
+                        if (report_size != 4u && report_size != 8u) {
+                            unsupported = true;
+                        } else {
+                            usb_hid_field_set(&out->hat, bit_cursor, any_report_id,
+                                              (uint8_t)report_id, (uint8_t)report_size,
+                                              (uint8_t)(bit_cursor % 8u));
+                            out->hat_bits = (uint8_t)report_size;
+                            out->hat_valid = true;
+                        }
+                    }
+                }
+                bit_cursor += report_size;
+                (void)variable;
+            }
+            usage_count = 0; usage_min = 0; usage_max = 0;
+        }
+    }
+
+    out->has_report_id = any_report_id;
+    out->valid = !unsupported && axis_count >= 2 && out->buttons.valid;
+    if (!out->valid) {
+        memset(out, 0, sizeof(*out));
+    }
+}
+
+bool usb_gamepad_decode_report(const uint8_t *data, size_t len,
+                               const usb_gamepad_layout_t *layout,
+                               app_gamepad_t *out)
+{
+    size_t required = 0;
+    uint8_t report_id;
+    uint8_t i;
+
+    if (out == NULL) {
+        return false;
+    }
+    memset(out, 0, sizeof(*out));
+    if (data == NULL || len == 0 || layout == NULL || !layout->valid) {
+        return false;
+    }
+
+    /* A short report is a malformed report, not a report full of zeroes. */
+    for (i = 0; i < 4u; i++) {
+        const usb_hid_field_t *f = &layout->axis[i];
+        if (f->valid) {
+            size_t end = (size_t)f->byte +
+                         ((size_t)f->bit + (size_t)f->bits + 7u) / 8u;
+            if (end > required) required = end;
+        }
+    }
+    if (layout->buttons.valid) {
+        size_t end = (size_t)layout->buttons.byte +
+                     ((size_t)layout->buttons.bit + (size_t)layout->buttons.bits + 7u) / 8u;
+        if (end > required) required = end;
+    }
+    if (layout->hat_valid) {
+        size_t end = (size_t)layout->hat.byte +
+                     ((size_t)layout->hat.bit + (size_t)layout->hat.bits + 7u) / 8u;
+        if (end > required) required = end;
+    }
+    if (len < required) {
+        return false;
+    }
+
+    report_id = layout->has_report_id ? data[0] : 0u;
+    if (layout->has_report_id && report_id != layout->axis[0].report_id) {
+        return false;
+    }
+
+    for (i = 0; i < 4u; i++) {
+        int32_t raw;
+
+        if (!layout->axis[i].valid) {
+            continue;
+        }
+        raw = usb_hid_field_value(data, len, &layout->axis[i]);
+        /* Preserve sign and full travel across 8/16/32-bit axis fields. */
+        if (layout->axis_bits[i] == 8u) {
+            out->axis[i] = (int16_t)((int16_t)(int8_t)raw * 256);
+        } else if (layout->axis_bits[i] == 32u) {
+            out->axis[i] = (int16_t)(raw >> 16);
+        } else {
+            out->axis[i] = (int16_t)raw;
+        }
+    }
+
+    if (layout->buttons.valid) {
+        /* Button-page fields are UNSIGNED bitfields: mask away the signed
+         * extension usb_hid_field_value() applies to axis-style fields. */
+        uint8_t bits = layout->buttons.bits;
+        uint32_t mask = (bits >= 32u) ? 0xFFFFFFFFu : ((1u << bits) - 1u);
+
+        out->buttons = (uint16_t)((uint32_t)usb_hid_field_value(
+                                      data, len, &layout->buttons) & mask & 0xFFFFu);
+    }
+    if (layout->hat_valid) {
+        int32_t position = usb_hid_field_value(data, len, &layout->hat);
+
+        if (position >= 0 && position <= 8) {
+            out->buttons |= s_hat_to_dpad[position];
+        }
+    }
+    out->connected = true;
+    return true;
+}
+
+/* ---------------------------------------------------------------------- */
 /* HID report-descriptor decode (mouse report protocol)                    */
 /* ---------------------------------------------------------------------- */
 

@@ -1420,3 +1420,15 @@ index 14d02b19..8f6d6958 100644
  static bool lvgl_port_flush_dpi_vsync_ready_callback(esp_lcd_panel_handle_t panel_io,
          esp_lcd_dpi_panel_event_data_t *edata, void *user_ctx)
  {
+diff --git a/managed_components/espressif__esp_hosted/host/features/eh_host_feat_wifi/src/eh_host_sta_fsm.c b/managed_components/espressif__esp_hosted/host/features/eh_host_feat_wifi/src/eh_host_sta_fsm.c
+index 700cebd1..122d7a6a 100644
+--- a/managed_components/espressif__esp_hosted/host/features/eh_host_feat_wifi/src/eh_host_sta_fsm.c
++++ b/managed_components/espressif__esp_hosted/host/features/eh_host_feat_wifi/src/eh_host_sta_fsm.c
+@@ -149,6 +149,7 @@ static int radio_up(eh_fsm_t *m, const void *d)
+
+ /* IDF posts STA_START before esp_wifi_start returns: the CP's report of it is the
+  * tail. Without a station the start waits for a mode change to add one. */
++static int start_req(eh_fsm_t *m, const void *d) __attribute__((unused));
+ static int start_req(eh_fsm_t *m, const void *d)
+ {
+     return s_sta.sta_mode ? radio_up(m, d) : EH_STA_ST_STARTED_NO_STA;

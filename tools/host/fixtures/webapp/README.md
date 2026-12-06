@@ -42,6 +42,35 @@ build. Board behaviour remains the on-target unit suite and `p4test`.
   `webapp.render.end ...`) plus `tui.dump cols=...`, per-row `NNN|text` and
   `NNN@start-end:fg` lines, and `tui.dump.end`. A missing, stale or
   count-disagreeing marker is a hard failure, as is a dump with no rows/runs.
+- Seven project-authored synthetic "common webpage" fixtures are also committed:
+  `docs_article.html` (documentation), `news_list.html` (news listing),
+  `search_results.html`, `product_detail.html`, `login_form.html`,
+  `status_dashboard.html` (canvas) and `blog_thread.html`. They are original,
+  offline and self-contained; no third-party page, text or image is copied.
+  Each emits an ascending 001..025 row/run stream, a `webapp.events handlers=1`
+  report, an fg=11 link run and an fg=14 CP437 frame run from the ONE DOS
+  palette, and (except the login form) an honest image/canvas outcome line.
+  A reversed dump, a head/link-markup leak, a missing handler or an uncoloured
+  anchor is a red failure even if the line inventory still matches a baseline.
+- Three further indexed-mode cases are committed: `responsive_gallery.html`
+  (`srcset`/`sizes` width candidates plus a `loading="lazy"` `data-src` and an
+  honest missing source), `picture_card.html` (`<picture><source>` plus a CSS
+  `background-image` backdrop) and `canvas_vga.html` (`<canvas>` plus a
+  background and a plain `<img>`). Their exact cell-path emission is baselined
+  in both host gates. The gates accept one optional `webapp.vga mode=indexed`
+  line, assert the 320x200 canvas / 256-entry palette / one
+  `gfx_vga_blit_rgb565` quantiser, and reject a missing image, a wrong outcome
+  or a duplicate signature. An absent line is an explicit SKIP, not a PASS:
+  the indexed-mode renderer is a separate track, and a host pass is never a
+  board claim.
+- `live_capture.py` is an opt-in developer tool for a board with `P4_WIFI_LIVE`.
+  It is not a fixture, not a proof and never runs in CI; it refuses to write
+  into `baseline/` or `docs/assets/proof/` so a live capture cannot be mistaken
+  for a committed baseline or a published hardware result.
+- `pixel.bmp` is the local decoded asset; the `*-missing.bmp` sources referenced
+  by the article/news/search/blog fixtures deliberately do not exist, so the
+  renderer reports `state=missing` with visible alt text. That is an honest
+  outcome, not a missing proof.
 
 ## Running the gate
 

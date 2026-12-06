@@ -72,6 +72,7 @@ FORBIDDEN = (
     "reg: fake write",
     "lib: duplicate library path",
     "errorlevel swallowed",
+    "vga: fake success",  # a VGA panel must never claim a render it did not do
 )
 
 
@@ -368,6 +369,7 @@ def self_test() -> int:
             ("duplicate library path rejected",
              "lib: duplicate library path sd:/APPS/APPLIB.BAT::probe"),
             ("swallowed errorlevel rejected", "errorlevel swallowed"),
+            ("fake VGA success rejected", "vga: fake success"),
         ):
             forged = good.replace("HOST NAME OK", fake_line)
             try:

@@ -1,10 +1,33 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Stoian Alexandru
+ * SPDX-License-Identifier: MIT
+ */
+/**
+ * @file jsengine.c
+ * @brief One QuickJS runtime, the pure/hardware binding tiers and the timer queue.
+ *
+ * @module jsengine
+ * @layer leaf
+ * @domain app
+ * @provides QuickJS runtime lifecycle, eval, async timer queue, tier init
+ * @status stable
+ * @test test/main/test_js_canvas.c, tools/host_js_gate.py
+ * @hard-rule ai-context.md#module-layering-rules
+ */
 #include "jsengine.h"
 #include "quickjs.h"
 #include "js_canvas.h"
 #include "p4minishell_config.h"
+#if !defined(JSENGINE_HOST_LANE)
 #include "shell.h"
 #include "batch.h"
 #include "storage.h"
+#else
+/* The host lane supplies only this one path seam in host_js_bridge.c; it does
+ * not stage the shell/storage component headers or their VFS dependencies. */
+#include <esp_err.h>
+esp_err_t shell_fs_resolve_path(const char *input, char *output, size_t output_size);
+#endif
 #include <string.h>
 #include <stdlib.h>
 #include "esp_timer.h"
@@ -31,28 +54,51 @@ void jsengine_set_dom_tree(struct dom_tree *tree)
     g_dom_tree = tree;
 }
 
+/* The host lane has no PSRAM cap; it still compiles this production file but
+ * selects libc allocation at build time. Firmware keeps the PSRAM allocator
+ * byte-for-byte, so no behaviour changes when every tier is enabled. */
+#if defined(JSENGINE_HOST_LANE)
+static void *js_psram_malloc(JSMallocState *s, size_t size)
+{
+    (void)s;
+    return malloc(size);
+}
+static void js_psram_free(JSMallocState *s, void *ptr)
+{
+    (void)s;
+    free(ptr);
+}
+static void *js_psram_realloc(JSMallocState *s, void *ptr, size_t size)
+{
+    (void)s;
+    return realloc(ptr, size);
+}
+static size_t js_psram_malloc_usable_size(const void *ptr)
+{
+    (void)ptr;
+    return 0;
+}
+#else
 static void *js_psram_malloc(JSMallocState *s, size_t size)
 {
     (void)s;
     return heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
 }
-
 static void js_psram_free(JSMallocState *s, void *ptr)
 {
     (void)s;
     heap_caps_free(ptr);
 }
-
 static void *js_psram_realloc(JSMallocState *s, void *ptr, size_t size)
 {
     (void)s;
     return heap_caps_realloc(ptr, size, MALLOC_CAP_SPIRAM);
 }
-
 static size_t js_psram_malloc_usable_size(const void *ptr)
 {
     return 0;
 }
+#endif
 
 static int js_interrupt_handler(JSRuntime *rt, void *opaque)
 {
@@ -157,7 +203,19 @@ static char *read_file_to_heap(const char *path)
     return buf;
 }
 
-bool jsengine_init(void)
+static bool s_hw_registered = false;
+
+JSContext *jsengine_context(void)
+{
+    return s_ctx;
+}
+
+struct dom_tree *jsengine_dom_tree(void)
+{
+    return g_dom_tree;
+}
+
+bool jsengine_init_core(void)
 {
     if (s_rt) {
         return true;
@@ -187,14 +245,34 @@ bool jsengine_init(void)
         return false;
     }
 
-    js_bindings_register(s_ctx);
+    js_bindings_register_core(s_ctx);
     js_dom_bindings_register(s_ctx, g_dom_tree);
+    return true;
+}
+
+bool jsengine_init(void)
+{
+    if (s_rt != NULL && s_hw_registered) {
+        return true;
+    }
+    if (!jsengine_init_core()) {
+        return false;
+    }
+    if (!s_hw_registered) {
+        js_bindings_register_hw(s_ctx);
+        s_hw_registered = true;
+    }
     return true;
 }
 
 void jsengine_deinit(void)
 {
+    s_hw_registered = false;
     jsengine_timers_clear();
+    /* Document listeners and the canvas registry hold JS values; release them
+     * before the context so JS_FreeRuntime sees an empty GC list. */
+    js_dom_clear_page_state();
+    js_canvas_clear_registry();
     if (s_ctx) {
         JS_FreeContext(s_ctx);
         s_ctx = NULL;
@@ -313,11 +391,14 @@ typedef struct {
     int64_t due_ms;
     bool repeat;
     bool active;
+    char name[32];
+    int fired;
 } js_timer_t;
 
 static js_timer_t s_timers[JS_TIMER_MAX];
 static uint32_t s_next_timer_id = 1;
 static int64_t (*s_clock_fn)(void) = NULL;
+static uint64_t (*s_clock_us_fn)(void) = NULL;
 
 int64_t jsengine_now_ms(void)
 {
@@ -330,8 +411,33 @@ void jsengine_set_clock_fn(int64_t (*now_ms_fn)(void))
     s_clock_fn = now_ms_fn;
 }
 
+uint64_t jsengine_now_us(void)
+{
+    if (s_clock_us_fn != NULL) return s_clock_us_fn();
+    return esp_timer_get_time();
+}
+
+void jsengine_set_clock_us_fn(uint64_t (*now_us_fn)(void))
+{
+    s_clock_us_fn = now_us_fn;
+}
+
+uint32_t jsengine_frame_add(JSContext *ctx, const void *callback)
+{
+    /* The animation driver reuses the ONE bounded timer queue; a page cannot
+     * spawn a second task, runtime or clock by asking for frames. */
+    return jsengine_timer_add_named(ctx, callback, 16u, true, "frame");
+}
+
 uint32_t jsengine_timer_add(JSContext *ctx, const void *callback_value,
                             uint32_t delay_ms, bool repeat)
+{
+    return jsengine_timer_add_named(ctx, callback_value, delay_ms, repeat, NULL);
+}
+
+uint32_t jsengine_timer_add_named(JSContext *ctx, const void *callback_value,
+                                  uint32_t delay_ms, bool repeat,
+                                  const char *name)
 {
     js_timer_t *slot = NULL;
     JSValueConst callback = *(const JSValue *)callback_value;
@@ -343,6 +449,7 @@ uint32_t jsengine_timer_add(JSContext *ctx, const void *callback_value,
     }
     if (slot == NULL) return 0;
     if (delay_ms > 60000) delay_ms = 60000;
+    memset(slot, 0, sizeof(*slot));
     slot->id = s_next_timer_id++;
     if (s_next_timer_id == 0) s_next_timer_id = 1;
     slot->ctx = ctx;
@@ -351,6 +458,7 @@ uint32_t jsengine_timer_add(JSContext *ctx, const void *callback_value,
     slot->due_ms = jsengine_now_ms() + delay_ms;
     slot->repeat = repeat;
     slot->active = true;
+    snprintf(slot->name, sizeof(slot->name), "%s", name != NULL ? name : "");
     return slot->id;
 }
 
@@ -360,7 +468,11 @@ bool jsengine_timer_cancel(uint32_t id)
     for (int i = 0; i < JS_TIMER_MAX; i++) {
         if (s_timers[i].active && s_timers[i].id == id) {
             JS_FreeValue(s_timers[i].ctx, s_timers[i].callback);
-            memset(&s_timers[i], 0, sizeof(s_timers[i]));
+            /* Keep the name/id for the host observation queue and drop only
+             * the callback: a cancelled timer must be visible as fired=0,
+             * pending=0 rather than vanishing from the report. */
+            s_timers[i].callback = JS_UNDEFINED;
+            s_timers[i].active = false;
             return true;
         }
     }
@@ -373,6 +485,25 @@ int jsengine_timers_pending(void)
 
     for (int i = 0; i < JS_TIMER_MAX; i++) {
         if (s_timers[i].active) count++;
+    }
+    return count;
+}
+
+int jsengine_timers_snapshot(jsengine_timer_snapshot_t *out, int max)
+{
+    int count = 0;
+
+    if (out == NULL || max <= 0) return 0;
+    for (int i = 0; i < JS_TIMER_MAX && count < max; i++) {
+        js_timer_t *slot = &s_timers[i];
+
+        if (!slot->active && slot->fired == 0 && slot->name[0] == '\0') continue;
+        out[count].id = slot->id;
+        snprintf(out[count].name, sizeof(out[count].name), "%s", slot->name);
+        out[count].fired = slot->fired;
+        out[count].repeat = slot->repeat;
+        out[count].active = slot->active;
+        count++;
     }
     return count;
 }
@@ -395,14 +526,24 @@ int jsengine_timers_run_due(int64_t now_ms)
         js_timer_t *slot = &s_timers[i];
         JSContext *ctx;
         JSValue callback;
+        JSValue held;
         JSValue this_val;
         JSValue result;
+        uint32_t delay_ms;
+        uint32_t id;
+        bool repeat;
 
         if (!slot->active || slot->due_ms > now_ms) continue;
         ctx = slot->ctx;
         callback = slot->callback;
-        /* Detach before calling: callbacks may schedule or cancel timers. */
-        memset(slot, 0, sizeof(*slot));
+        delay_ms = slot->delay_ms;
+        id = slot->id;
+        repeat = slot->repeat;
+        /* Detach before calling: callbacks may schedule or cancel timers.
+         * A repeating timer keeps its slot and id so clearInterval(id) keeps
+         * working after the first tick. */
+        slot->callback = JS_UNDEFINED;
+        held = repeat ? JS_DupValue(ctx, callback) : JS_UNDEFINED;
         this_val = JS_GetGlobalObject(ctx);
         result = JS_Call(ctx, callback, this_val, 0, NULL);
         JS_FreeValue(ctx, this_val);
@@ -411,7 +552,17 @@ int jsengine_timers_run_due(int64_t now_ms)
         }
         JS_FreeValue(ctx, result);
         JS_FreeValue(ctx, callback);
+        slot->fired++;
         fired++;
+        if (repeat && slot->active && slot->id == id) {
+            /* Re-arm on the ONE queue at the next whole interval. Using
+             * now_ms as the anchor avoids a burst catch-up after a long wait. */
+            slot->callback = held;
+            slot->due_ms = now_ms + (int64_t)delay_ms;
+        } else {
+            JS_FreeValue(ctx, held);
+            slot->active = false;
+        }
         jsengine_run_microtasks();  /* checkpoint after every task */
         if (fired >= JS_TIMER_MAX) break;   /* one bounded batch per pump */
     }
@@ -437,10 +588,28 @@ bool jsengine_eval_event(const char *source, const char *event_type,
         snprintf(safe_id, sizeof(safe_id), "%s", target_id != NULL ? target_id : "");
         for (char *p = safe_type; *p; p++) if (*p == '\'' || *p == '\\') *p = '_';
         for (char *p = safe_id; *p; p++) if (*p == '\'' || *p == '\\') *p = '_';
-        snprintf(code, sizeof(code),
-                 "(function(event){%s})({type:'%s',target:{id:'%s'},"
-                 "preventDefault:function(){},stopPropagation:function(){}});",
-                 source, safe_type, safe_id);
+        /* addEventListener stores the source of a JS function, so an inline
+         * handler is an expression that must be CALLED with the event. A bare
+         * statement string is executed as before (the legacy DOM path). */
+        {
+            const char *body = source;
+            bool is_function = false;
+
+            while (*body == ' ' || *body == '\t' || *body == '\n' || *body == '\r') body++;
+            if (strncmp(body, "function", 8) == 0) is_function = true;
+            if (is_function) {
+                snprintf(code, sizeof(code),
+                         "(function(event){(%s)(event);})({type:'%s',"
+                         "target:{id:'%s'},preventDefault:function(){},"
+                         "stopPropagation:function(){}});",
+                         source, safe_type, safe_id);
+            } else {
+                snprintf(code, sizeof(code),
+                         "(function(event){%s})({type:'%s',target:{id:'%s'},"
+                         "preventDefault:function(){},stopPropagation:function(){}});",
+                         source, safe_type, safe_id);
+            }
+        }
     }
     return js_eval_internal(code, "<event>", result, result_size);
 }

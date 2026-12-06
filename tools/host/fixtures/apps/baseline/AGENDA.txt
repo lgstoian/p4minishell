@@ -8,6 +8,9 @@ W=agenda
 [M-RICH-AGENDA-F] result=42
 [M-RICH-AGENDA-S] rev=adnega count=2 pad=agenda---- vals=p4,80
 [M-RICH-AGENDA-T] code=4 msg=errorlevel 4
+[M-VGA-AGENDA] mode=320x200 colors=256
+[M-VGA-AGENDA-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-AGENDA-DONE]
 [M-HOST-BATCH-DONE]
 exit: leaving this batch file (errorlevel 0)
 ERRORLEVEL 0

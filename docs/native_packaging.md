@@ -9,7 +9,7 @@ one additive opt-in exception: a signed envelope may be launched by a `.bat`
 shim through the single loader path (see [`ABI.md`](../ABI.md) §1 and §4.1).
 This document is the packaging walk-through; the frozen contract is `ABI.md`.
 
-- **Packaging spec:** v1.3 (firmware v1.6.0) · **Target:** ESP32-P4 + ESP32-C6
+- **Packaging spec:** v1.3 (firmware v1.7.0) · **Target:** ESP32-P4 + ESP32-C6
 - Related: [`ABI.md`](../ABI.md) (the contract), [`command.md`](../command.md)
   (`pkg`, `asset`, `store`, `launch`), [`SDK.md`](../SDK.md) (applib ABI),
   `tools/pkg_sign.py`, `tools/make_pkg.py`, `apps/push_pkgs.py`.
@@ -88,7 +88,7 @@ needs native code keeps the same single front door — its `.bat` shim:
    `natrun <APP> [args]` is the sole `.bat`-facing launch app, registered with
    `app_register`. `native info|status|verify <APP>` is a read-only diagnostics
    front door. Both share one run core and the single `native_exec_launch()`
-   sequence (inspect → required-API check → map → call → unmap).
+   sequence (inspect → required-API check → map begin → bounded chunk copies → one indirect call → one unmap).
    A **pure native** app hands off directly; a **hybrid** app runs batch
    setup, the native payload, and a webapp page (or any other batch step) from
    the same shim. There is no new extension, no new `type=` value, and no
@@ -100,12 +100,35 @@ needs native code keeps the same single front door — its `.bat` shim:
    executable-heap capability request, **not** an MMU address space — there is
    no `dlopen`, relocation or per-app isolation (`SECURITY.md`).
 
-As of v1.6.0 the loader and both front doors exist; the format/verifier core is
+The loader and both front doors exist; the format/verifier core is
 in `components/nativepay`, the loader in `components/nativeexec`, and the boot
 wiring in `components/command/native_commands.c`. On-device launch remains a
 hardware-verified step, so no board proof is claimed for this release candidate
 ([`roadmap.md`](../roadmap.md)). Pure-batch, hybrid, and webapp apps are not
 modified or removed.
+
+#### Capability surface handed to a payload
+
+The API table is versioned independently of the envelope format: the envelope
+stays format v1, while `NATIVE_EXEC_API_VERSION` is 2. The six original pointers
+(`console_print`, `env_get`, `env_set`, `state_get`, `state_set`, `time_ms`) stay
+at fixed offsets; v2 appends 20 pointers at the end in the exact order listed in
+[`ABI.md`](../ABI.md) §4.1. Every appended pointer is a thin wrapper over the
+existing owner (gfx/VGA canvas and present, frame stats, input/gamepad, PCM
+stream, microseconds and delay, chunked storage and saves, PSRAM alloc/free,
+transcript log). A payload declares the groups it needs in the signed bitmask;
+INPUT (bit 3) and GFX/AUDIO/FS/MEM/TIME_US (bits 9..13) are now supported, while
+TUI/MODAL/DB/WEBAPP remain known but unsupported.
+
+`native_exec_set_api()` requires the pointers for every supported group before
+a table is accepted; `native_exec_api_supported()` re-checks the declared bits,
+the table version and the pointers before the loader maps anything. v1 tables
+(six pointers) keep working for the legacy console/env/state/time groups. The
+executable-memory seam reserves one bounded region and copies it in pieces of
+at most `P4_CONFIG_NATIVE_MAP_CHUNK_BYTES`; the single call and single unmap are
+unchanged, and a provider that cannot map (or fails a chunk) refuses the launch.
+The host-only proof is `tools/host_native_api_gate.py --check/--self-test`; it
+never claims board verification.
 
 ### Multitasking and app switching (design credit only)
 

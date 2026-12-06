@@ -55,6 +55,18 @@ extern "C" {
 #define CAS_MAX_STR_LEN          256
 #endif
 
+/* Explicit, bounded caps. Requests beyond these are refused with an error,
+ * never silently clamped into a wrong answer. */
+#ifndef CAS_SERIES_MAX_ORDER
+#define CAS_SERIES_MAX_ORDER     5    /**< Highest Taylor order we compute. */
+#endif
+#ifndef CAS_SOLVE_MAX_DEGREE
+#define CAS_SOLVE_MAX_DEGREE     9    /**< Highest polynomial degree solved. */
+#endif
+#ifndef CAS_SOLVE_SYSTEM_MAX_VARS
+#define CAS_SOLVE_SYSTEM_MAX_VARS 4   /**< Largest linear system solved. */
+#endif
+
 /* ========================================================================
  * Expression Node Types
  * ======================================================================== */
@@ -244,9 +256,35 @@ cas_node_t *cas_solve_polynomial(cas_expr_t *expr, cas_node_t *node, const char 
 cas_node_t *cas_solve_linear(cas_expr_t *expr, cas_node_t *node, const char *var);
 cas_node_t *cas_solve_nonlinear(cas_expr_t *expr, cas_node_t *node, const char *var, double guess);
 
+/**
+ * Solve a small SQUARE LINEAR system by Gaussian elimination with partial
+ * pivoting. @p equations[i] is an equality (or an f(x)=0 expression); @p vars
+ * names the unknowns in solution order. Bounded to
+ * CAS_SOLVE_SYSTEM_MAX_VARS unknowns; larger, non-square or nonlinear systems
+ * are refused with NULL and an explicit message in expr->error_msg.
+ * @return a CAS_NODE_SEQUENCE of solution values, or NULL on refusal/failure.
+ */
+cas_node_t *cas_solve_system(cas_expr_t *expr, cas_node_t **equations, int count,
+                             const char **vars, int var_count);
+
 /* --- Series Expansion --- */
 
 cas_node_t *cas_series(cas_expr_t *expr, cas_node_t *node, const char *var, double point, int order);
+
+/** Bounded Taylor term c_n * (var - point)^n. c_n is f^(n)(point)/n!, with
+ *  the derivative taken by the single CAS differentiator and evaluated by the
+ *  core numeric evaluator. Returns NULL for n outside [0, CAS_SERIES_MAX_ORDER]. */
+cas_node_t *cas_series_term(cas_expr_t *expr, cas_node_t *node, const char *var,
+                            double point, int n);
+
+/** n! as a double (0! = 1); negative n yields 1, never NaN. */
+double cas_factorial(int n);
+
+/** f^(order)(point) computed by repeated CAS differentiation followed by the
+ *  ONE core numeric evaluation path (cas_eval_at + cas_eval_num). Returns NaN
+ *  when the derivative is unavailable or the order is out of range. */
+double cas_derivative_at(cas_expr_t *expr, cas_node_t *node, const char *var,
+                         double point, int order);
 
 /* --- Evaluation --- */
 

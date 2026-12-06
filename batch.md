@@ -7,7 +7,7 @@
 > for architecture see [`documentation.md`](documentation.md); for the
 > step-by-step tutorial see [`tutorial_batch.md`](tutorial_batch.md).
 
-- **Version:** v1.6.0 · **Line endings:** CRLF or LF · **Encoding:** UTF-8
+- **Version:** v1.7.0 · **Line endings:** CRLF or LF · **Encoding:** UTF-8
   (FATFS long filenames are UTF-8) · **Size:** ≤128 KB runs RAM-resident
   (`P4_CONFIG_BATCH_FILE_MAX_BYTES`); larger files stream from SD with
   identical semantics.
@@ -17,8 +17,8 @@ apps and the flagship showcase app emit an additive `[M-RICH-*]` block that exer
 /values|/incr`, `for /K`, `func`/`return <expr>`/`%RESULT%`, `trap /on` and the
 new surface verbs. These markers are **additive**: every pre-existing `[M-*]`
 marker is preserved, so older suite assertions still match. The host proof is
-`python tools/host_apps_gate.py --check` (34 apps incl. the flagship showcase,
-679 host assertions, 45 honest hardware SKIPs);
+`python tools/host_apps_gate.py --check` (37 apps incl. the flagship showcase,
+1060 host assertions, 58 honest hardware SKIPs);
 hardware-only surfaces are honestly SKIPped. The new marker lines change app
 transcripts, so the `tools/appdiff/baseline/*.transcript.txt` goldens await a
 board rebaseline.

@@ -27,6 +27,8 @@ gosub %APPROOT%/APPLIB.BAT::header "COMPANION LIB" "[M-RICH-LIB-COMPANION] share
 gosub %APPROOT%/APPLIB.BAT::tile 2 5 76 12 double "ROUTINE INDEX"
 draw text 5 8 "banner / tui_banner / prompt / list helpers" 7
 echo [M-DOS-LIB-COMPANION] screen=LIB-COMPANION panels=2 head="COMPANION LIB" theme=ice bars=0 table=N spark=0 status=Y
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel LIB-COMPANION
 goto :eof
 
 rem ---- tui header with title ------------------------------------------

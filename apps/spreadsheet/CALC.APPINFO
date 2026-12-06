@@ -1,0 +1,7 @@
+; APPINFO metadata for the FX-870P modal calculator app (INI format).
+; Copied to sd:/APPS/CALC.APPINFO by apps/app_manifest.py.
+title=Pocket Calculator
+description=FX-870P style modal keypad over the one calc evaluator, with history
+version=1.0
+alpha=95%
+scrim=45%

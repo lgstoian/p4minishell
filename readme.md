@@ -9,7 +9,7 @@ self-contained computer: a persistent command shell, a real batch-file
 language, an SD-card application ecosystem, a native C app SDK, and a
 display/TUI/GFX stack you can build on.
 
-**Version:** 1.6.0 · **Target:** ESP32-P4 + ESP32-C6 (ESP-Hosted SDIO) · **Display:** JD9165 1024x600 MIPI-DSI · **License:** MIT
+**Version:** 1.7.0 · **Target:** ESP32-P4 + ESP32-C6 (ESP-Hosted SDIO) · **Display:** JD9165 1024x600 MIPI-DSI · **License:** MIT
 
 | Shell | TUI apps |
 |---|---|
@@ -78,7 +78,7 @@ web-style cards or gradients.
 **DOS presentation proofs (host-generated from the real render path, not device
 captures).** Every image below is 1024x600 and carries a
 `HOST PROOF - NOT A DEVICE CAPTURE` footer; all are checked by the board-free
-visual proof gate. The four functional pages show the DOS screen language in
+visual proof gate. The twelve proof pages show the DOS screen language in
 four roles: a menu-style portal, a data dashboard with boxed panels and ASCII
 charts, a long-form article, and a form driven by the keyboard.
 
@@ -118,20 +118,20 @@ per-app proofs (including the browser, dashboard and live Wikipedia render) are
 in the [reference app gallery](docs/apps.md) and
 [`docs/assets/README.md`](docs/assets/README.md).
 
-Reproduce the HTML and visual proofs without a board (Linux/WSL2, ESP-IDF v5.5.5
+Reproduce the HTML and visual proofs without a board (Linux/WSL2, ESP-IDF v5.5.6
 sourced):
 
 ```powershell
 python tools/host_webapp_gate.py --check      # renders fixtures, compares text/colour-run baselines
 python tools/host_webapp_gate.py --self-test  # red canary: a wrong baseline must fail
 python tools/host_webapp_gate.py --update     # intentional re-baseline; review the diff
-python tools/make_web_screenshots.py --update # four pages -> screenshots/web + docs/assets/web
+python tools/make_web_screenshots.py --update # twelve pages -> screenshots/web + docs/assets/web
 python tools/make_web_screenshots.py --check  # verify the committed DOS proofs
 python tools/make_webapp_proof.py --update    # DOS feature + form proofs (--check / --self-test too)
 python tools/visual_proof_gate.py --check     # DOS palette, box borders, ink bands, distinct signatures
-python tools/visual_proof_gate.py --self-test # 7 canaries: blank/blue/palette/border/tofu/duplicate + clean control
-python tools/host_browser_gate.py --check     # real renderer on wiki + 4 DOS fixtures (271 assertions)
-python tools/host_browser_gate.py --self-test # 9 red canaries, no board
+python tools/visual_proof_gate.py --self-test # 9 canaries: blank/blue/palette/border/tofu/duplicate + clean control
+python tools/host_browser_gate.py --check     # real renderer on wiki + 4 DOS + 10 common (836 assertions)
+python tools/host_browser_gate.py --self-test # 105 red canaries, no board
 ```
 
 These gates open no serial port and are **pre-gates only** — never hardware
@@ -182,9 +182,9 @@ background jobs, and a C app ABI included.
 
 ---
 
-## Current state (v1.6.0)
+## Current state (v1.7.0)
 
-v1.6.0 is the current **board-free release candidate**: it has not been tested
+v1.7.0 is the current **board-free release candidate**: it has not been tested
 on hardware, and this cycle's gates are host-only (see
 [`harness.md`](harness.md) §2.2). It is an **additive expansion** over v1.5: a
 single signed-native-payload loader path, gfx AA/gradient/atlas/composite, a
@@ -227,8 +227,8 @@ host gates are wired into CI for this candidate. See
   focus/layout/scroll/route and `draw run`/`draw sprite`; modal picker,
   progress, extended form and a suspendable session stack.
 - **Verification:** host gates for batch, webapp, gfx, tui, modal **and all 33
-  enriched reference apps** (`tools/host_apps_gate.py --check`: 33/33 apps,
-  363 host assertions, 40 hardware surfaces honestly SKIP, 7 red canaries),
+  enriched reference apps** (`tools/host_apps_gate.py --check`: 37 apps,
+  1060 host assertions, 58 hardware surfaces honestly SKIP, 22 red canaries),
   plus false-green hardening and labelled screenshot proofs. The new
   `[M-RICH-*]` transcript lines require a **board rebaseline of
   `tools/appdiff/baseline/*.transcript.txt`**; no hardware parity is claimed
@@ -388,7 +388,7 @@ from every app.
 
 ### 1. Prerequisites
 
-- [ESP-IDF **v5.5.5**](https://docs.espressif.com/projects/esp-idf/) and the
+- [ESP-IDF **v5.5.6**](https://docs.espressif.com/projects/esp-idf/) and the
   `esp32p4` toolchain.
 - An ESP32-P4 board with a MIPI-DSI display and touch — the ESP32-P4 Function
   EV Board / JC1060P470C (JD9165 1024x600 + GT911) is the reference, and the
@@ -402,7 +402,7 @@ from every app.
 
 ```powershell
 # Source ESP-IDF (adjust the path to your install)
-$env:IDF_PATH = "<path-to-esp-idf-v5.5.5>"
+$env:IDF_PATH = "<path-to-esp-idf-v5.5.6>"
 . $env:IDF_PATH\export.ps1
 
 # From the repository root:
@@ -732,7 +732,7 @@ Two first-class board profiles ship under `boards/` (select with
 `-DP4_BOARD=<name>`, default `jc1060p470c`). Both are ESP32-P4 + ESP32-C6 with
 LVGL 9.6.0~1 (esp_lvgl_port 2.9.0), FATFS SD storage (255-char long filenames),
 USB host (MSC at `/usb0` + HID keyboard/mouse + lazy CDC-ACM serial), and
-ESP-IDF v5.5.5. Full bring-up checklist in [`PORTING.md`](PORTING.md).
+ESP-IDF v5.5.6. Full bring-up checklist in [`PORTING.md`](PORTING.md).
 
 | Component | JC1060P470C (reference) | M5Stack Tab5 |
 |-----------|-------------------------|--------------|
@@ -849,7 +849,7 @@ of truth is `sdkconfig.defaults`). Adding a board is documented in
   --check`, `python tools/host_browser_gate.py --check` (real renderer, 5
   fixtures), `python tools/host_tui_gate.py --check`,
   `python tools/host_modal_gate.py --check`, `python tools/gfx_toolkit_test.py
-  --host`, `python tools/host_apps_gate.py --check` (34 apps incl. the flagship),
+  --host`, `python tools/host_apps_gate.py --check` (37 apps incl. the flagship and spreadsheet/calculator),
   `python tools/p4sync_gate.py --check` / `--self-test` (51 checks, 18 canaries;
   the Windows GUI build/tests run on a `windows-latest` job),
   the new v1.6.0 subsystem gates `python tools/host_os_gate.py --check`,
@@ -859,7 +859,7 @@ of truth is `sdkconfig.defaults`). Adding a board is documented in
   `gallery_audit.py`, `gallery_audit_selftest.py`) and the visual proof gates
   (`python tools/make_web_screenshots.py --check`,
   `python tools/visual_proof_gate.py --check` / `--self-test`).
-  `python tools/host_all_gates.py` runs 49 gates / 22 canaries; a pass is never
+  `python tools/host_all_gates.py` runs 71 gates / 33 canaries; a pass is never
   hardware sign-off (`harness.md` §0/§2.2); the app transcript goldens await a
   board rebaseline.
 

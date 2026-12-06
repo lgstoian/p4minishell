@@ -55,7 +55,7 @@
  * The boot message and all version commands read from these macros.
  */
 #define P4_CONFIG_VERSION_MAJOR             1
-#define P4_CONFIG_VERSION_MINOR             6
+#define P4_CONFIG_VERSION_MINOR             7
 #define P4_CONFIG_VERSION_PATCH             0
 
 /** Full version string assembled from the components above. */
@@ -2080,7 +2080,10 @@
 #define P4_CONFIG_NATIVE_MAX_EXPORTS          16
 /* console | env | state | time, written as raw bits so this header stays
  * independent of components/nativepay/native_payload.h. */
-#define P4_CONFIG_NATIVE_API_SUPPORTED_MASK   0x87u
+/* v2: console|env|state|input|time|gfx|audio|fs|mem|time_us.
+ * TUI/MODAL/DB/WEBAPP remain known-but-unsupported. */
+#define P4_CONFIG_NATIVE_API_SUPPORTED_MASK   0x3E8Fu
+#define P4_CONFIG_NATIVE_MAP_CHUNK_BYTES      4096u
 
 /** Manifest trust policy: 1 refuses unsigned bundles at `pkg install`
  *  (warns otherwise); 0 warns on unsigned but still installs. A present but
@@ -3378,5 +3381,27 @@
 
 /** Compile out the `/run:` batch action entirely for size (0 = keep it). */
 #define P4_CONFIG_ALARM_ENABLE_RUN_ACTION     1
+
+/* ========================================================================
+ * MODE 13h-STYLE INDEXED CANVAS (`gfx vga`)
+ * ========================================================================
+ * A 320x200 8-bit indexed canvas inside the ONE RGB565 gfx_surface raster
+ * path: VRAM holds one byte per pixel, the palette holds RGB888 words, and
+ * every write still lands in the same `px` buffer the display presents.
+ * These are logical geometry/entry limits, not build knobs: the indexed path
+ * is compiled in unconditionally (ADR-16/17 — one renderer, one surface).
+ */
+
+/** Logical canvas width of the indexed (Mode 13h) raster. */
+#define P4_CONFIG_VGA_W                       320
+
+/** Logical canvas height of the indexed (Mode 13h) raster. */
+#define P4_CONFIG_VGA_H                       200
+
+/** Palette entry count: slots 0..255 (RGB888 words, 0x00RRGGBB). */
+#define P4_CONFIG_VGA_PALETTE_ENTRIES         256
+
+/** Largest integer upscale of the 320x200 canvas that fits a panel. */
+#define P4_CONFIG_VGA_MAX_SCALE               3
 
 #endif /* P4MINISHELL_CONFIG_H */

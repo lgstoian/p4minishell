@@ -276,6 +276,21 @@ void audio_mix_meter_reset(void);
 void audio_mix_render_offline(int16_t *stereo_out, size_t frames,
                               uint32_t start_sample);
 
+/* ------------------------------------------------------------------------
+ * Continuous audio stream (audio_mix_stream_* live in audio_engine.h/c).
+ *
+ * The handle below is bound to the SAME mixer/task/codec as `audio mix`.
+ * Call audio_mix_stream_play() once, then feed with audio_mix_stream_pcm();
+ * the one playback task drains the ring through the one mixer until
+ * audio_mix_stream_stop() clears `status.active` (or `audio stop` fires).
+ * ---------------------------------------------------------------------- */
+
+/** The one stream handle (NULL until the mixer is first used). */
+audio_mix_t *audio_mix_stream_handle(void);
+
+/** Arm the existing playback task for a continuous stream. */
+esp_err_t audio_mix_stream_play(void);
+
 #ifdef __cplusplus
 }
 #endif

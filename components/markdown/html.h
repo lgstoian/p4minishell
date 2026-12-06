@@ -52,6 +52,17 @@ size_t html_render_ansi(const char *html, char *out, size_t out_size);
 bool html_entity_decode(const char *p, const char *end, unsigned long *cp_out,
                         size_t *consumed_out);
 
+/**
+ * The ONE HTML5 C1 / Windows-1252 remap for byte @p b.
+ *
+ * Bytes 0x80..0x9F return the authoritative override from the one table in
+ * html_read.c; undefined slots and every byte outside that range return
+ * U+FFFD, exactly as the reader's numeric-reference path does. Pure, no
+ * allocation. Consumers (the browser verdict, host gates) call this instead
+ * of mirroring the table so there is literally one C1 mapping in the tree.
+ */
+unsigned long html_c1_remap_cp(unsigned char b);
+
 /** UTF-8 encode @p cp into @p buf (max 4 bytes); returns the byte count. */
 size_t html_utf8_encode(unsigned long cp, char *buf);
 

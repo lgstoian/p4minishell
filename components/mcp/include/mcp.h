@@ -7,7 +7,7 @@
  * @module mcp
  * @layer leaf
  * @domain net
- * @provides MCP (Model Context Protocol) JSON-RPC client: initialize, tools/list, tools/call
+ * @provides MCP JSON-RPC client: initialize, tools/list, tools/call, bearer header construction
  * @status experimental
  * @test test/main/test_mcp.c
  * @hard-rule ai-context.md#module-layering-rules
@@ -43,7 +43,7 @@ extern "C" {
 /** One MCP session. Zero-initialize, then mcp_init()/mcp_connect(). */
 typedef struct {
     char url[MCP_URL_MAX];
-    char token[MCP_TOKEN_MAX];   /**< Reserved for a future bearer header. */
+    char token[MCP_TOKEN_MAX];   /**< The ONE bearer token store; never printed. */
     char server_name[MCP_NAME_MAX];
     char server_version[MCP_NAME_MAX];
     int next_id;
@@ -55,8 +55,18 @@ typedef struct {
 void mcp_init(mcp_client_t *client);
 
 /** Connect to an MCP endpoint and run `initialize` + the initialized
- *  notification. @p token is stored for a future bearer transport. */
+ *  notification. @p token is stored in the client (the only token store) and
+ *  sent as `Authorization: Bearer ...` on every request when non-empty. */
 esp_err_t mcp_connect(mcp_client_t *client, const char *url, const char *token);
+
+/** True when a non-empty bearer token is armed on @p client. Pure: reports
+ *  presence only, never the token itself, so it is safe for `mcp status`. */
+bool mcp_bearer_armed(const mcp_client_t *client);
+
+/** Build the bearer Authorization value ("Bearer <token>") into @p out. Pure.
+ *  @return bytes written excluding NUL, or 0 when no token is armed or the
+ *          output is too small (the buffer is then set to an empty string). */
+size_t mcp_build_bearer_value(const mcp_client_t *client, char *out, size_t out_size);
 
 /** `tools/list`: format `  name` + `      description` lines into @p out. */
 esp_err_t mcp_list_tools(mcp_client_t *client, char *out, size_t out_size);

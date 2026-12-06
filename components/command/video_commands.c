@@ -27,13 +27,14 @@
 #include "tui.h"
 #include "tui_frame.h"
 #include "video.h"
+#include "p4minishell_config.h"
 
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
 
 /** Present one decoded frame through the existing surfaces only. */
-static esp_err_t video_command_present(const gfx_surface_t *frame, bool tui,
+static esp_err_t video_command_present(const gfx_surface_t *frame, video_surface_t surface,
                                        void *ctx)
 {
     char command[80];
@@ -43,7 +44,37 @@ static esp_err_t video_command_present(const gfx_surface_t *frame, bool tui,
     if (frame == NULL || frame->px == NULL || frame->w < 1 || frame->h < 1) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (tui) {
+    if (surface == VIDEO_SURFACE_VGA) {
+        /* Opt-in indexed presentation. video.c already used the ONE decoder;
+         * only the quantiser is added here. The shared gfx canvas is the one
+         * RGB565 raster, so there is no second surface or second renderer. */
+        int ox;
+        int oy;
+
+        if (!gfx_canvas_is_open() &&
+            !shell_execute_command_core("gfx vga init") &&
+            !shell_execute_command_core("gfx init 320 200")) {
+            shell_print_error("video: cannot open the indexed gfx canvas");
+            return ESP_FAIL;
+        }
+        canvas = gfx_canvas_surface();
+        if (canvas == NULL || canvas->px == NULL) {
+            return ESP_ERR_INVALID_STATE;
+        }
+        if (!canvas->vga_mode && !gfx_vga_init(canvas)) {
+            return ESP_ERR_NO_MEM;
+        }
+        ox = (P4_CONFIG_VGA_W - frame->w) / 2;
+        oy = (P4_CONFIG_VGA_H - frame->h) / 2;
+        if (ox < 0) ox = 0;
+        if (oy < 0) oy = 0;
+        gfx_vga_blit_rgb565(canvas, frame, ox, oy);
+        if (!shell_execute_command_core("gfx show")) {
+            return ESP_FAIL;
+        }
+        return ESP_OK;
+    }
+    if (surface == VIDEO_SURFACE_TUI) {
         int cols;
         int rows;
         int w;
@@ -87,7 +118,7 @@ static esp_err_t video_command_present(const gfx_surface_t *frame, bool tui,
 int shell_command_video(int argc, char **argv)
 {
     if (argc < 2) {
-        shell_print_usage("Usage: video play <dir|manifest> [/fps:N] [/loop] [/tui] [/b] | video status [/b] | video stop");
+        shell_print_usage("Usage: video play <dir|manifest> [/fps:N] [/loop] [/tui] [/vga] [/b] | video status [/b] | video stop");
         return 2;
     }
 
@@ -98,7 +129,7 @@ int shell_command_video(int argc, char **argv)
 
         if (!video_options_parse((const char *const *)(argv + 2), argc - 2,
                                  &options, source, sizeof(source))) {
-            shell_print_usage("Usage: video play <dir|manifest> [/fps:N] [/loop] [/tui] [/b]");
+            shell_print_usage("Usage: video play <dir|manifest> [/fps:N] [/loop] [/tui] [/vga] [/b]");
             return 2;
         }
         video_set_present_callback(video_command_present, NULL);
@@ -135,6 +166,6 @@ int shell_command_video(int argc, char **argv)
         return 0;
     }
 
-    shell_print_usage("Usage: video play <dir|manifest> [/fps:N] [/loop] [/tui] [/b] | video status [/b] | video stop");
+    shell_print_usage("Usage: video play <dir|manifest> [/fps:N] [/loop] [/tui] [/vga] [/b] | video status [/b] | video stop");
     return 2;
 }

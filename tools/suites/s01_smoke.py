@@ -36,7 +36,7 @@ def run(dev, ctx):
         c.expect("about board", detected, out)
     else:
         c.expect("about board", "about.board:", out)
-    c.expect("about idf", "v5.5.5", out)
+    c.expect("about idf", "v5.5.6", out)
 
     out = dev.run("help")
     c.expect("help lists dir", "dir", out)

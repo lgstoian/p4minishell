@@ -40,6 +40,8 @@ draw box 46 8 12 4 single SINGLE
 draw box 62 8 14 4 double DOUBLE
 gosub %APPROOT%/APPLIB.BAT::statusbar 21 "demo=idle  palette=amber" "1..4 run  Esc back"
 echo [M-DOS-FUN] screen=FUN-DEMOS panels=2 head="FUN / DEMOS" theme=amber bars=0 table=N spark=0 status=Y
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel FUN
 draw text 35 2 "FUN / DEMOS 😀" 14
 gosub %APPROOT%/APPLIB.BAT::panel 4 10 single "Demos"
 draw text 5 6 "Melody, RGB, guessing, calc, snake, elite trader"

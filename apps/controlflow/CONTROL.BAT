@@ -15,6 +15,8 @@ setlocal
 if "%P4_APP_FEATURES%"=="1" gosub %APPROOT%/APPLIB.BAT::probe
 echo [M-CONTROL]
 echo [M-DOS-CONTROL] screen=CONTROL-HEADLESS panels=0 head="NONE" theme=mono bars=0 table=N spark=0 status=N
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel CONTROL
 title "Control Flow Tour"
 echo CONTROL: start 
 set n=2

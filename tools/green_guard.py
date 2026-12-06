@@ -58,6 +58,13 @@ HELPER_OK_RE = re.compile(r"green-guard:\s*helper-asserts")
 FUNC_RE = re.compile(r"\bvoid\s+(test_[A-Za-z0-9_]+)\s*\(\s*void\s*\)\s*\{")
 CASE_RE = re.compile(r"\bTEST_CASE\s*\(\s*\"([^\"]*)\"\s*,")
 CALL_RE = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
+# C/Unity tautologies: an assertion that cannot fail on a broken product is a
+# defect, not a pass. The Python suite has had this guard for years; the C suite
+# had eight `TEST_ASSERT_TRUE(1)` / placeholder `true` cases that counted green.
+C_TRUE_TAUTOLOGY_RE = re.compile(
+    r"\bTEST_ASSERT_TRUE\s*\(\s*(?:1|true)\s*\)", re.IGNORECASE)
+C_EQUAL_TAUTOLOGY_RE = re.compile(
+    r"\bTEST_ASSERT_EQUAL\w*\s*\(\s*([^,()]+?)\s*,\s*\1\s*\)")
 
 
 def rel(path):
@@ -163,6 +170,11 @@ def scan_c_text(text, path):
         close_idx = matching_brace(stripped, open_idx)
         body = stripped[open_idx:close_idx + 1]
         kind = "test"
+        taut = (C_TRUE_TAUTOLOGY_RE.search(body)
+                or C_EQUAL_TAUTOLOGY_RE.search(body))
+        if taut and not IGNORE_RE.search(body):
+            errors.append("%s: tautological assertion %r in %s (can never "
+                          "report a broken product)" % (rel(path), taut.group(0), name))
         has_assert = bool(ASSERT_RE.search(body) or PASS_RE.search(body))
         if not has_assert and not IGNORE_RE.search(body) and not HELPER_OK_RE.search(text[open_idx:close_idx + 1]):
             has_assert = body_has_assert(name, bodies)
@@ -182,6 +194,12 @@ def scan_c_text(text, path):
             continue
         close_idx = matching_brace(stripped, open_idx)
         body = stripped[open_idx:close_idx + 1]
+        taut = (C_TRUE_TAUTOLOGY_RE.search(body)
+                or C_EQUAL_TAUTOLOGY_RE.search(body))
+        if taut and not IGNORE_RE.search(body):
+            errors.append("%s: tautological assertion %r in TEST_CASE(%r) "
+                          "(can never report a broken product)"
+                          % (rel(path), taut.group(0), desc))
         has_assert = bool(ASSERT_RE.search(body) or PASS_RE.search(body))
         if not has_assert and not IGNORE_RE.search(body) and not HELPER_OK_RE.search(text[open_idx:close_idx + 1]):
             for cm in CALL_RE.finditer(body):
@@ -514,6 +532,11 @@ def self_test():
                                     os.path.join(TEST_DIR, "test_selftest.c"))
     checks.append(("vacuous Unity test rejected",
                    any("vacuous green" in item for item in c_e)))
+    _tests, c_e2, _c_w2 = scan_c_text(
+        'void test_x(void) { TEST_ASSERT_TRUE(1); }\n',
+        os.path.join(TEST_DIR, "test_selftest.c"))
+    checks.append(("C tautological assertion rejected",
+                   any("tautological assertion" in item for item in c_e2)))
 
     for name, ok in checks:
         print("  [%s] %s" % ("PASS" if ok else "FAIL", name))

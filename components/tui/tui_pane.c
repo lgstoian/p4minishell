@@ -706,6 +706,74 @@ void tui_event_clear(void)
     }
 }
 
+/* ---- One raw input path: bounded subscribers on the existing multiplexer -- */
+
+typedef struct {
+    tui_raw_input_cb_t cb;
+    void *ctx;
+    bool used;
+} ws_raw_subscriber_t;
+
+static ws_raw_subscriber_t s_raw_subs[TUI_RAW_INPUT_SUBSCRIBERS];
+
+/** The single sink installed into shell. Raw events arrive here from the
+ *  shell key path (UART/USB/BLE) and from the gamepad facade; this function is
+ *  the ONLY place that fans them out and posts to the TUI event queue. */
+static void tui_raw_dispatch(const tui_raw_input_event_t *event, void *ctx)
+{
+    char payload[64];
+
+    (void)ctx;
+    if (event == NULL) return;
+    snprintf(payload, sizeof(payload), "k=%u s=%u c=%u m=%u %s x=%d y=%d",
+             (unsigned)event->kind, (unsigned)event->source,
+             (unsigned)event->code, (unsigned)event->modifiers,
+             event->pressed ? "down" : "up",
+             (int)event->x, (int)event->y);
+    tui_event_post(TUI_EVENT_RAW, payload);
+    for (unsigned i = 0; i < TUI_RAW_INPUT_SUBSCRIBERS; i++) {
+        if (s_raw_subs[i].used && s_raw_subs[i].cb != NULL) {
+            s_raw_subs[i].cb(event, s_raw_subs[i].ctx);
+        }
+    }
+}
+
+bool tui_raw_input_subscribe(tui_raw_input_cb_t cb, void *ctx)
+{
+    unsigned i;
+
+    if (cb == NULL) return false;
+    for (i = 0; i < TUI_RAW_INPUT_SUBSCRIBERS; i++) {
+        if (s_raw_subs[i].used && s_raw_subs[i].cb == cb) return false;
+    }
+    for (i = 0; i < TUI_RAW_INPUT_SUBSCRIBERS; i++) {
+        if (!s_raw_subs[i].used) {
+            s_raw_subs[i].cb = cb;
+            s_raw_subs[i].ctx = ctx;
+            s_raw_subs[i].used = true;
+            shell_raw_input_set_sink(tui_raw_dispatch, NULL);
+            return true;
+        }
+    }
+    return false;
+}
+
+void tui_raw_input_unsubscribe(tui_raw_input_cb_t cb)
+{
+    unsigned remaining = 0;
+
+    if (cb == NULL) return;
+    for (unsigned i = 0; i < TUI_RAW_INPUT_SUBSCRIBERS; i++) {
+        if (s_raw_subs[i].used && s_raw_subs[i].cb == cb) {
+            memset(&s_raw_subs[i], 0, sizeof(s_raw_subs[i]));
+        }
+        if (s_raw_subs[i].used) remaining++;
+    }
+    if (remaining == 0) {
+        shell_raw_input_set_sink(NULL, NULL);
+    }
+}
+
 /* ========================================================================
  * KEY BINDINGS
  * ======================================================================== */
@@ -1094,6 +1162,13 @@ bool tui_widgets_route_key(const char *stroke, char *label_out, size_t size)
     /* The MODAL layer owns chords and modes. We only ask it to resolve a
      * stroke; there is no second mode stack anywhere in this file. */
     resolved = modal_chord_push(stroke, label_out, size);
+    {
+        tui_raw_input_event_t raw = {
+            .kind = TUI_RAW_KEY,.source = TUI_RAW_SRC_SYNTHETIC,
+            .code = (uint8_t)stroke[0],.pressed = true,
+        };
+        shell_raw_input_publish(&raw);
+    }
     tui_event_post(TUI_EVENT_KEY, stroke);
     return resolved;
 }
@@ -1105,6 +1180,13 @@ bool tui_widgets_route_tap(int col, int row, char *label_out, size_t size)
     if (label == NULL) return false;
     if (label_out != NULL && size > 0) {
         snprintf(label_out, size, "%s", label);
+    }
+    {
+        tui_raw_input_event_t raw = {
+            .kind = TUI_RAW_TOUCH,.source = TUI_RAW_SRC_TOUCH,
+            .x = (int16_t)col,.y = (int16_t)row,.pressed = true,
+        };
+        shell_raw_input_publish(&raw);
     }
     tui_event_post(TUI_EVENT_TAP, label);
     return true;

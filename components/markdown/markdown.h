@@ -7,7 +7,7 @@
  * @module markdown
  * @layer leaf
  * @domain app
- * @provides Markdown/HTML renderers, DOM, CSS, print paginator
+ * @provides Markdown/HTML renderers, DOM, CSS, pure image selection, render-cap counters, print paginator
  * @status stable
  * @test test/main/test_markdown.c, test/main/test_html.c
  * @hard-rule ai-context.md#module-layering-rules

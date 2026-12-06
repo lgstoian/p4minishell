@@ -33,4 +33,5 @@ idf_component_register(
         portal
         storage
         strutil
+        usb
 )

@@ -1,0 +1,36 @@
+{
+  "tag": "mcp-host-v17",
+  "_comment": [
+    "Host fixtures for tools/host_mcp_gate.py. All tokens are SYNTHETIC test",
+    "data, never real credentials. The gate compiles the shipped mcp.c and",
+    "mcp_commands.c against a gate-only recorder; a pass is a board-free",
+    "pre-gate only, never hardware or network sign-off."
+  ],
+  "url": "http://127.0.0.1:8765/mcp",
+  "tokens": [
+    {
+      "name": "armed",
+      "value": "SYNTHETIC_TOKEN_ALPHA",
+      "expect_armed": true,
+      "expect_header": "Bearer SYNTHETIC_TOKEN_ALPHA"
+    },
+    {
+      "name": "empty",
+      "value": "",
+      "expect_armed": false,
+      "expect_header": ""
+    },
+    {
+      "name": "long_bounded",
+      "value": "SYNTHETIC_TOKEN_BETA_0123456789012345678901234567890123456789012345678901234567890123456789ABCDE",
+      "expect_armed": true,
+      "expect_header": "Bearer SYNTHETIC_TOKEN_BETA_0123456789012345678901234567890123456789012345678901234567890123456789ABCDE"
+    }
+  ],
+  "responses": {
+    "initialize": "{\"result\":{\"serverInfo\":{\"name\":\"fixture-server\",\"version\":\"9.9.9\"}}}",
+    "tools": "{\"result\":{\"tools\":[{\"name\":\"echo\",\"description\":\"synthetic tool\"}]}}",
+    "tool_error": "{\"error\":{\"message\":\"synthetic failure\"}}"
+  },
+  "min_checks": 30
+}

@@ -296,6 +296,42 @@ def split_by_scene(lines: List[str]) -> Dict[str, List[str]]:
     return result
 
 
+TUI_VGA_BASELINE = (
+    "tui: default grid=80x25\n"
+    "tui: default sampler=tui_draw_image\n"
+)
+
+
+def tui_vga_sources(sources=None):
+    """Sources for the opt-in `draw vga` accent panel."""
+    if sources is not None:
+        return dict(sources)
+    return {
+        "commands_c": (ROOT / "components" / "command" /
+                       "tui_commands.c").read_text(encoding="utf-8",
+                                                   errors="replace"),
+        "baseline": (FIXTURES / "vga_defaults.txt").read_text(
+            encoding="utf-8"),
+    }
+
+
+def check_tui_vga(sources=None):
+    """The accent panel uses the shared seam; cell defaults stay unchanged."""
+    src = tui_vga_sources(sources)
+    problems = []
+    c = src["commands_c"]
+    for needle in ('"vga"', "vga_adapter_decode(", "tui_draw_box(",
+                   "tui_draw_image(x + 1, y + 1, w - 2, h - 2, &slot->surface)",
+                   "TUI_VGA_SLOTS"):
+        if needle not in c:
+            problems.append("draw vga lost %s" % needle)
+    if "draw image" not in c or "draw sprite" not in c:
+        problems.append("default draw verbs were removed")
+    if src["baseline"] != TUI_VGA_BASELINE:
+        problems.append("default-path baseline drifted (cell grid must not change)")
+    return problems
+
+
 def self_test() -> int:
     """Red canaries: the gate must go red on bad emissions AND bad baselines.
 
@@ -349,6 +385,23 @@ def self_test() -> int:
     checks.append(("dropped colour run rejected",
                    diff_lines(dropped, sample, "canary") != []))
 
+    good_vga = tui_vga_sources()
+    checks.append(("clean draw-vga contract accepted",
+                   not check_tui_vga(good_vga)))
+    fake = dict(good_vga)
+    fake["commands_c"] = good_vga["commands_c"].replace(
+        "vga_adapter_decode(", "slot->px = decoded.px; /* fake */")
+    checks.append(("fake success without VGA surface rejected",
+                   bool(check_tui_vga(fake))))
+    second = dict(good_vga)
+    second["commands_c"] = good_vga["commands_c"].replace(
+        "tui_draw_image(x + 1, y + 1, w - 2, h - 2, &slot->surface)",
+        "other_sampler(x + 1, y + 1, w - 2, h - 2, &slot->surface)")
+    checks.append(("second renderer rejected", bool(check_tui_vga(second))))
+    drift = dict(good_vga)
+    drift["baseline"] = TUI_VGA_BASELINE + "extra default line\n"
+    checks.append(("default-path drift rejected", bool(check_tui_vga(drift))))
+
     for name, ok in checks:
         print("  [%s] %s" % ("PASS" if ok else "FAIL", name))
     ok = bool(checks) and all(item[1] for item in checks)
@@ -381,6 +434,7 @@ def main() -> int:
             return 0
 
         problems: List[str] = []
+        problems.extend(check_tui_vga())
         for scene, lines in sorted(by_scene.items()):
             path = baseline_path(Path(scene + ".txt"))
             if not path.is_file():

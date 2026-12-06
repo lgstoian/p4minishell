@@ -1,0 +1,17 @@
+{
+  "name": "storage-chunk-and-save-slots",
+  "description": "Board-free scenario for the real storage_chunk.c / applib_state.c. Host files under a per-run temp SD root are real; the shims provide only guarded sessions, path resolution, free-space guardrails, atomic rename and the one CRC core.",
+  "min_checks": 24,
+  "surfaces": [
+    "chunk_open", "chunk_read_at", "chunk_write_at", "chunk_close",
+    "app_save_slot_put", "app_save_slot_get"
+  ],
+  "red_canaries": [
+    "second filesystem layer (static audit)",
+    "skipped CRC compare",
+    "lost atomicity (no temp+rename)",
+    "out-of-range silent success",
+    "slot overwrite loses version"
+  ],
+  "board_claims": false
+}

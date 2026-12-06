@@ -8,6 +8,9 @@ W=hybrid
 [M-RICH-HYBRID-F] result=42
 [M-RICH-HYBRID-S] rev=dirbyh count=1 pad=hybrid---- vals=p4,80
 [M-RICH-HYBRID-T] code=4 msg=errorlevel 4
+[M-VGA-HYBRID] mode=320x200 colors=256
+[M-VGA-HYBRID-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-HYBRID-DONE]
 [M-HOST-BATCH-DONE]
 exit: leaving this batch file (errorlevel 0)
 ERRORLEVEL 0

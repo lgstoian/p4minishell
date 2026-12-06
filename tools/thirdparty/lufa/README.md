@@ -1,4 +1,4 @@
-# LUFA — minimal host-side HID reference (v1.6.0)
+# LUFA — minimal host-side HID reference (v1.7.0)
 
 ## What was taken, and why
 

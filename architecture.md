@@ -7,7 +7,7 @@ every detail. This file is deliberately **views, not details**: it never
 restates a module's feature list, a C prototype, a command's syntax, or a
 config value. Those live in the docs named below.
 
-- **Version:** v1.6.0 · **Status:** board-free release candidate (no hardware
+- **Version:** v1.7.0 · **Status:** board-free release candidate (no hardware
   sign-off for this version; the host gates are pre-flight only). This is an
   **additive expansion**: no existing feature was removed or replaced.
 
@@ -258,7 +258,7 @@ signed NATIVE/<APP>.P4X envelope        (one reserved blob path, no new format)
   re-expressed with existing facilities (the `start` pool, env overlays,
   `himem` ownership, shared modal/browser surfaces); design credit only, no
   second scheduler or app manager. See [`licence.md`](licence.md).
-- As of v1.6.0 the one loader and both front doors exist: `native
+- The one loader and both front doors exist: `native
   info|status|verify <APP>` inspects without mapping or calling anything, and
   `natrun <APP> [args]` (registered via `app_register`) is the only launch app,
   reachable from an ordinary `.bat` shim. Both funnel through `native_run_app`

@@ -1,0 +1,60 @@
+# webapp-baseline-v1 fixture=status_dashboard.html
+webapp.image kind=canvas src=gauge state=resized native=64x8 fit=60x3 alt=-
+webapp.render.begin fixture=status_dashboard.html cols=80 rows=25
+tui.dump cols=80 from=1 to=25
+001|
+001@1-80:16
+002|┌─[P4.NET/STATUS.80COL]────────────────────────────────────────────────────────┐
+002@1-80:14
+003|├─Address:http://p4.local/status_dashboard.html────────────────────────────────┤
+003@1-80:14
+004|│ NETWORK STATUS BOARD                                                         │
+004@1-80:14
+005|
+005@1-80:16
+006|┌NODES 5───────────┐                    ┌LOAD 0.42────────┐
+006@1-20:11 21-40:16 41-59:11 60-80:16
+007|│ ┌─  SIGNAL  ───────────────────────────────────────────────────────────────┐ │
+007@1-80:14
+008|+------------------------------------------------------------+
+008@1-62:7 63-80:16
+009||==============================XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX|
+009@1-1:7 2-31:12 32-61:11 62-62:7 63-80:16
+010||==============================XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX|
+010@1-1:7 2-31:12 32-61:11 62-62:7 63-80:16
+011||==============================XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX|
+011@1-1:7 2-31:12 32-61:11 62-62:7 63-80:16
+012|+------------------------------------------------------------+
+012@1-62:7 63-80:16
+013|
+013@1-80:16
+014|
+014@1-80:16
+015|│ └──────────────────────────────────────────────────────────────────────────┘ │
+015@1-80:14
+016|
+016@1-80:16
+017|NODE │ STATE │ MS
+017@1-17:7 18-80:16
+018|---------------------
+018@1-21:7 22-80:16
+019|alpha │ up │ 12
+019@1-17:7 18-80:16
+020|beta │ warn │ 97
+020@1-17:7 18-80:16
+021|
+021@1-80:16
+022|[ Refresh ]Full view
+022@1-11:7 12-20:11 21-80:16
+023|│ STATUS Online | 2 nodes | 24-hour view                                       │
+023@1-80:14
+024|├─READY | dashboard | 1 handler | F1 help──────────────────────────────────────┤
+024@1-80:14
+025|└──────────────────────────────────────────────────────────────────────────────┘
+025@1-80:14
+tui.dump.end
+webapp.meta semantic=4 controls=1 grids=1 canvases=1
+webapp.events handlers=1
+webapp.entity &amp;=0026/5 &reg=00AE/4 &#x41;=0041/6 &#1114112;=FFFD/10 &#x80;=20AC/6 &hellip;=2026/8
+webapp.canvas id=gauge w=64 h=8 pixel0=ff5555ff pixel1=55ffffff grad0=ff0000ff grad1=0000ffff round_corner=00 round_centre=ff shadow=ff0000ff
+webapp.render.end fixture=status_dashboard.html rows=25 runs=25

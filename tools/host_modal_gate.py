@@ -535,6 +535,52 @@ def audit_wiring() -> List[str]:
     ui = text("components/command/command_ui.c")
     if "windows switcher" in ui and "tui_app_switcher_render(" not in ui:
         problems.append("windows switcher does not route to the one view")
+    problems.extend(check_modal_vga())
+    return problems
+
+
+def _vga_src(rel: str) -> str:
+    return (ROOT / rel).read_text(encoding="utf-8", errors="replace")
+
+
+def modal_vga_sources(sources=None):
+    """Sources that own the opt-in indexed image viewer path."""
+    if sources is not None:
+        return dict(sources)
+    return {
+        "surf_c": _vga_src("components/modal/modal_surf.c"),
+        "surf_h": _vga_src("components/modal/modal_surf.h"),
+        "image_cmd_c": _vga_src("components/command/image_commands.c"),
+        "baseline": (ROOT / "tools" / "host" / "fixtures" / "modal" /
+                     "vga_defaults.txt").read_text(encoding="utf-8"),
+    }
+
+
+MODAL_VGA_BASELINE = (
+    "modal: default image surface=rgb565\n"
+    "modal: default runtime=modal_surface_run\n"
+)
+
+
+def check_modal_vga(sources=None):
+    """One modal runtime, one decoder/quantiser, guarded VRAM, no drift."""
+    src = modal_vga_sources(sources)
+    problems = []
+    surf = src["surf_c"]
+    for needle in ("modal_image_run_vga(", "vga_adapter_decode(",
+                   "vga_adapter_is_indexed(", "ctx->vga_backdrop",
+                   "modal_surface_run(&image_surface"):
+        if needle not in surf:
+            problems.append("modal image viewer lost %s" % needle)
+    if "modal_image_run_vga(" not in src["surf_h"]:
+        problems.append("modal image viewer lost the opt-in API declaration")
+    if "vga_adapter_decode(" not in src["image_cmd_c"] and \
+            "modal_image_run_vga(" not in src["image_cmd_c"]:
+        problems.append("image show /vga no longer reaches the shared seam")
+    if "/vga" not in src["image_cmd_c"]:
+        problems.append("image show lost the /vga flag")
+    if src["baseline"] != MODAL_VGA_BASELINE:
+        problems.append("default-path baseline drifted (modal paths must not change)")
     return problems
 
 
@@ -682,6 +728,22 @@ def self_test(cc: str) -> int:
         except GateError:
             clean = False
         checks.append(("clean fixture goes green", clean))
+
+    good_vga = modal_vga_sources()
+    checks.append(("clean modal VGA contract accepted",
+                   not check_modal_vga(good_vga)))
+    fake = dict(good_vga)
+    fake["surf_c"] = good_vga["surf_c"].replace(
+        "vga_adapter_is_indexed(&ctx->vga_surface)", "true")
+    checks.append(("fake success without VGA surface rejected",
+                   bool(check_modal_vga(fake))))
+    second = dict(good_vga)
+    second["surf_c"] = good_vga["surf_c"].replace(
+        "vga_adapter_decode(ctx->file", "my_second_decoder(ctx->file")
+    checks.append(("second renderer rejected", bool(check_modal_vga(second))))
+    drift = dict(good_vga)
+    drift["baseline"] = MODAL_VGA_BASELINE + "extra default line\n"
+    checks.append(("default-path drift rejected", bool(check_modal_vga(drift))))
 
     for name, ok in checks:
         print("  [%s] %s" % ("PASS" if ok else "FAIL", name))

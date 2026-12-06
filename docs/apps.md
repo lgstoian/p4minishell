@@ -20,8 +20,8 @@ exercises. Every v1.6.0 app is richer: all **33 updated `.bat` apps** (plus the
 new flagship `SHOWCASE.BAT`) emit an additive `[M-RICH-*]` marker block that
 exercises the new batch/GFX/TUI/modal/webapp surfaces, and all pre-existing
 `[M-*]` markers are preserved. The host
-proof is `python tools/host_apps_gate.py --check` (34 apps including the
-flagship, 679 host assertions PASS, 45 hardware surfaces honestly SKIP, 7 red
+proof is `python tools/host_apps_gate.py --check` (37 apps including the
+flagship, 1060 host assertions PASS, 58 hardware surfaces honestly SKIP, 22 red
 canaries); the
 markers are not necessarily visible in the older gallery PNGs below, whose
 **hardware recapture is pending**. The new transcript lines mean
@@ -33,7 +33,7 @@ board before hardware transcript parity can be green.
 | Capture | Origin |
 |---------|--------|
 | `apps/gfxtool.png` | **Host-generated proof** from the real gfx core (`tools/make_gfx_proof.py`); not a device capture |
-| `web/portal.png`, `web/dashboard.png`, `web/article.png`, `web/form.png` | **Host-generated DOS-presentation proofs** from functional HTML/CSS/JS pages rendered through the real engine (`tools/make_web_screenshots.py`); committed under `screenshots/web/` with byte-identical copies in `docs/assets/web/`, not device captures |
+| `web/portal.png`, `web/dashboard.png`, `web/article.png`, `web/form.png`, `web/docs_article.png`, `web/news_list.png`, `web/search_results.png`, `web/product_detail.png`, `web/login_form.png`, `web/status_dashboard.png`, `web/blog_thread.png` | **Host-generated DOS-presentation proofs** from functional HTML/CSS/JS pages rendered through the real engine (`tools/make_web_screenshots.py`); committed under `screenshots/web/` with byte-identical copies in `docs/assets/web/`, not device captures |
 | `web-features.png`, `webapp-forms.png` | **Host-generated DOS-presentation proofs** from the real DOM/CSS/canvas render (`tools/make_webapp_proof.py`); not device captures |
 | `web/wiki_esp32.png` | **Host-generated first-screen proof** of the saved ESP32 Wikipedia fixture through the real DOM/CSS/sampler (`tools/host_browser_gate.py`): first 25 rows, not live HTTPS and not the full device page |
 | Every other `apps/*.png` | Existing device capture from an earlier campaign; hardware recapture for the v1.6 markers and the DOS redesign is pending |

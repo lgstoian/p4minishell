@@ -70,6 +70,22 @@ size_t browser_image_cache_bytes(void);
 void browser_image_cache_mark_bad(const char *url);
 bool browser_image_cache_is_bad(const char *url);
 
+/** Record that a written image source resolves to a different fetched URL (the
+ *  responsive candidate chosen by dom_image_best_src). The renderer still asks
+ *  for the written source; the loader translates it before the cache lookup, so
+ *  there is ONE fetch and ONE decoded entry per reference. Cleared with the
+ *  image cache. @return false on a full table or bad argument.
+ *  The table lives in PSRAM, never in .bss. */
+bool browser_image_alias_set(const char *request, const char *effective);
+bool browser_image_alias_get(const char *request, char *out, size_t size);
+
+/** Effective per-image fetch cap for this render. The documented cap is
+ *  P4_CONFIG_BROWSER_IMAGE_MAX_BYTES; a larger candidate is only admitted after
+ *  a real PSRAM allocation probe succeeds, so raising the cap can never turn a
+ *  busy PSRAM pool into a fault or an OOM-driven reset. @return the byte cap to
+ *  pass to the one HTTP client. */
+size_t browser_image_fetch_cap(size_t want);
+
 /* ========================================================================
  * PAGE CACHE (back/forward)
  * ======================================================================== */

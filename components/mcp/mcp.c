@@ -7,7 +7,7 @@
  * @brief MCP JSON-RPC client over components/networking.
  *
  * Every request is a JSON-RPC 2.0 object built by mcp_build_request() and sent
- * with networking_http_request(HTTP_METHOD_POST, ...). Responses are walked
+ * with networking_http_request_ex(HTTP_METHOD_POST, ...). Responses are walked
  * with the shared json_walk() reader: `result.serverInfo.*` for initialize,
  * `result.tools.*.name/description` for tools/list, and
  * `result.content.*.text` for tools/call. `error.message` is surfaced as a
@@ -55,6 +55,30 @@ void mcp_init(mcp_client_t *client)
     if (client == NULL) return;
     memset(client, 0, sizeof(*client));
     client->next_id = 1;
+}
+
+bool mcp_bearer_armed(const mcp_client_t *client)
+{
+    return client != NULL && client->token[0] != '\0';
+}
+
+size_t mcp_build_bearer_value(const mcp_client_t *client, char *out, size_t out_size)
+{
+    int n;
+
+    if (out == NULL || out_size == 0) {
+        return 0;
+    }
+    out[0] = '\0';
+    if (!mcp_bearer_armed(client)) {
+        return 0;
+    }
+    n = snprintf(out, out_size, "Bearer %s", client->token);
+    if (n < 0 || (size_t)n >= out_size) {
+        out[0] = '\0';
+        return 0;
+    }
+    return (size_t)n;
 }
 
 typedef struct {
@@ -128,6 +152,9 @@ static esp_err_t mcp_post(mcp_client_t *client, const char *body,
                           char **resp_out, size_t *resp_len_out)
 {
     networking_http_result_t result;
+    networking_http_header_t headers[1];
+    char bearer[NETWORKING_HTTP_BEARER_MAX_BYTES];
+    size_t header_count = 0;
     esp_err_t err;
 
     if (client == NULL || body == NULL || resp_out == NULL ||
@@ -137,10 +164,21 @@ static esp_err_t mcp_post(mcp_client_t *client, const char *body,
     *resp_out = NULL;
     *resp_len_out = 0;
     memset(&result, 0, sizeof(result));
-    err = networking_http_request(HTTP_METHOD_POST, client->url,
-                                  "application/json",
-                                  (const uint8_t *)body, strlen(body),
-                                  NULL, NULL, NULL, &result);
+
+    /* The bearer value is built here, from the ONE token store in the client,
+     * and handed to the ONE HTTP client as a caller header. No second HTTP
+     * client and no second token store: networking owns the transport and
+     * applies the Authorization header exactly as it already does for GET. */
+    if (mcp_build_bearer_value(client, bearer, sizeof(bearer)) != 0) {
+        headers[0].name = "Authorization";
+        headers[0].value = bearer;
+        header_count = 1;
+    }
+    err = networking_http_request_ex(HTTP_METHOD_POST, client->url,
+                                     "application/json",
+                                     (const uint8_t *)body, strlen(body),
+                                     NULL, NULL, NULL,
+                                     headers, header_count, &result);
     if (err != ESP_OK) {
         free(result.body);
         return err;

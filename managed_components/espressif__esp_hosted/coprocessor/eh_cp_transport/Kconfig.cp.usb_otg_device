@@ -48,6 +48,7 @@ menu "USB (OTG) Device Configuration (Experimental)"
 	# esp_tinyusb's default of None, so it wins when the option is on and
 	# the choice has no saved user selection.
 	choice TINYUSB_NET_MODE
+		prompt "TinyUSB network mode (P4 default)"
 		default TINYUSB_NET_MODE_ECM_RNDIS if EH_TRANSPORT_CP_USB_OTG_DEVICE_RNDIS
 	endchoice
 

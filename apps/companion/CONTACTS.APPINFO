@@ -1,0 +1,8 @@
+; APPINFO metadata for the Companion Contacts app (INI, `launch`).
+; Copied to <drive>/APPS/CONTACTS.APPINFO by apps/push_apps.py. Records live in
+; the one PIM db store (sd:/DBS/PIM.DB), reached only through `pim contact`.
+title=Contacts
+description=Address book on the one PIM db store
+version=1.0
+alpha=95%
+scrim=40%

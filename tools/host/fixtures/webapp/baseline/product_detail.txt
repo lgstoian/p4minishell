@@ -1,0 +1,59 @@
+# webapp-baseline-v1 fixture=product_detail.html
+webapp.image kind=img src=pixel.bmp state=resized native=32x4 fit=32x2 alt=P4 badge
+webapp.render.begin fixture=product_detail.html cols=80 rows=25
+tui.dump cols=80 from=1 to=25
+001|
+001@1-80:16
+002|┌─[P4.NET/PRODUCT.80COL]───────────────────────────────────────────────────────┐
+002@1-80:14
+003|├─Address:http://p4.local/product_detail.html──────────────────────────────────┤
+003@1-80:14
+004|│ P4 TERMINAL MODEL 80                                                         │
+004@1-80:14
+005|│ ┌─  SPECIFICATION  ────────────────────────────────────────────────────────┐ │
+005@1-80:14
+006|│ Display   80 x 25 cell grid                                                  │
+006@1-80:14
+007|│ Colours   16 entry DOS palette                                               │
+007@1-80:14
+008|│ Input     keyboard and touch                                                 │
+008@1-80:14
+009|│ └──────────────────────────────────────────────────────────────────────────┘ │
+009@1-80:14
+010|+--------------------------------+
+010@1-34:7 35-80:16
+011||    ....========XXXX    ....====|
+011@1-1:7 2-9:0 10-13:6 14-17:3 18-21:7 22-29:0 30-33:6 34-34:7 35-80:16
+012||========XXXX    ....========XXXX|
+012@1-1:7 2-5:6 6-9:3 10-13:7 14-21:0 22-25:6 26-29:3 30-34:7 35-80:16
+013|+--------------------------------+
+013@1-34:7 35-80:16
+014|
+014@1-80:16
+015|│ Price: 80 credits  |  in stock                                               │
+015@1-80:14
+016|Order nowCompare
+016@1-16:11 17-80:16
+017|[ OK ]
+017@1-6:7 7-80:16
+018|│ STATUS Available | offline catalogue                                         │
+018@1-80:14
+019|├─READY | product detail | 2 links | F1 help───────────────────────────────────┤
+019@1-80:14
+020|└──────────────────────────────────────────────────────────────────────────────┘
+020@1-80:14
+021|
+021@1-80:16
+022|
+022@1-80:16
+023|
+023@1-80:16
+024|
+024@1-80:16
+025|
+025@1-80:16
+tui.dump.end
+webapp.meta semantic=4 controls=1 grids=0 canvases=0
+webapp.events handlers=1
+webapp.entity &amp;=0026/5 &reg=00AE/4 &#x41;=0041/6 &#1114112;=FFFD/10 &#x80;=20AC/6 &hellip;=2026/8
+webapp.render.end fixture=product_detail.html rows=25 runs=25

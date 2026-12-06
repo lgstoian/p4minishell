@@ -1,0 +1,60 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Stoian Alexandru -->
+<!-- SPDX-License-Identifier: MIT -->
+<!--
+  Deterministic, project-authored synthetic common-webpage fixture. No third
+  party text is copied: every string below is original and offline. It is
+  rendered through the firmware's ONE dom_parse / CSS cascade / dom_render_tree
+  path by tools/host/main/host_webapp_render.c. No network, clock, randomness
+  or second renderer is involved.
+
+  Responsive image case: srcset width candidates + sizes, a loading="lazy"
+  data-src fallback and an honest missing source. All candidates point at the
+  same local BMP so the exact baseline stays stable while the parser's
+  srcset/sizes/lazy slots are exercised. The firmware's dom_image_best_src()
+  chooses the candidate; this host harness keeps the one cell sampler.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GALLERY</title>
+<style>
+  body { color: #cccccc; background-color: #0c0c0c; }
+  .bar { color: #f9f1a5; }
+  .dim { color: #767676; }
+  .ink { color: #f2f2f2; }
+  .cyan { color: #61d6d6; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); }
+</style>
+</head>
+<body>
+<header><nav><a href="portal.html">Home</a> | <a href="article.html">Docs</a></nav></header>
+<main>
+<div class="screen">
+<span class="bar">┌─[P4.NET/GALLERY.80COL]────────────────────────────────────────────────────────┐<br></span>
+<span class="bar">├─Address:http://p4.local/responsive_gallery.html────────────────────────────────┤<br></span>
+<span class="bar">│ RESPONSIVE IMAGE GALLERY                                                       │<br></span>
+<span class="bar">│ ┌─  SRCSET  ────────────────────────────────────────────────────────────────┐ │<br></span>
+<img src="pixel.bmp" srcset="pixel.bmp 320w, pixel.bmp 640w" sizes="80vw" alt="P4 badge">
+<span class="dim"><br></span>
+<span class="bar">│ └──────────────────────────────────────────────────────────────────────────┘ │<br></span>
+<img src="pixel.bmp" data-src="pixel.bmp" loading="lazy" alt="deferred badge">
+<span class="dim"><br></span>
+<img src="gallery-hero-missing.bmp" alt="hero unavailable">
+<span class="bar">│ STATUS Offline | 3 sources | one sampler                                       │<br></span>
+<button id="next" onclick="act()">Next</button> <a href="product_detail.html">Detail</a><br>
+<span class="bar">├─READY | gallery | 1 handler | F1 help─────────────────────────────────────────┤<br></span>
+<span class="bar">└──────────────────────────────────────────────────────────────────────────────┘<br></span>
+</div>
+</main>
+<footer>P4 NET - synthetic common-webpage fixture - host proof only</footer>
+<script>
+function act() {
+  var r = document.getElementById('result');
+  if (r) r.textContent = 'RESULT: OK';
+}
+setTimeout(function () { document.title = 'ready'; }, 0);
+Promise.resolve().then(function () { document.title += ':micro'; });
+</script>
+</body>
+</html>

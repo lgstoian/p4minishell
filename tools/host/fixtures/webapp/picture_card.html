@@ -1,0 +1,60 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Stoian Alexandru -->
+<!-- SPDX-License-Identifier: MIT -->
+<!--
+  Deterministic, project-authored synthetic common-webpage fixture. No third
+  party text is copied: every string below is original and offline. It is
+  rendered through the firmware's ONE dom_parse / CSS cascade / dom_render_tree
+  path by tools/host/main/host_webapp_render.c. No network, clock, randomness
+  or second renderer is involved.
+
+  <picture>/<source> case: a type-qualified srcset candidate plus a CSS
+  background-image backdrop. Both reach the same one image sink; in VGA mode
+  both are quantised by the one gfx_vga_blit_rgb565 path, never a second one.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CARD</title>
+<style>
+  body { color: #cccccc; background-color: #0c0c0c; background-image: url(pixel.bmp); }
+  .bar { color: #f9f1a5; }
+  .dim { color: #767676; }
+  .ink { color: #f2f2f2; }
+  .cyan { color: #61d6d6; }
+  .tile { color: #61d6d6; background-image: url(pixel.bmp); }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); }
+</style>
+</head>
+<body>
+<header><nav><a href="portal.html">Home</a> | <a href="blog_thread.html">Thread</a></nav></header>
+<main>
+<div class="screen">
+<span class="bar">┌─[P4.NET/CARD.80COL]───────────────────────────────────────────────────────────┐<br></span>
+<span class="bar">├─Address:http://p4.local/picture_card.html─────────────────────────────────────┤<br></span>
+<span class="bar">│ PICTURE CARD / ONE IMAGE SINK                                                 │<br></span>
+<span class="bar">│ ┌─  PICTURE  ───────────────────────────────────────────────────────────────┐ │<br></span>
+<picture>
+  <source srcset="pixel.bmp 640w" type="image/bmp">
+  <img src="pixel.bmp" alt="source badge">
+</picture>
+<span class="dim"><br></span>
+<div class="tile">┌BACKGROUND 32x4─────────────────┐</div>
+<span class="bar">│ └──────────────────────────────────────────────────────────────────────────┘ │<br></span>
+<span class="bar">│ STATUS Offline | picture + backdrop | one palette                            │<br></span>
+<button id="flip" onclick="act()">Flip</button> <a href="docs_article.html">Docs</a><br>
+<span class="bar">├─READY | card | 1 handler | F1 help───────────────────────────────────────────┤<br></span>
+<span class="bar">└──────────────────────────────────────────────────────────────────────────────┘<br></span>
+</div>
+</main>
+<footer>P4 NET - synthetic common-webpage fixture - host proof only</footer>
+<script>
+function act() {
+  var r = document.getElementById('result');
+  if (r) r.textContent = 'RESULT: OK';
+}
+setTimeout(function () { document.title = 'ready'; }, 0);
+Promise.resolve().then(function () { document.title += ':micro'; });
+</script>
+</body>
+</html>

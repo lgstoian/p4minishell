@@ -1,0 +1,155 @@
+{
+  "tag": "v17-stubs-cas-1",
+  "min_checks": 24,
+  "note": "Exact expectations for the real CAS core compiled by tools/host_stubs_gate.py. No board claims.",
+  "cases": [
+    {
+      "name": "from_string.poly",
+      "kind": "from_string",
+      "input": "x^2 + 2*x - 3",
+      "expect_rc": 0,
+      "expect_root": "sub"
+    },
+    {
+      "name": "from_string.invalid",
+      "kind": "from_string",
+      "input": "2 + ",
+      "expect_rc": -1
+    },
+    {
+      "name": "find_node.left",
+      "kind": "find_node",
+      "x": 0,
+      "y": 0,
+      "left": [0, 0, 2, 1],
+      "right": [5, 0, 1, 1],
+      "root": [0, 0, 7, 1],
+      "expect": "left"
+    },
+    {
+      "name": "find_node.right",
+      "kind": "find_node",
+      "x": 5,
+      "y": 0,
+      "left": [0, 0, 2, 1],
+      "right": [5, 0, 1, 1],
+      "root": [0, 0, 7, 1],
+      "expect": "right"
+    },
+    {
+      "name": "find_node.parent",
+      "kind": "find_node",
+      "x": 3,
+      "y": 0,
+      "left": [0, 0, 2, 1],
+      "right": [5, 0, 1, 1],
+      "root": [0, 0, 7, 1],
+      "expect": "root"
+    },
+    {
+      "name": "find_node.outside",
+      "kind": "find_node",
+      "x": 20,
+      "y": 0,
+      "left": [0, 0, 2, 1],
+      "right": [5, 0, 1, 1],
+      "root": [0, 0, 7, 1],
+      "expect": "none"
+    },
+    {
+      "name": "series.poly",
+      "kind": "series",
+      "expr": "x^2",
+      "var": "x",
+      "point": 0.0,
+      "order": 3,
+      "eval_x": 2.0,
+      "expect": 4.0,
+      "tol": 1e-6
+    },
+    {
+      "name": "series.sin",
+      "kind": "series",
+      "expr": "sin(x)",
+      "var": "x",
+      "point": 0.0,
+      "order": 5,
+      "eval_x": 0.5,
+      "expect": 0.4794270833,
+      "tol": 1e-6
+    },
+    {
+      "name": "series.exp",
+      "kind": "series",
+      "expr": "exp(x)",
+      "var": "x",
+      "point": 0.0,
+      "order": 5,
+      "eval_x": 0.5,
+      "expect": 1.6486979167,
+      "tol": 1e-6
+    },
+    {
+      "name": "series.cap_refusal",
+      "kind": "series",
+      "expr": "x^2",
+      "var": "x",
+      "point": 0.0,
+      "order": 9,
+      "expect_null": true
+    },
+    {
+      "name": "series_term.second",
+      "kind": "series_term",
+      "expr": "x^2",
+      "var": "x",
+      "point": 0.0,
+      "n": 2,
+      "eval_x": 3.0,
+      "expect": 9.0,
+      "tol": 1e-6
+    },
+    {
+      "name": "series_term.constant",
+      "kind": "series_term",
+      "expr": "x^2",
+      "var": "x",
+      "point": 0.0,
+      "n": 0,
+      "eval_x": 3.0,
+      "expect": 0.0,
+      "tol": 1e-6
+    },
+    {
+      "name": "solve.linear",
+      "kind": "solve",
+      "expr": "2*x - 4",
+      "var": "x",
+      "expect": [2.0],
+      "tol": 1e-6
+    },
+    {
+      "name": "solve.quadratic",
+      "kind": "solve",
+      "expr": "x^2 - 5*x + 6",
+      "var": "x",
+      "expect": [3.0, 2.0],
+      "tol": 1e-6
+    },
+    {
+      "name": "solve_system.two_by_two",
+      "kind": "solve_system",
+      "equations": ["2*x + y - 5", "x - y - 1"],
+      "vars": ["x", "y"],
+      "expect": [2.0, 1.0],
+      "tol": 1e-6
+    },
+    {
+      "name": "solve_system.linear_refusal",
+      "kind": "solve_system",
+      "equations": ["x^2 + y - 5", "x - y - 1"],
+      "vars": ["x", "y"],
+      "expect_null": true
+    }
+  ]
+}

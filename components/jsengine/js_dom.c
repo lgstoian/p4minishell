@@ -1,3 +1,19 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Stoian Alexandru
+ * SPDX-License-Identifier: MIT
+ */
+/**
+ * @file js_dom.c
+ * @brief DOM/console/Event JS bindings over the one DOM tree and QuickJS runtime.
+ *
+ * @module jsengine
+ * @layer leaf
+ * @domain app
+ * @provides document.*, console.*, Event, one DOM dispatch hook
+ * @status stable
+ * @test test/main/test_js_canvas.c, tools/host_js_gate.py
+ * @hard-rule ai-context.md#module-layering-rules
+ */
 #include "quickjs.h"
 #include "jsengine.h"
 #include "js_canvas.h"
@@ -5,7 +21,6 @@
 #include "p4minishell_config.h"
 #include "dom.h"
 #include "css.h"
-#include "networking.h"
 #include "shell.h"
 
 #include <stdio.h>
@@ -621,30 +636,14 @@ static void js_dom_event_hook(void *ctx, dom_node_t *node, const char *event,
     char result[128];
 
     if (js == NULL || event == NULL) return;
+    /* dom_dispatch_event now calls the ONE hook once per event, passing the
+     * inline handler when present. Run it, then give document listeners their
+     * single bubbling dispatch on the same call. */
     if (handler != NULL && handler[0] != '\0') {
         (void)jsengine_eval_event(handler, event, node != NULL ? node->id : "",
                                   result, sizeof(result));
     }
     js_doc_dispatch(js, event, node);
-}
-
-static JSValue js_fetch(JSContext *ctx, JSValueConst this_val,
-                        int argc, JSValueConst *argv)
-{
-    (void)this_val;
-    if (argc < 1) return JS_NewString(ctx, "");
-    const char *url = JS_ToCString(ctx, argv[0]);
-    if (!url) return JS_NewString(ctx, "");
-    networking_http_result_t result;
-    memset(&result, 0, sizeof(result));
-    esp_err_t err = networking_http_get(url, &result);
-    JS_FreeCString(ctx, url);
-    if (err != ESP_OK) {
-        return JS_NewString(ctx, "");
-    }
-    JSValue body = JS_NewStringLen(ctx, (const char *)result.body, result.body_size);
-    free(result.body);
-    return body;
 }
 
 static JSValue js_document_add_listener(JSContext *ctx, JSValueConst this_val,
@@ -767,8 +766,9 @@ void js_dom_bindings_register(JSContext *ctx, struct dom_tree *tree)
     }
     JS_SetPropertyStr(ctx, global, "Event",
                       JS_NewCFunction(ctx, js_make_event, "Event", 1));
-    JS_SetPropertyStr(ctx, global, "fetch",
-                      JS_NewCFunction(ctx, js_fetch, "fetch", 1));
+    /* `fetch` is installed by the hardware tier (Promise-based transport) or
+     * by the host gate's fixture-backed hook, never here. A synchronous DOM
+     * fetch used to shadow the Promise one and lose `.then()`. */
     /* The DOM dispatches through this one hook; QuickJS stays private to
      * jsengine/js_dom, and no other component learns about JS values. */
     dom_set_event_hook(js_dom_event_hook, ctx);

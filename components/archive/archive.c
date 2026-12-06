@@ -16,6 +16,7 @@
 #include "archive.h"
 #include "archive_format_internal.h"
 #include "zip.h"
+#include "zip_writer.h"
 #include "storage.h"
 #include "shell.h"
 #include "strutil.h"
@@ -31,6 +32,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <time.h>
+#include <dirent.h>
 #include <zlib.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -1252,20 +1254,238 @@ typedef struct {
     int count;
 } archive_list_bridge_t;
 
+/* ARCHIVE_ZIP_CREATE_BEGIN */
+/* Bounds for archive-level ZIP creation. The writer itself is components/zip's
+ * single stored-entry writer; these caps keep a device SD card from being
+ * filled by one create call and make refusal explicit. */
+#ifndef ARCHIVE_ZIP_MAX_ENTRY_BYTES
+#define ARCHIVE_ZIP_MAX_ENTRY_BYTES (1024u * 1024u)
+#endif
+#ifndef ARCHIVE_ZIP_MAX_TOTAL_BYTES
+#define ARCHIVE_ZIP_MAX_TOTAL_BYTES (8u * 1024u * 1024u)
+#endif
+#ifndef ARCHIVE_ZIP_MAX_DEPTH
+#define ARCHIVE_ZIP_MAX_DEPTH 8
+#endif
+
+typedef struct {
+    zip_writer_t *writer;
+    archive_stats_t *stats;
+    uint64_t total_bytes;
+    bool failed;
+} archive_zip_ctx_t;
+
+/** One more entry fits both the single writer's table and the byte budget. */
+static bool archive_zip_can_add(archive_zip_ctx_t *ctx, uint64_t add_bytes)
+{
+    if (ctx->failed) return false;
+    if (ctx->stats->files + ctx->stats->dirs >= ZIP_WRITER_MAX_ENTRIES ||
+        ctx->total_bytes + add_bytes > ARCHIVE_ZIP_MAX_TOTAL_BYTES) {
+        ctx->failed = true;
+        return false;
+    }
+    return true;
+}
+
+static esp_err_t archive_zip_add_dir(archive_zip_ctx_t *ctx, const char *entry)
+{
+    size_t len = strlen(entry);
+
+    if (!archive_path_safe(entry) || len == 0 || len >= 96 ||
+        entry[len - 1] != '/' || !archive_zip_can_add(ctx, 0)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t err = zip_writer_add(ctx->writer, entry, NULL, 0);
+    if (err != ESP_OK) {
+        ctx->failed = true;
+        return err;
+    }
+    ctx->stats->dirs++;
+    return ESP_OK;
+}
+
+static esp_err_t archive_zip_add_file(archive_zip_ctx_t *ctx, const char *vfs_path,
+                                      const char *entry)
+{
+    struct stat st;
+    FILE *in;
+    uint8_t *data;
+    size_t len;
+    esp_err_t err;
+
+    if (!archive_path_safe(entry) || strlen(entry) == 0 || strlen(entry) >= 96) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (stat(vfs_path, &st) != 0 || !S_ISREG(st.st_mode)) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    if (st.st_size < 0 || (uint64_t)st.st_size > ARCHIVE_ZIP_MAX_ENTRY_BYTES) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    if (!archive_zip_can_add(ctx, (uint64_t)st.st_size)) {
+        return ESP_ERR_NO_MEM;
+    }
+    len = (size_t)st.st_size;
+    in = fopen(vfs_path, "rb");
+    if (in == NULL) return ESP_FAIL;
+    data = malloc(len ? len : 1);
+    if (data == NULL) {
+        fclose(in);
+        return ESP_ERR_NO_MEM;
+    }
+    if (len > 0 && fread(data, 1, len, in) != len) {
+        free(data);
+        fclose(in);
+        return ESP_FAIL;
+    }
+    fclose(in);
+
+    err = zip_writer_add(ctx->writer, entry, data, len);
+    free(data);
+    if (err != ESP_OK) {
+        ctx->failed = true;
+        return err;
+    }
+    ctx->stats->files++;
+    ctx->stats->bytes += len;
+    ctx->total_bytes += len;
+    return ESP_OK;
+}
+
+/** Walk one source directory with a bounded depth; names are kept under the
+ *  source's basename, with '/' separators (the archive layout contract). */
+static void archive_zip_walk(archive_zip_ctx_t *ctx, const char *vfs,
+                             const char *entry, int depth)
+{
+    DIR *dir;
+    struct dirent *de;
+
+    if (depth > ARCHIVE_ZIP_MAX_DEPTH || ctx->failed) return;
+    dir = opendir(vfs);
+    if (dir == NULL) {
+        ctx->stats->skipped++;
+        return;
+    }
+    while ((de = readdir(dir)) != NULL) {
+        char child_vfs[P4_CONFIG_SD_PATH_BYTES];
+        char child_entry[P4_CONFIG_SD_PATH_BYTES];
+        struct stat st;
+        size_t entry_len;
+
+        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
+        if (ctx->failed) break;
+        if (snprintf(child_vfs, sizeof(child_vfs), "%s/%s", vfs, de->d_name) >=
+                (int)sizeof(child_vfs) ||
+            snprintf(child_entry, sizeof(child_entry), "%s/%s", entry, de->d_name) >=
+                (int)sizeof(child_entry)) {
+            ctx->stats->skipped++;
+            continue;
+        }
+        entry_len = strlen(child_entry);
+        if (!archive_path_safe(child_entry) || entry_len == 0 || entry_len >= 96) {
+            ctx->stats->skipped++;
+            continue;
+        }
+        if (stat(child_vfs, &st) != 0) {
+            ctx->stats->skipped++;
+            continue;
+        }
+        if (S_ISDIR(st.st_mode)) {
+            char dir_entry[P4_CONFIG_SD_PATH_BYTES + 2];
+            if (entry_len + 2 > sizeof(dir_entry)) {
+                ctx->stats->skipped++;
+                continue;
+            }
+            snprintf(dir_entry, sizeof(dir_entry), "%s/", child_entry);
+            if (archive_zip_add_dir(ctx, dir_entry) != ESP_OK) break;
+            archive_zip_walk(ctx, child_vfs, child_entry, depth + 1);
+        } else if (S_ISREG(st.st_mode)) {
+            esp_err_t err = archive_zip_add_file(ctx, child_vfs, child_entry);
+            /* A missing/unreadable member is skipped; a cap or writer error
+             * stops the whole create so no partial archive is published. */
+            if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) break;
+            if (err == ESP_ERR_NOT_FOUND) ctx->stats->skipped++;
+        }
+    }
+    closedir(dir);
+}
+
 esp_err_t archive_create_zip(const char *archive_path, const char *const *sources,
                              int source_count, archive_stats_t *stats)
 {
-    /* components/zip is a reader; there is no ZIP writer. This replaces an
-     * older stub that called archive_create(..., ARCHIVE_FORMAT_ZIP), which
-     * dispatched straight back here and recursed until the stack overflowed. */
-    (void)archive_path;
-    (void)sources;
-    (void)source_count;
-    (void)stats;
-    ESP_LOGW(ARCHIVE_TAG, "ZIP creation unsupported (zip reader is read-only); "
-                          "create USTAR (.p4a) instead");
-    return ESP_ERR_NOT_SUPPORTED;
+    char tmp[P4_CONFIG_SD_PATH_BYTES + 16];
+    zip_writer_t *writer = NULL;
+    archive_zip_ctx_t ctx;
+    esp_err_t err;
+
+    if (!archive_path || !sources || source_count <= 0 || !stats) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    memset(stats, 0, sizeof(*stats));
+    memset(&ctx, 0, sizeof(ctx));
+
+    snprintf(tmp, sizeof(tmp), "%s.tmp", archive_path);
+    err = zip_writer_create(tmp, &writer);
+    if (err != ESP_OK) return err;
+
+    ctx.writer = writer;
+    ctx.stats = stats;
+
+    for (int i = 0; i < source_count && !ctx.failed; i++) {
+        const char *end = sources[i];
+        const char *base;
+        char entry[P4_CONFIG_SD_PATH_BYTES];
+        struct stat st;
+        size_t base_len;
+
+        if (sources[i] == NULL || sources[i][0] == '\0') {
+            stats->skipped++;
+            continue;
+        }
+        end += strlen(end);
+        while (end > sources[i] && end[-1] == '/') end--;   /* trailing slashes */
+        base = end;
+        while (base > sources[i] && base[-1] != '/') base--;
+        base_len = (size_t)(end - base);
+        if (base_len == 0) {
+            stats->skipped++;
+            continue;
+        }
+        snprintf(entry, sizeof(entry), "%.*s", (int)base_len, base);
+        if (!archive_path_safe(entry) || strlen(entry) >= 96) {
+            stats->skipped++;
+            continue;
+        }
+        if (stat(sources[i], &st) != 0) {
+            stats->skipped++;
+            continue;
+        }
+        if (S_ISDIR(st.st_mode)) {
+            char dir_entry[P4_CONFIG_SD_PATH_BYTES + 2];
+            snprintf(dir_entry, sizeof(dir_entry), "%s/", entry);
+            if (archive_zip_add_dir(&ctx, dir_entry) != ESP_OK) break;
+            archive_zip_walk(&ctx, sources[i], entry, 0);
+        } else if (S_ISREG(st.st_mode)) {
+            if (archive_zip_add_file(&ctx, sources[i], entry) != ESP_OK) break;
+        }
+    }
+
+    if (ctx.failed) {
+        zip_writer_abort(writer);
+        return ESP_ERR_NO_MEM;
+    }
+    err = zip_writer_close(writer);
+    if (err != ESP_OK) return err;
+
+    /* Atomic publish: the reader never sees a half-written archive. */
+    if (rename(tmp, archive_path) != 0) {
+        remove(tmp);
+        ESP_LOGW(ARCHIVE_TAG, "ZIP create: rename %s -> %s failed", tmp, archive_path);
+        return ESP_FAIL;
+    }
+    return ESP_OK;
 }
+/* ARCHIVE_ZIP_CREATE_END */
 
 esp_err_t archive_extract_zip(const char *archive_path, const char *dest_dir,
                               archive_stats_t *stats)

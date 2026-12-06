@@ -29,6 +29,7 @@ void video_options_default(video_options_t *out)
     out->tui = false;
     out->bare = false;
     out->frame_budget = P4_CONFIG_VIDEO_FRAME_BUDGET;
+    out->vga = false;
 }
 
 bool video_parse_fps(const char *text, int *fps_out)
@@ -80,6 +81,8 @@ bool video_options_parse(const char *const *args, int argc,
                 options_out->loop = true;
             } else if (strcasecmp(arg, "/tui") == 0) {
                 options_out->tui = true;
+            } else if (strcasecmp(arg, "/vga") == 0) {
+                options_out->vga = true;
             } else if (strcasecmp(arg, "/b") == 0) {
                 options_out->bare = true;
             } else if (strncasecmp(arg, "/fps:", 5) == 0 &&

@@ -317,6 +317,8 @@ screenshot %APPDRIVE%/BOUNCE.BMP
 rem Report frame pacing from the canvas stats (frames/min/avg/max/jitter).
 gfx stats
 gfx close
+rem ---- opt-in 320x200 256-colour VGA scene (P4_VGA=1), after the gfx output.
+if "%P4_VGA%"=="1" gosub :vga_scene
 echo [M-BOUNCE-DONE] frames=%n%
 endlocal
 rem Stop here: a label body that follows is still reachable by fall-through.
@@ -327,6 +329,30 @@ echo BOUNCE needs the foreground display (no gfx in background jobs)
 echo [M-BOUNCE-DONE] frames=0
 endlocal
 goto :eof
+
+:vga_scene
+echo [M-VGA-BOUNCE] mode=320x200 colors=256
+gfx vga init
+if errorlevel 1 goto vga_scene_fail
+gfx vga palette 0 0x000000
+gfx vga palette 1 0x00FFFF
+gfx vga palette 2 0x101820
+gfx vga palette 3 0x3A6EA5
+gfx vga fill 2 2 316 196 2
+gfx vga pixel 8 8 1
+gfx vga pixel 312 192 1
+gfx vga image %APPDRIVE%/BALL.BMP 144 92
+gfx vga scale 1
+gfx vga present
+gfx vga stats
+gfx vga close
+echo [M-VGA-BOUNCE-SCENE] frame+fill+pixel+image+present+scale+stats
+echo [M-VGA-BOUNCE-DONE]
+return
+:vga_scene_fail
+echo [M-VGA-BOUNCE-SCENE] unavailable
+echo [M-VGA-BOUNCE-DONE]
+return
 
 :bouncev
 return %1*%1+%2*%2

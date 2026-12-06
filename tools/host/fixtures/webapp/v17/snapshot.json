@@ -1,0 +1,12 @@
+{
+  "fixture": "webapp snapshot save|load",
+  "contract": "app_save_slot_put/get, format version + one CRC-32 core",
+  "version": 1,
+  "magic": "PWAS",
+  "cases": [
+    {"name": "round_trip", "version": 1, "outcome": "ok"},
+    {"name": "stale_version", "version": 0, "outcome": "fail:reason=stale_or_bad"},
+    {"name": "crc_mismatch", "outcome": "fail:reason=crc_mismatch"}
+  ],
+  "canary": "a corrupt or stale slot must never load silently"
+}

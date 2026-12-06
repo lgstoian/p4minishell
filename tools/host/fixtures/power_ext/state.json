@@ -1,0 +1,102 @@
+{
+  "tag": "power-ext-v17",
+  "_comment": [
+    "Additive cases for tools/host_power_ext_gate.py. The gate compiles the",
+    "shipped power_commands.c against the existing host power mocks and adds",
+    "wake-argument, wake-cause, idle-clamp and repeated arm/disarm cases. A",
+    "pass is a board-free pre-gate only, never hardware power sign-off."
+  ],
+  "wake_args": [
+    { "name": "default", "argv": [], "valid": true, "expected": 60 },
+    { "name": "zero", "argv": ["0"], "valid": true, "expected": 0 },
+    { "name": "normal", "argv": ["7"], "valid": true, "expected": 7 },
+    { "name": "max", "argv": ["86400"], "valid": true, "expected": 86400 },
+    { "name": "over_max", "argv": ["999999999"], "valid": true, "expected": 86400 },
+    { "name": "negative", "argv": ["-1"], "valid": false },
+    { "name": "trailing", "argv": ["12x"], "valid": false },
+    { "name": "sign_only", "argv": ["+"], "valid": false }
+  ],
+  "wake_causes": [
+    { "name": "ext0", "cause": "ESP_SLEEP_WAKEUP_EXT0", "expected": "ext0" },
+    { "name": "timer", "cause": "ESP_SLEEP_WAKEUP_TIMER", "expected": "timer" },
+    { "name": "gpio", "cause": "ESP_SLEEP_WAKEUP_GPIO", "expected": "gpio" },
+    { "name": "usb", "cause": "ESP_SLEEP_WAKEUP_USB", "expected": "usb" },
+    { "name": "undefined", "cause": "ESP_SLEEP_WAKEUP_UNDEFINED", "expected": "none" }
+  ],
+  "deep_eligible": [
+    { "name": "rtc_io", "gpio": 4, "expected": true },
+    { "name": "non_rtc_io", "gpio": 23, "expected": false },
+    { "name": "negative", "gpio": -1, "expected": false },
+    { "name": "out_of_range", "gpio": 64, "expected": false }
+  ],
+  "idle_clamp": [
+    { "name": "negative", "seconds": -1, "expected": 0 },
+    { "name": "negative_huge", "seconds": -9999999999999, "expected": 0 },
+    { "name": "disabled", "seconds": 0, "expected": 0 },
+    { "name": "one", "seconds": 1, "expected": 1 },
+    { "name": "max", "seconds": 86400, "expected": 86400 },
+    { "name": "max_plus_one", "seconds": 86401, "expected": 86400 },
+    { "name": "positive_huge", "seconds": 9999999999999, "expected": 86400 }
+  ],
+  "idle_remaining": [
+    { "name": "disabled", "timeout": 0, "now_us": 1000000, "last_us": 0, "off": false, "expected": 0 },
+    { "name": "already_off", "timeout": 60, "now_us": 1000000, "last_us": 0, "off": true, "expected": 0 },
+    { "name": "due", "timeout": 60, "now_us": 60000000, "last_us": 0, "off": false, "expected": 1 },
+    { "name": "near_deadline", "timeout": 60, "now_us": 59999000, "last_us": 0, "off": false, "expected": 1 },
+    { "name": "backwards_clock", "timeout": 60, "now_us": 0, "last_us": 1000000, "off": false, "expected": 1 },
+    { "name": "clamped_window", "timeout": 999999, "now_us": 0, "last_us": 0, "off": false, "expected": 86400000 }
+  ],
+  "boards": [
+    {
+      "name": "rtc_wake",
+      "wake_gpio": 4,
+      "keyboard_int_gpio": 50,
+      "deep_mask": "0x000000000000ffffULL"
+    },
+    {
+      "name": "no_wake",
+      "wake_gpio": -1,
+      "keyboard_int_gpio": -1,
+      "deep_mask": "0x000000000000ffffULL"
+    }
+  ],
+  "cycles": [
+    {
+      "name": "user_gpio",
+      "board": "rtc_wake",
+      "touch_gpio": -1,
+      "keyboard_gpio": -1,
+      "seconds": 30,
+      "repeat": 3,
+      "expect_gpio_wake_source": 1
+    },
+    {
+      "name": "composite",
+      "board": "rtc_wake",
+      "touch_gpio": 23,
+      "keyboard_gpio": 50,
+      "seconds": 0,
+      "repeat": 2,
+      "expect_gpio_wake_source": 1
+    },
+    {
+      "name": "touch_and_keyboard",
+      "board": "no_wake",
+      "touch_gpio": 23,
+      "keyboard_gpio": 50,
+      "seconds": 0,
+      "repeat": 2,
+      "expect_gpio_wake_source": 1
+    },
+    {
+      "name": "no_source",
+      "board": "no_wake",
+      "touch_gpio": -1,
+      "keyboard_gpio": -1,
+      "seconds": 0,
+      "repeat": 2,
+      "expect_gpio_wake_source": 0
+    }
+  ],
+  "min_checks": 60
+}

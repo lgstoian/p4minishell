@@ -2,7 +2,7 @@
 
 Complete reference for all shell commands available in P4MiniShell.
 
-> **Applies to firmware v1.6.0** (ESP-IDF v5.5.5, ESP32-P4 + ESP32-C6). This is
+> **Applies to firmware v1.7.0** (ESP-IDF v5.5.6, ESP32-P4 + ESP32-C6). This is
 > the authoritative command reference; the on-device `help /all` mirrors it.
 > Current verified test baselines live in [`test/README.md`](test/README.md).
 > Hardware-free pre-gates (`tools/host_batch_run.py` for real `.bat` fixtures,
@@ -13,8 +13,8 @@ Complete reference for all shell commands available in P4MiniShell.
 > **Marker contract (v1.6 + DOS redesign):** the 33 updated reference apps and
 > the flagship showcase app emit additive `[M-RICH-*]` markers for the new
 > batch/GFX/TUI/modal/webapp surfaces; every pre-existing `[M-*]` marker is
-> preserved. `tools/host_apps_gate.py --check` proves 34 apps on the host (679
-> assertions, 45 honest hardware SKIPs).
+> preserved. `tools/host_apps_gate.py --check` proves 37 apps on the host (1060
+> assertions, 58 honest hardware SKIPs).
 > The new transcript lines require a board rebaseline of
 > `tools/appdiff/baseline/*.transcript.txt`.
 > Related docs: [`readme.md`](readme.md) (overview),
@@ -341,7 +341,7 @@ project's `managed_components/` directories.
 ### Header long-press
 
 Pressing and holding anywhere on the top status bar shows a transient banner
-with the build identity: `P4MiniShell v1.6.0 | built <date> <time> | git
+with the build identity: `P4MiniShell v1.7.0 | built <date> <time> | git
 <hash>`. The same identity is reported by `version`, `about`, and `sysinfo`.
 
 ### header — responsive status bar
@@ -1523,14 +1523,14 @@ The reference app `apps/webapp/WEBAPP.BAT` (`WEBAPP.APPINFO`) uses this facade
 and emits `[M-WEBAPP]` / `[M-WEBAPP-DONE]` / `[M-WEBAPP-FAIL]` markers; the
 host-only `tools/host_webapp_gate.py` checks the shared render path against
 fixtures in `tools/host/fixtures/webapp/` (pre-gate only, never hardware
-sign-off — see `harness.md` §2.2). The four functional showcase pages
+sign-off — see `harness.md` §2.2). The four showcase plus seven common-webpage and wiki proofs
 (`portal`/`dashboard`/`article`/`form`) exercise the same render path and are
 screen-shotted as labelled DOS-presentation host proofs (`screenshots/web/`,
 `docs/assets/web/`), checked by `tools/visual_proof_gate.py --check`. The saved
 `wiki_esp32.html` fixture renders the ESP32 article's first 25 lines through the
 same engine (`docs/assets/web/wiki_esp32.png`): a first-screen host proof, not
 live HTTPS or the full 2000-row device page; `tools/host_browser_gate.py`
-executes that renderer over all five fixtures. See [`batch.md`](batch.md) §5c.
+executes that renderer over all twelve fixtures. See [`batch.md`](batch.md) §5c.
 
 ### receive <path> <size> [/crc]
 Push a binary from the host into an SD file over the USB-Serial/JTAG console.
@@ -3645,6 +3645,40 @@ buffer math (no LVGL) and unit-tested in `test/main/test_gfx.c`.
 ERRORLEVEL: `0` ok (clipped pixels included), `1` no canvas / already open /
 TUI active / background job / no memory / empty slot / unreadable or non-24/32-bit
 BMP, `2` usage / bad slot / invalid path.
+
+#### gfx vga — indexed 320x200 Mode 13h canvas (v1.7.1)
+
+`gfx vga` exposes a classic 320x200, 8-bits-per-pixel indexed canvas **inside
+the one RGB565 `gfx_surface_t`**: VRAM holds 64,000 palette indices (one byte
+per pixel) and a 256-entry RGB888 palette expands those indices into the same
+`px` raster the existing presenter already displays. There is no second
+surface struct, no LVGL I8 canvas, no second quantiser and no second raster
+path — `gfx vga image` routes through the same nearest-colour/Bayer dither
+core as `gfx dither`, generalised to 256 entries (ADR-16/17). Every verb
+still clips: out-of-bounds pixels are ignored, never an error. The default
+RGB565 verbs are unchanged and byte-identical.
+
+| Form | Meaning |
+|------|---------|
+| `gfx vga init` | Open the indexed canvas: allocate a 320x200 RGB565 surface plus 64 KB PSRAM VRAM, seed palette 0-15 from the one CGA table (`ansi_cga_color`) and 16-255 from the one xterm-256 cube/gray ramp, then show it like `gfx init`. Idempotent — a previous VRAM/surface is freed first. Refused when a canvas is already open, TUI is active, or in a background job. |
+| `gfx vga close` | Tear down the indexed canvas and restore the transcript (same teardown as `gfx close`). |
+| `gfx vga palette <idx 0..255> <rrggbb>` | Set one RGB888 palette entry. Forces a full palette expansion and a whole-canvas invalidation on the next present, because a pixel shadow diff cannot detect a palette-only edit. `rrggbb` is hex (an optional `0x` prefix is accepted). |
+| `gfx vga pixel <x> <y> <idx 0..255>` | Plot one palette index. |
+| `gfx vga fill <x> <y> <w> <h> <idx 0..255>` | Filled rectangle of one palette index (clipped). |
+| `gfx vga image <slot 0..7> <x> <y>` | Quantise a loaded RGB565 sprite slot into the indexed canvas through the one dither core. |
+| `gfx vga present` | Present with the same shadow diff and vsync-staged path as `gfx show` (a palette change forces the full-canvas path once). |
+| `gfx vga scale` | Print the largest integer scale (1..3) at which 320x200 fits `BOARD_CFG_LCD_WIDTH` x `BOARD_CFG_LCD_HEIGHT` for the active board. |
+| `gfx vga stats` | Print mode, geometry, VRAM bytes, palette entry count and board scale. |
+
+The public C API lives in `components/gfx/gfx.h` (`gfx_vga_init/close`,
+`gfx_vga_default_palette`, `gfx_vga_palette_set/refresh`,
+`gfx_vga_pixel/fill/blit_rgb565`, `gfx_vga_scale_for_board` and the read-only
+`gfx_vga_vram`/`gfx_vga_palette` accessors used by host gates). An app may call
+`gfx_vga_init(gfx_canvas_surface())` to convert the shared canvas, draw with
+the indexed helpers and present with `gfx show`; the gfx session owns teardown
+(`gfx close` / `gfx vga close` release VRAM exactly once). ERRORLEVEL: `0` ok,
+`1` no indexed canvas / already open / TUI active / background job / empty
+slot / no memory, `2` usage / bad index / bad slot.
 
 ### plot — world-coordinate graphs, charts, drawings (hardware-verified on COM3)
 

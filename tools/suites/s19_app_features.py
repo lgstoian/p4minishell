@@ -39,6 +39,11 @@ FEATURE_MARKERS = [
     "[M-FEAT-JS]",
     "[M-FEAT-BROWSER]",
     "[M-FEAT-COOKIE]",
+    "[M-FEAT-AUDIO]",
+    "[M-FEAT-TIMER]",
+    "[M-FEAT-VGA]",
+    "[M-FEAT-GAMEPAD]",
+    "[M-FEAT-SAVE]",
     "[M-FEAT-DONE]",
 ]
 

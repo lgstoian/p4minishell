@@ -54,7 +54,7 @@ dependencies:
   idf:
     source:
       type: idf
-    version: 5.5.5
+    version: 5.5.6
 direct_dependencies:
 - espressif/esp_hosted
 manifest_hash: 1b82d8edb585c21c645fdec0c1205c87de3c997a82ac631c44dd3d5a4bdc5490

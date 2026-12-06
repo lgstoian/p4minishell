@@ -1,0 +1,10 @@
+{
+  "fixture": "browser live stream",
+  "contract": "ONE HTTP client, ONE storage chunk cache, explicit bytes/cap verdict",
+  "cases": [
+    {"name": "within_cap", "bytes": 4096, "cap": 16777216, "outcome": "ok"},
+    {"name": "over_cap", "bytes": 16777217, "cap": 16777216, "outcome": "fail:reason=over_cap"},
+    {"name": "no_wifi", "outcome": "fail:reason=wifi_not_connected"}
+  ],
+  "canary": "over_cap must never be reported as silent success"
+}

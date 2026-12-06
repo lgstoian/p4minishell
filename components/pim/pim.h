@@ -7,9 +7,10 @@
  * @module pim
  * @layer leaf
  * @domain data
- * @provides vCard/iCalendar codecs + sync identity/merge
+ * @provides vCard/iCalendar codecs, sync merge, PIM records + agenda today view
  * @status stable
- * @test test/main/test_pim.c, test/main/test_pim_carddav.c, test/main/test_import.c
+ * @test test/main/test_pim.c, test/main/test_pim_carddav.c, test/main/test_import.c,
+ *        tools/host_pim_gate.py
  * @hard-rule ai-context.md#module-layering-rules
  * @brief Personal information interchange: vCard/iCalendar codecs.
  *
@@ -420,6 +421,147 @@ bool pim_carddav_join_url(const char *base, const char *href, char *out, size_t 
 
 /** True when @p uid is safe to embed in a PUT filename (uuid-style). Pure. */
 bool pim_carddav_uid_safe(const char *uid);
+
+/* ========================================================================
+ * PIM records on the ONE db store (contacts / tasks / notes)
+ *
+ * All personal records live in a single named database (`pim_store_ensure`)
+ * with fixed categories: 0 contacts, 1 tasks, 2 notes. Each record's payload
+ * uses the shared `k=v;k=v` convention read by db_field_get(); every list has
+ * a caller-owned fixed capacity and reports explicit ESP errors (NOT_FOUND
+ * for a missing id, NO_MEM when the caller's array is too small). No second
+ * store, no second dispatcher: the `pim` verb is the only batch front door.
+ * ======================================================================== */
+
+/** The one PIM database and its category numbers (no second store). */
+#define PIM_DB_NAME          "PIM"
+#define PIM_CAT_CONTACT      0
+#define PIM_CAT_TASK         1
+#define PIM_CAT_NOTE         2
+
+/** Fixed field/record caps (caller arrays, never heap-typed structs). */
+#define PIM_CONTACT_NAME_BYTES  48
+#define PIM_CONTACT_PHONE_BYTES 40
+#define PIM_CONTACT_MAIL_BYTES  64
+#define PIM_CONTACT_ORG_BYTES   48
+#define PIM_CONTACT_NOTE_BYTES  96
+#define PIM_TASK_TITLE_BYTES    96
+#define PIM_TASK_DUE_BYTES      20
+#define PIM_NOTE_TEXT_BYTES     128
+
+/** One contact record (id 0 means "not yet stored"). */
+typedef struct {
+    uint32_t id;
+    char name[PIM_CONTACT_NAME_BYTES];
+    char phone[PIM_CONTACT_PHONE_BYTES];
+    char email[PIM_CONTACT_MAIL_BYTES];
+    char org[PIM_CONTACT_ORG_BYTES];
+    char note[PIM_CONTACT_NOTE_BYTES];
+} pim_contact_t;
+
+/** One task record. `due` is "YYYY-MM-DD" (or a unix string), `done` 0/1. */
+typedef struct {
+    uint32_t id;
+    char title[PIM_TASK_TITLE_BYTES];
+    char due[PIM_TASK_DUE_BYTES];
+    uint8_t priority;   /**< 0..9, 0 = unset. */
+    bool    done;
+} pim_task_t;
+
+/**
+ * Create the one PIM database with its three categories when absent.
+ * Idempotent: an existing store is never reset or purged.
+ */
+esp_err_t pim_store_ensure(void);
+
+/** Add a contact; returns its new monotonic db id. */
+esp_err_t pim_contact_add(const pim_contact_t *c, uint32_t *out_id);
+
+/** Read one contact by id (ESP_ERR_NOT_FOUND when absent/deleted). */
+esp_err_t pim_contact_get(uint32_t id, pim_contact_t *out);
+
+/**
+ * List live contacts into a caller array of @p cap entries. On success
+ * @p out_count holds the number written; ESP_ERR_NO_MEM when @p cap is too
+ * small (nothing meaningful is written).
+ */
+esp_err_t pim_contact_list(pim_contact_t *out, int cap, int *out_count);
+
+/** Replace a contact in place (id and category preserved). */
+esp_err_t pim_contact_update(uint32_t id, const pim_contact_t *c);
+
+/** Delete a contact (soft by default, physical with @p permanent true). */
+esp_err_t pim_contact_del(uint32_t id, bool permanent);
+
+/** Add a task; returns its new monotonic db id. */
+esp_err_t pim_task_add(const pim_task_t *t, uint32_t *out_id);
+
+/** Read one task by id. */
+esp_err_t pim_task_get(uint32_t id, pim_task_t *out);
+
+/** List live tasks into a caller array of @p cap entries (see pim_contact_list). */
+esp_err_t pim_task_list(pim_task_t *out, int cap, int *out_count);
+
+/** Replace a task in place (id and category preserved). */
+esp_err_t pim_task_update(uint32_t id, const pim_task_t *t);
+
+/** Delete a task (soft by default, physical with @p permanent true). */
+esp_err_t pim_task_del(uint32_t id, bool permanent);
+
+/** Add a note (one line) to the shared store; returns its new id. */
+esp_err_t pim_note_add(const char *text, uint32_t *out_id);
+
+/**
+ * List live notes into @p cap fixed-size text rows. @p out_count receives the
+ * number written; ESP_ERR_NO_MEM when @p cap is too small.
+ */
+esp_err_t pim_note_list(char (*out)[PIM_NOTE_TEXT_BYTES], int cap, int *out_count);
+
+/** Delete a note (soft by default, physical with @p permanent true). */
+esp_err_t pim_note_del(uint32_t id, bool permanent);
+
+/* ========================================================================
+ * Agenda "today" view (one merged, ordered DOS panel)
+ *
+ * Reads the three existing owners only: the alarm store (calendar entries and
+ * reminders share it), the task category of the one db store, and its note
+ * category. Rows are sorted alarm -> task -> note, then by time and text, so
+ * the screen is stable. `pim_today_render` is pure (no SD, no commands) and
+ * emits the [M-PIM-*] identity markers the host gate checks.
+ * ======================================================================== */
+
+#define PIM_TODAY_TEXT_BYTES 128
+#define PIM_TODAY_MAX_ROWS   64
+
+enum {
+    PIM_TODAY_ALARM = 0,   /**< Alarm-store entry (calendar / reminder). */
+    PIM_TODAY_TASK  = 1,   /**< Task from the one db store. */
+    PIM_TODAY_NOTE  = 2,   /**< Note from the one db store. */
+};
+
+/** One agenda row. `when` is 0 when the entry has no time. */
+typedef struct {
+    uint8_t  kind;
+    time_t   when;
+    uint32_t id;
+    char     text[PIM_TODAY_TEXT_BYTES];
+} pim_today_row_t;
+
+/**
+ * Collect + sort today's rows from the alarm store and the one db store into
+ * a caller array. @return row count (>= 0), or -1 when a source is unreadable.
+ */
+int pim_today_collect(pim_today_row_t *rows, int cap);
+
+/**
+ * Render @p count rows as one DOS panel with stable [M-PIM-*] markers into
+ * @p out (bounded, NUL-terminated). Pure: no SD and no command dispatch.
+ */
+void pim_today_render(const pim_today_row_t *rows, int count,
+                      char *out, size_t out_size);
+
+/** Collect + render in one call (the batch-facing `pim today` path). */
+esp_err_t pim_today_text(char *out, size_t out_size);
 
 #ifdef __cplusplus
 }

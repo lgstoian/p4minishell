@@ -57,6 +57,8 @@ gosub %APPROOT%/APPLIB.BAT::tile 43 13 37 6 single "EVENT RATE"
 gosub %APPROOT%/APPLIB.BAT::sparkline 46 16 3 30 45 20 80 55 90
 gosub %APPROOT%/APPLIB.BAT::statusbar 21 "jobs=live  svc=live" "1 refresh  2 kill  3 susp  4 res  q quit"
 echo [M-DOS-TASKMGR] screen=TMGR-OVERVIEW panels=4 head="TASK MANAGER" theme=green bars=1 table=Y spark=1 status=Y
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel TMGR
 draw text 5 5 "Jobs, services and events (mem reports heap + PSRAM). Pick an action:"
 start
 ps /O:C

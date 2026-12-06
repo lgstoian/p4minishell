@@ -79,10 +79,11 @@ TEST_CASE("chat config bounds", "[chat]")
     TEST_ASSERT_EQUAL(52, config.ap_tx_power_qdbm);
 }
 
-/* --- Sequence number monotonic --- */
-TEST_CASE("chat sequence constants", "[chat]")
+/* --- Sequence/log bounds --- */
+TEST_CASE("chat sequence log bounds", "[chat]")
 {
-    /* Sequence starts at 0 and increments. The ring buffer wraps but
-     * sequence numbers are monotonic (uint32_t). */
-    TEST_ASSERT_TRUE(true); /* Placeholder for integration test */
+    /* A sequence-carrier log must exist and hold at least one message; the
+     * live sequence counter itself needs a started chat host (board-only). */
+    TEST_ASSERT_GREATER_THAN(0, P4_CONFIG_CHAT_LOG_MAX);
+    TEST_ASSERT_GREATER_THAN(0, P4_CONFIG_CHAT_MSG_MAX_BYTES);
 }

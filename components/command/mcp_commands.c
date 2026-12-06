@@ -39,6 +39,9 @@ int shell_command_mcp(int argc, char **argv)
                                       s_mcp.connected ? "yes" : "no");
         shell_transcript_appendf_ansi(SH_LBL "mcp.initialized:" SH_RST " %s\n",
                                       s_mcp.initialized ? "yes" : "no");
+        /* Presence only. The token is never formatted into the transcript. */
+        shell_transcript_appendf_ansi(SH_LBL "mcp.bearer:" SH_RST " %s\n",
+                                      mcp_bearer_armed(&s_mcp) ? "armed" : "none");
         shell_transcript_appendf_ansi(SH_LBL "mcp.url:" SH_RST " %s\n",
                                       s_mcp.url[0] != '\0' ? s_mcp.url : "-");
         shell_transcript_appendf_ansi(SH_LBL "mcp.server:" SH_RST " %s %s\n",

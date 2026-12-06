@@ -214,6 +214,9 @@ esp_err_t video_play(const char *source, const video_options_t *options)
     if (s_video_initialized && s_video_cursor.playing) {
         return ESP_ERR_INVALID_STATE;
     }
+    if (options->tui && options->vga) {
+        return ESP_ERR_INVALID_ARG;   /* ONE surface per run, never two */
+    }
     if (shell_sd_begin(&session) != ESP_OK) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -248,7 +251,8 @@ esp_err_t video_play(const char *source, const video_options_t *options)
     if (!options->bare) {
         shell_transcript_appendf("video: %d frame(s), %d fps, %s%s\n", count,
                                  options->fps, options->loop ? "loop " : "",
-                                 options->tui ? "tui" : "gfx");
+                                 options->vga ? "vga"
+                                              : (options->tui ? "tui" : "gfx"));
     }
 
     for (i = 0; i < options->frame_budget; i++) {
@@ -259,6 +263,10 @@ esp_err_t video_play(const char *source, const video_options_t *options)
                                  : P4_CONFIG_VIDEO_GFX_MAX_W;
         int fit_h = options->tui ? P4_CONFIG_VIDEO_TUI_ROWS
                                  : P4_CONFIG_VIDEO_GFX_MAX_H;
+        if (options->vga) {
+            fit_w = P4_CONFIG_VGA_W;
+            fit_h = P4_CONFIG_VGA_H;
+        }
 
         if (!video_budget_ok(&s_video_cursor)) {
             break;
@@ -284,7 +292,11 @@ esp_err_t video_play(const char *source, const video_options_t *options)
         }
         heap_caps_free(bytes);
         if (s_video_present != NULL) {
-            result = s_video_present(&surface, options->tui, s_video_present_ctx);
+            result = s_video_present(&surface,
+                                     options->vga ? VIDEO_SURFACE_VGA
+                                       : (options->tui ? VIDEO_SURFACE_TUI
+                                                       : VIDEO_SURFACE_GFX),
+                                     s_video_present_ctx);
         }
         gfx_surface_free(&surface);
         if (result != ESP_OK) {

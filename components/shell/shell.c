@@ -282,6 +282,19 @@ static SemaphoreHandle_t s_shell_command_lock;
 /* Interactive keypress wait: queue fed by every input source */
 static QueueHandle_t s_key_queue;
 static volatile bool s_key_wait_active;
+
+/* One raw input path: bounded rings + the single TUI-installed sink. */
+#define SHELL_RAW_EVENT_RING 16u
+#define SHELL_RAW_KEY_RING   32u
+static tui_raw_input_event_t s_raw_ring[SHELL_RAW_EVENT_RING];
+static volatile unsigned s_raw_head;
+static volatile unsigned s_raw_count;
+static volatile char s_raw_keys[SHELL_RAW_KEY_RING];
+static volatile unsigned s_raw_key_head;
+static volatile unsigned s_raw_key_count;
+static tui_raw_input_cb_t s_raw_sink;
+static void *s_raw_sink_ctx;
+static portMUX_TYPE s_raw_lock = portMUX_INITIALIZER_UNLOCKED;
 /* Batch-file execution flag, maintained by the batch engine (see shell.h). */
 static bool s_batch_active;
 /* Runtime prompt template set by the `prompt` command */
@@ -2258,6 +2271,80 @@ bool shell_key_wait_submit_utf8(const char *bytes, size_t len)
     return true;
 }
 
+void shell_raw_input_set_sink(tui_raw_input_cb_t sink, void *ctx)
+{
+    portENTER_CRITICAL(&s_raw_lock);
+    s_raw_sink = sink;
+    s_raw_sink_ctx = (sink != NULL) ? ctx : NULL;
+    portEXIT_CRITICAL(&s_raw_lock);
+}
+
+void shell_raw_input_publish(const tui_raw_input_event_t *event)
+{
+    tui_raw_input_cb_t sink;
+    void *ctx;
+
+    if (event == NULL) {
+        return;
+    }
+    portENTER_CRITICAL(&s_raw_lock);
+    if (s_raw_count < SHELL_RAW_EVENT_RING) {
+        s_raw_ring[(s_raw_head + s_raw_count) % SHELL_RAW_EVENT_RING] = *event;
+        s_raw_count++;
+    }
+    if (event->kind == TUI_RAW_KEY && event->pressed) {
+        char ch = (event->code > 0 && event->code < 128u)
+                      ? (char)event->code : '\r';
+        if (s_raw_key_count < SHELL_RAW_KEY_RING) {
+            s_raw_keys[(s_raw_key_head + s_raw_key_count) % SHELL_RAW_KEY_RING] = ch;
+            s_raw_key_count++;
+        }
+    }
+    sink = s_raw_sink;
+    ctx = s_raw_sink_ctx;
+    portEXIT_CRITICAL(&s_raw_lock);
+
+    /* Deliver outside the critical section: subscribers may post to the TUI
+     * event queue, which must never be done from an ISR-style critical block. */
+    if (sink != NULL) {
+        sink(event, ctx);
+    }
+}
+
+bool shell_key_poll(char *key_out)
+{
+    bool got = false;
+
+    portENTER_CRITICAL(&s_raw_lock);
+    if (s_raw_key_count > 0) {
+        if (key_out != NULL) {
+            *key_out = (char)s_raw_keys[s_raw_key_head];
+        }
+        s_raw_key_head = (s_raw_key_head + 1u) % SHELL_RAW_KEY_RING;
+        s_raw_key_count--;
+        got = true;
+    }
+    portEXIT_CRITICAL(&s_raw_lock);
+    return got;
+}
+
+bool shell_event_poll(tui_raw_input_event_t *out)
+{
+    bool got = false;
+
+    portENTER_CRITICAL(&s_raw_lock);
+    if (s_raw_count > 0) {
+        if (out != NULL) {
+            *out = s_raw_ring[s_raw_head];
+        }
+        s_raw_head = (s_raw_head + 1u) % SHELL_RAW_EVENT_RING;
+        s_raw_count--;
+        got = true;
+    }
+    portEXIT_CRITICAL(&s_raw_lock);
+    return got;
+}
+
 bool shell_wait_for_key_utf8(uint32_t timeout_ms, char *buf, size_t buf_size)
 {
     char seq[SHELL_KEY_SEQ_BYTES];
@@ -2828,6 +2915,11 @@ static void shell_uart_console_task(void *arg)
                 size_t seq_len;
 
                 if (line[key_index] == '\n' || line[key_index] == '\0') {
+                    tui_raw_input_event_t raw = {
+                        .kind = TUI_RAW_KEY,.source = TUI_RAW_SRC_UART,
+                        .code = '\r',.pressed = true,
+                    };
+                    shell_raw_input_publish(&raw);
                     shell_key_wait_submit('\r');
                     key_index++;
                     forwarded++;
@@ -2842,6 +2934,13 @@ static void shell_uart_console_task(void *arg)
                     break;
                 }
                 (void)cp;
+                {
+                    tui_raw_input_event_t raw = {
+                        .kind = TUI_RAW_KEY,.source = TUI_RAW_SRC_UART,
+                        .code = (uint8_t)line[key_index],.pressed = true,
+                    };
+                    shell_raw_input_publish(&raw);
+                }
                 if (seq_len == 1) {
                     shell_key_wait_submit(line[key_index]);
                 } else {
@@ -4043,6 +4142,18 @@ static void shell_usb_keyboard_inject_cb(void *user_data)
 
 void shell_usb_keyboard_input(uint8_t key_code, uint8_t modifiers, bool pressed)
 {
+    tui_raw_input_event_t raw = {
+        .kind = TUI_RAW_KEY,
+        .source = TUI_RAW_SRC_USB,
+        .code = key_code,
+        .modifiers = modifiers,
+        .pressed = pressed,
+    };
+
+    /* USB and BLE keyboards both arrive here: publish on the one raw path
+     * before the CLI/key-wait handling so subscribers never miss a release. */
+    shell_raw_input_publish(&raw);
+
     /* Only process key press events (not releases) for CLI injection */
     if (!pressed) {
         return;

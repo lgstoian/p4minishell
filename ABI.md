@@ -1,4 +1,4 @@
-# P4MiniShell Application ABI & Package Trust (firmware v1.6.0)
+# P4MiniShell Application ABI & Package Trust (firmware v1.7.0)
 
 > **The contract between firmware and applications.** Read this before
 > shipping an app bundle or changing the native-app entry points. It freezes
@@ -9,7 +9,7 @@
 > in [`docs/native_packaging.md`](docs/native_packaging.md).
 
 - **Version:** `applib-1` (the `P4_CONFIG_NATIVE_ABI` tag)
-- **Target:** ESP32-P4 + ESP32-C6 · **ESP-IDF:** v5.5.5
+- **Target:** ESP32-P4 + ESP32-C6 · **ESP-IDF:** v5.5.6
 - **Related:** [`command.md`](command.md) (`pkg`, `launch`, `asset`),
   [`API.md`](API.md) (applib API), [`roadmap.md`](roadmap.md).
 
@@ -221,12 +221,12 @@ format or ABI version.
 | 76 | 64 | ECDSA P-256 signature, raw `r || s` |
 | 140 | 2 | Entry ordinal (u16, 0-based index in the payload's export table) |
 | 142 | 2 | Reserved, must be zero |
-| 144 | 4 | Required API set (u32 bitmask: console, env, state, input, TUI, modal, db, time, webapp) |
+| 144 | 4 | Required API set (u32 bitmask: bits 0..13 — see the capability table below) |
 | 148 | N | Payload bytes (`N` = the size field) |
 
 **Canonical signed bytes.** The fixed header with **both** the 64-byte
 signature field and the 32-byte SHA-256 field omitted, immediately followed by
-the payload bytes (header prefix bytes 0..43 plus header suffix bytes 76..147
+the payload bytes (header prefix bytes 0..43 plus header suffix bytes 140..147
 plus the payload). The 32-byte digest is SHA-256 over exactly that stream; the
 publisher signs the digest. Magic, version, arch, ABI tag, size, CRC, entry
 ordinal, and required API set are therefore bound by the signature; the SHA-256
@@ -248,6 +248,47 @@ loader path for the verified envelope, optionally around batch setup and a
 webapp page (hybrid). There is no new verb, no second dispatcher, and no
 execution of unsigned blobs. The pure parser never reads a file or transfers
 control; the loader is a later hardware-verified step.
+
+**Capability API set bits** (frozen values; new bits are appended only):
+
+| Bit | Group | Status |
+|-----|-------|--------|
+| 0 | console | supported |
+| 1 | env | supported |
+| 2 | state | supported |
+| 3 | input | supported (raw keys, gamepads) |
+| 4 | TUI | known, not supported by the loader |
+| 5 | modal | known, not supported by the loader |
+| 6 | db | known, not supported by the loader |
+| 7 | time (ms) | supported |
+| 8 | webapp | known, not supported by the loader |
+| 9 | gfx | supported |
+| 10 | audio | supported |
+| 11 | fs (chunks + saves) | supported |
+| 12 | mem (PSRAM) | supported |
+| 13 | time_us | supported |
+
+**Native capability API table.** The one loader hands every entry the same
+versioned `native_exec_api_t`. `NATIVE_EXEC_API_VERSION` is **2**: the first six
+pointers (`console_print`, `env_get`, `env_set`, `state_get`, `state_set`,
+`time_ms`) are frozen from version 1, and version 2 appends 20 pointers in a
+fixed order (`gfx_vram_mut`, `gfx_dirty`, `gfx_column`, `gfx_palette_set`,
+`gfx_present`, `frame_stats_sample`, `key_poll`, `event_poll`, `pcm_stream`,
+`now_us`, `delay_ms`, `chunk_open`, `chunk_read_at`, `chunk_write_at`,
+`chunk_close`, `save_put`, `save_get`, `alloc_psram`, `free`, `log`). All are
+thin wrappers over the existing owners; there is no second renderer, mixer,
+filesystem, heap, event loop or timer core. A v1 table with six pointers is
+still accepted and may only require the legacy four groups. The envelope
+**format version stays 1** — the API version is a field inside the installed
+provider table, never a new envelope or payload-body format.
+
+The loader validates the declared mask against the installed table version and
+requires every pointer those bits need before mapping. Its one executable-memory
+seam is begin + bounded chunk copy + unmap: the begin hook reserves one bounded
+region, the chunk hook copies at most `P4_CONFIG_NATIVE_MAP_CHUNK_BYTES` bytes
+per call (and maintains I/D coherency), and the single indirect call happens
+only after all chunks are copied. A provider that cannot map, or fails a chunk,
+refuses explicitly; there is no ELF, relocation or second dispatch path.
 
 ---
 

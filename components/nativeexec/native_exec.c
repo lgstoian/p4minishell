@@ -11,6 +11,11 @@
  * hooks come from the pkg/NVS core, and executable mapping is an installed
  * hook. That keeps a single loader with three explicit seams and no second
  * runtime, no ELF parser and no relocation step.
+ *
+ * A large payload is copied into one bounded executable region in bounded
+ * pieces through the chunk hook. There is still only one begin, one indirect
+ * call and one unmap; a provider that cannot map (or cannot copy a chunk)
+ * refuses before control reaches payload bytes.
  */
 
 #include "nativeexec.h"
@@ -20,10 +25,13 @@
 static native_exec_api_t s_api;
 static bool s_api_installed;
 static native_exec_map_fn s_map;
+static native_exec_map_chunk_fn s_chunk;
 static native_exec_unmap_fn s_unmap;
 
 _Static_assert(sizeof(uintptr_t) == sizeof(native_exec_entry_t),
                "native payload ABI needs equal data/function pointer widths");
+_Static_assert(P4_CONFIG_NATIVE_MAP_CHUNK_BYTES > 0u,
+               "native map chunk size must be positive");
 
 static uint16_t read_le16(const uint8_t *p)
 {
@@ -83,9 +91,82 @@ int native_exec_abi_validate(const uint8_t *payload, size_t payload_size,
     return NATIVE_EXEC_OK;
 }
 
-bool native_exec_api_supported(uint32_t required)
+/** Declared mask for an installed table version. Zero means "no such version". */
+static uint32_t api_mask_for_version(uint32_t version)
+{
+    if (version == 1u) {
+        return NATIVE_EXEC_API_LEGACY_MASK;
+    }
+    if (version == NATIVE_EXEC_API_VERSION) {
+        return (uint32_t)P4_CONFIG_NATIVE_API_SUPPORTED_MASK;
+    }
+    return 0u;
+}
+
+/** The six original pointers are the baseline for every version; later groups
+ *  are required only when their bit is declared in the envelope. */
+static bool api_pointers_present(const native_exec_api_t *api, uint32_t required)
+{
+    if (api == NULL) {
+        return false;
+    }
+    if (api->console_print == NULL || api->env_get == NULL ||
+        api->env_set == NULL || api->state_get == NULL ||
+        api->state_set == NULL || api->time_ms == NULL) {
+        return false;
+    }
+    if (api->version >= NATIVE_EXEC_API_VERSION && api->log == NULL) {
+        return false;
+    }
+    if ((required & NATIVE_PAY_API_INPUT) != 0u &&
+        (api->key_poll == NULL || api->event_poll == NULL)) {
+        return false;
+    }
+    if ((required & NATIVE_PAY_API_GFX) != 0u &&
+        (api->gfx_vram_mut == NULL || api->gfx_dirty == NULL ||
+         api->gfx_column == NULL || api->gfx_palette_set == NULL ||
+         api->gfx_present == NULL || api->frame_stats_sample == NULL)) {
+        return false;
+    }
+    if ((required & NATIVE_PAY_API_AUDIO) != 0u && api->pcm_stream == NULL) {
+        return false;
+    }
+    if ((required & NATIVE_PAY_API_FS) != 0u &&
+        (api->chunk_open == NULL || api->chunk_read_at == NULL ||
+         api->chunk_write_at == NULL || api->chunk_close == NULL ||
+         api->save_put == NULL || api->save_get == NULL)) {
+        return false;
+    }
+    if ((required & NATIVE_PAY_API_MEM) != 0u &&
+        (api->alloc_psram == NULL || api->free == NULL)) {
+        return false;
+    }
+    if ((required & NATIVE_PAY_API_TIME_US) != 0u &&
+        (api->now_us == NULL || api->delay_ms == NULL)) {
+        return false;
+    }
+    return true;
+}
+
+/** Pure mask check used by `plan()`: no provider is consulted. */
+static bool api_mask_supported(uint32_t required)
 {
     return (required & ~(uint32_t)P4_CONFIG_NATIVE_API_SUPPORTED_MASK) == 0u;
+}
+
+bool native_exec_api_supported(uint32_t required)
+{
+    uint32_t declared;
+
+    if ((required & ~(uint32_t)NATIVE_PAY_API_KNOWN_MASK) != 0u ||
+        !s_api_installed) {
+        return false;
+    }
+    declared = api_mask_for_version(s_api.version);
+    if (declared == 0u || (required & ~declared) != 0u) {
+        return false;
+    }
+    return api_pointers_present(&s_api, required);
 }
 
 int native_exec_plan(const uint8_t *envelope, size_t len,
@@ -119,7 +200,7 @@ int native_exec_plan(const uint8_t *envelope, size_t len,
     out->export_count = layout.export_count;
     out->entry_offset = layout.entry_offset;
 
-    out->api_ok = native_exec_api_supported(view.required_api_set);
+    out->api_ok = api_mask_supported(view.required_api_set);
     return out->api_ok ? NATIVE_EXEC_OK : NATIVE_EXEC_ERR_API;
 }
 
@@ -147,18 +228,26 @@ int native_exec_inspect(const uint8_t *envelope, size_t len,
 
 void native_exec_set_api(const native_exec_api_t *api)
 {
+    uint32_t declared;
+
+    memset(&s_api, 0, sizeof(s_api));
+    s_api_installed = false;
     if (api == NULL) {
-        memset(&s_api, 0, sizeof(s_api));
-        s_api_installed = false;
+        return;
+    }
+    declared = api_mask_for_version(api->version);
+    if (declared == 0u) {
         return;
     }
     s_api = *api;
-    /* A provider counts as installed only when every pointer promised by the
-     * supported-API mask exists; a partial table is an explicit failure. */
-    s_api_installed = s_api.version == NATIVE_EXEC_API_VERSION &&
-                      s_api.console_print != NULL && s_api.env_get != NULL &&
-                      s_api.env_set != NULL && s_api.state_get != NULL &&
-                      s_api.state_set != NULL && s_api.time_ms != NULL;
+    if (api->version == 1u) {
+        /* A v1 table has exactly six pointers. Never read fields a v1
+         * provider never wrote: zero the appended tail after the copy. */
+        memset(((uint8_t *)&s_api) +
+                   offsetof(native_exec_api_t, gfx_vram_mut),
+               0, sizeof(s_api) - offsetof(native_exec_api_t, gfx_vram_mut));
+    }
+    s_api_installed = api_pointers_present(&s_api, declared);
 }
 
 bool native_exec_api_ready(void)
@@ -166,20 +255,56 @@ bool native_exec_api_ready(void)
     return s_api_installed;
 }
 
-void native_exec_set_map_ops(native_exec_map_fn map, native_exec_unmap_fn unmap)
+void native_exec_set_map_ops(native_exec_map_fn map,
+                             native_exec_map_chunk_fn chunk,
+                             native_exec_unmap_fn unmap)
 {
-    if (map == NULL || unmap == NULL) {
+    if (map == NULL || chunk == NULL || unmap == NULL) {
         s_map = NULL;
+        s_chunk = NULL;
         s_unmap = NULL;
         return;
     }
     s_map = map;
+    s_chunk = chunk;
     s_unmap = unmap;
 }
 
 bool native_exec_map_ready(void)
 {
-    return s_map != NULL && s_unmap != NULL;
+    return s_map != NULL && s_chunk != NULL && s_unmap != NULL;
+}
+
+/** Copy the verified payload into the one bounded executable region. Every
+ *  piece goes through the owner's chunk hook; a failure unwinds exactly once. */
+static bool map_payload_in_chunks(const uint8_t *payload, size_t size,
+                                  void **code_out)
+{
+    void *code;
+    size_t offset = 0u;
+    size_t n;
+
+    *code_out = NULL;
+    if (payload == NULL || size == 0u) {
+        return false;
+    }
+    code = s_map(size);
+    if (code == NULL) {
+        return false;
+    }
+    while (offset < size) {
+        n = size - offset;
+        if (n > (size_t)P4_CONFIG_NATIVE_MAP_CHUNK_BYTES) {
+            n = (size_t)P4_CONFIG_NATIVE_MAP_CHUNK_BYTES;
+        }
+        if (!s_chunk(code, offset, payload + offset, n)) {
+            s_unmap(code, size);
+            return false;
+        }
+        offset += n;
+    }
+    *code_out = code;
+    return true;
 }
 
 int native_exec_launch(const uint8_t *envelope, size_t len,
@@ -189,31 +314,33 @@ int native_exec_launch(const uint8_t *envelope, size_t len,
     native_exec_plan_t plan;
     native_exec_api_t api;
     native_exec_entry_t entry;
-    void *code;
+    void *code = NULL;
     uintptr_t entry_addr;
     int rc;
 
     /* Every gate below precedes the map and the indirect call. There is no
-     * fallback path that runs an unverified or unsupported payload. */
+     * fallback path that runs an unverified, unsupported or unprovided blob. */
     rc = native_exec_inspect(envelope, len, &plan);
     if (rc != NATIVE_EXEC_OK) {
         return rc;
-    }
-    if (!native_exec_api_ready()) {
-        return NATIVE_EXEC_ERR_NO_PROVIDER;
-    }
-    if (!native_exec_map_ready()) {
-        return NATIVE_EXEC_ERR_MAP;
     }
     rc = native_pay_parse(envelope, len, &view);
     if (rc != NATIVE_PAY_OK) {
         return NATIVE_EXEC_ERR_ENVELOPE;
     }
-
-    code = s_map(view.payload, view.payload_size);
-    if (code == NULL) {
+    if (!native_exec_api_ready()) {
+        return NATIVE_EXEC_ERR_NO_PROVIDER;
+    }
+    if (!native_exec_api_supported(view.required_api_set)) {
+        return NATIVE_EXEC_ERR_API;
+    }
+    if (!native_exec_map_ready()) {
         return NATIVE_EXEC_ERR_MAP;
     }
+    if (!map_payload_in_chunks(view.payload, view.payload_size, &code)) {
+        return NATIVE_EXEC_ERR_MAP;
+    }
+
     /* One fixed ABI: the signed entry ordinal selects an offset, never a
      * symbol, section or relocation record. The cast is local to the loader. */
     entry_addr = (uintptr_t)code + (uintptr_t)plan.entry_offset;

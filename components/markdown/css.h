@@ -1,3 +1,11 @@
+/**
+ * @file css.h
+ * @brief The one stylesheet engine: parse, cascade and computed-style cache.
+ *
+ * css_parse_block() walks brace depth so at-rule bodies are flattened without
+ * corrupting following rules. A saturated ruleset reports the drop through
+ * render_stats.h instead of failing silently.
+ */
 #ifndef P4MINISHELL_CSS_H
 #define P4MINISHELL_CSS_H
 
@@ -6,7 +14,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define CSS_MAX_RULES 64
+/** The ruleset is a PSRAM/heap control block in the browser and a static block
+ *  in the host gates, never a per-node stack local. Raising it from 64 to 96
+ *  adds ~15 KB to that one block and 128 B to css_apply's order[] scratch -
+ *  both bounded and off the command worker's hot stack. The browser ruleset is
+ *  allocated through p4heap first, so the larger cap stays PSRAM-safe. */
+#define CSS_MAX_RULES 96
 #define CSS_MAX_SELECTOR_LEN 128
 #define CSS_MAX_PROPERTY_LEN 64
 #define CSS_MAX_VALUE_LEN 256

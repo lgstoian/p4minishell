@@ -33,6 +33,8 @@ gosub %APPROOT%/APPLIB.BAT::table 45 8 "Task|State|Hz" "idle|RUN|60" "wifi|SLEEP
 gosub %APPROOT%/APPLIB.BAT::sparkline 46 14 3 20 40 60 35 75 55
 gosub %APPROOT%/APPLIB.BAT::statusbar 21 "uptime=live  panels=4" "v view  s save  q quit"
 echo [M-DOS-SYS] screen=SYS-DASHBOARD panels=4 head="SYSTEM DASHBOARD" theme=green bars=2 table=Y spark=1 status=Y
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel SYS
 gosub %APPROOT%/APPLIB.BAT::panel 4 10 single "System - View opens the local HTML guide"
 draw box 1 %BM% %LW% 10 single "Memory (heap + PSRAM)"
 draw box %RX% %BM% %RW% 10 single "Tasks"

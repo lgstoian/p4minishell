@@ -268,4 +268,12 @@ void test_native_payload_reserved_and_api_set(void)
     build_blob(TEST_PAYLOAD_BYTES);
     put_le32(s_blob + NATIVE_PAY_OFF_API_SET, NATIVE_PAY_API_KNOWN_MASK | (1u << 31));
     TEST_ASSERT_EQUAL(NATIVE_PAY_ERR_API_SET, native_pay_parse(s_blob, len, &view));
+
+    /* v2 capability bits are known to the envelope parser (INPUT was already
+     * defined; GFX/AUDIO/FS/MEM/TIME_US are appended). No bit 14 or above. */
+    build_blob(TEST_PAYLOAD_BYTES);
+    put_le32(s_blob + NATIVE_PAY_OFF_API_SET, NATIVE_PAY_API_KNOWN_MASK);
+    TEST_ASSERT_EQUAL(NATIVE_PAY_OK, native_pay_parse(s_blob, len, &view));
+    put_le32(s_blob + NATIVE_PAY_OFF_API_SET, 1u << 14);
+    TEST_ASSERT_EQUAL(NATIVE_PAY_ERR_API_SET, native_pay_parse(s_blob, len, &view));
 }

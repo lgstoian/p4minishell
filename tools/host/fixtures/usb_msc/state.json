@@ -1,0 +1,267 @@
+{
+  "tag": "usb-msc-host-v17",
+  "_comment": [
+    "Host-only descriptor + MSC slot fixtures for tools/host_usb_gate.py.",
+    "The gate compiles the SHIPPED usb_hid_layout.c and a GATE-ONLY MSC",
+    "state model; a pass is a board-free pre-gate, never hardware sign-off.",
+    "Physical USB attach is reported as SKIP, never PASS."
+  ],
+  "gamepad": {
+    "descriptor": "05 01 09 05 A1 01 05 09 19 01 29 08 15 00 25 01 75 01 95 08 81 02 05 01 09 30 09 31 16 80 00 26 7F 00 75 08 95 02 81 06 C0",
+    "report": "81 0A F6",
+    "expect": { "valid": true, "axis0": 2560, "axis1": -2560, "buttons": 129, "connected": true },
+    "malformed": "81 0A",
+    "malformed_expect": { "decoded": false, "connected": false }
+  },
+  "max_devices": 4,
+  "descriptors": [
+    {
+      "name": "mouse_report_id_16bit",
+      "bytes": "05 01 09 02 A1 01 85 02 09 01 A1 00 05 09 19 01 29 03 15 00 25 01 75 01 95 03 81 02 75 05 95 01 81 01 05 01 09 30 09 31 16 00 80 26 FF 7F 75 10 95 02 81 06 09 38 75 08 95 01 81 06 C0 C0",
+      "expect": {
+        "valid": true,
+        "has_report_id": true,
+        "buttons_valid": true,
+        "x_valid": true,
+        "x_byte": 2,
+        "x_bits": 16,
+        "y_valid": true,
+        "y_byte": 4,
+        "y_bits": 16,
+        "wheel_valid": true,
+        "wheel_byte": 6,
+        "wheel_bits": 8
+      }
+    },
+    {
+      "name": "mouse_boot_no_wheel",
+      "bytes": "05 01 09 02 A1 01 09 01 A1 00 05 09 19 01 29 03 15 00 25 01 75 01 95 03 81 02 75 08 95 01 81 01 05 01 09 30 09 31 15 81 25 7F 75 08 95 02 81 06 C0 C0",
+      "expect": {
+        "valid": true,
+        "has_report_id": false,
+        "buttons_valid": true,
+        "x_valid": true,
+        "x_byte": 1,
+        "x_bits": 8,
+        "y_valid": true,
+        "y_byte": 2,
+        "y_bits": 8,
+        "wheel_valid": false
+      }
+    },
+    {
+      "name": "mouse_truncated",
+      "bytes": "05 01 09 02 A1 01 85",
+      "expect": {
+        "valid": false,
+        "has_report_id": false
+      }
+    },
+    {
+      "name": "consumer_array",
+      "bytes": "05 0C 09 01 A1 01 85 03 75 10 95 01 81 00 C0",
+      "consumer": true,
+      "expect": {
+        "consumer_valid": true,
+        "consumer_is_array": true,
+        "consumer_has_report_id": true,
+        "consumer_field_byte": 1,
+        "consumer_field_bits": 16
+      }
+    }
+  ],
+  "sequences": [
+    {
+      "name": "connect_enumerate_mount_disconnect",
+      "steps": [
+        {
+          "op": "claim",
+          "ok": true,
+          "slot": 0,
+          "state": "CONNECTING"
+        },
+        {
+          "op": "enum_ok",
+          "slot": 0,
+          "device": "DEV_A",
+          "state": "CONNECTED"
+        },
+        {
+          "op": "count",
+          "value": 1
+        },
+        {
+          "op": "mount",
+          "slot": 0,
+          "state": "MOUNTED"
+        },
+        {
+          "op": "unmount",
+          "slot": 0,
+          "state": "CONNECTED"
+        },
+        {
+          "op": "disconnect",
+          "device": "DEV_A",
+          "slot": 0,
+          "state": "FREE"
+        },
+        {
+          "op": "count",
+          "value": 0
+        },
+        {
+          "op": "disconnect_absent",
+          "device": "DEV_A",
+          "slot": -1
+        }
+      ]
+    },
+    {
+      "name": "bounded_enumeration",
+      "steps": [
+        {
+          "op": "claim",
+          "ok": true,
+          "slot": 0,
+          "state": "CONNECTING"
+        },
+        {
+          "op": "enum_ok",
+          "slot": 0,
+          "device": "D0",
+          "state": "CONNECTED"
+        },
+        {
+          "op": "claim",
+          "ok": true,
+          "slot": 1,
+          "state": "CONNECTING"
+        },
+        {
+          "op": "enum_ok",
+          "slot": 1,
+          "device": "D1",
+          "state": "CONNECTED"
+        },
+        {
+          "op": "claim",
+          "ok": true,
+          "slot": 2,
+          "state": "CONNECTING"
+        },
+        {
+          "op": "enum_ok",
+          "slot": 2,
+          "device": "D2",
+          "state": "CONNECTED"
+        },
+        {
+          "op": "claim",
+          "ok": true,
+          "slot": 3,
+          "state": "CONNECTING"
+        },
+        {
+          "op": "enum_ok",
+          "slot": 3,
+          "device": "D3",
+          "state": "CONNECTED"
+        },
+        {
+          "op": "count",
+          "value": 4
+        },
+        {
+          "op": "claim",
+          "ok": false,
+          "refused": 1
+        },
+        {
+          "op": "count",
+          "value": 4
+        },
+        {
+          "op": "disconnect",
+          "device": "D1",
+          "slot": 1,
+          "state": "FREE"
+        },
+        {
+          "op": "claim",
+          "ok": true,
+          "slot": 1,
+          "state": "CONNECTING"
+        },
+        {
+          "op": "enum_ok",
+          "slot": 1,
+          "device": "D4",
+          "state": "CONNECTED"
+        },
+        {
+          "op": "count",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "name": "unplug_during_enumeration",
+      "steps": [
+        {
+          "op": "claim",
+          "ok": true,
+          "slot": 0,
+          "state": "CONNECTING"
+        },
+        {
+          "op": "abort",
+          "slot": 0,
+          "state": "FREE"
+        },
+        {
+          "op": "enum_late",
+          "slot": 0,
+          "ok": false,
+          "device": "LATE",
+          "state": "FREE"
+        },
+        {
+          "op": "count",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "failed_enumeration_releases_slot",
+      "steps": [
+        {
+          "op": "claim",
+          "ok": true,
+          "slot": 0,
+          "state": "CONNECTING"
+        },
+        {
+          "op": "enum_fail",
+          "slot": 0,
+          "state": "FREE"
+        },
+        {
+          "op": "claim",
+          "ok": true,
+          "slot": 0,
+          "state": "CONNECTING"
+        },
+        {
+          "op": "count",
+          "value": 0
+        }
+      ]
+    }
+  ],
+  "hardware_attach": {
+    "status": "SKIP",
+    "reason": "no board in the host pre-gate lane; physical USB attach cannot be verified here"
+  },
+  "min_checks": 40
+}

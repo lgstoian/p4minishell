@@ -100,7 +100,7 @@ int command_load_file_psram(const char *path_arg, const char *verb,
 
 static void image_usage(void)
 {
-    shell_print_usage("Usage: image info <file.bmp> | image show [/t:secs] <file.bmp>");
+    shell_print_usage("Usage: image info <file.bmp> | image show [/t:secs] [/vga] <file.bmp>");
 }
 
 void shell_command_image(int argc, char **argv)
@@ -116,11 +116,14 @@ void shell_command_image(int argc, char **argv)
     if (shell_text_equals_ignore_case(sub, "show") || shell_text_equals_ignore_case(sub, "view")) {
         const char *path = NULL;
         uint32_t timeout_ms = 0;
+        bool vga = false;
         char resolved[P4_CONFIG_SD_PATH_BYTES];
 
         for (int i = 2; i < argc; i++) {
             if (modal_parse_timeout_arg(argv[i], &timeout_ms)) {
                 continue;
+            } else if (shell_text_equals_ignore_case(argv[i], "/vga")) {
+                vga = true;
             } else if (path == NULL) {
                 path = argv[i];
             }
@@ -135,7 +138,8 @@ void shell_command_image(int argc, char **argv)
             batch_set_errorlevel(2);
             return;
         }
-        if (modal_image_run("Image", resolved, timeout_ms, P4_CONFIG_IMAGE_VIEWER_FIT != 0) != 0) {
+        if (modal_image_run_vga("Image", resolved, timeout_ms,
+                                P4_CONFIG_IMAGE_VIEWER_FIT != 0, vga) != 0) {
             shell_print_error("image: cannot open %s", path);
             batch_set_errorlevel(1);
             return;

@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Stoian Alexandru -->
+<!-- SPDX-License-Identifier: MIT -->
+<!--
+  Deterministic, project-authored synthetic common-webpage fixture. No third
+  party text is copied: every string below is original and offline. It is
+  rendered through the firmware's ONE dom_parse / CSS cascade / dom_render_tree
+  path by tools/host/main/host_webapp_render.c. No network, clock, randomness
+  or second renderer is involved.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PRODUCT</title>
+<style>
+  body { color: #cccccc; background-color: #0c0c0c; }
+  .bar { color: #f9f1a5; }
+  .dim { color: #767676; }
+  .ink { color: #f2f2f2; }
+  .cyan { color: #61d6d6; }
+  .tile { color: #61d6d6; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); }
+</style>
+</head>
+<body>
+<header><nav><a href="portal.html">Home</a> | <a href="dashboard.html">Dash</a> | <a href="article.html">Docs</a></nav></header>
+<main>
+<div class="screen">
+<span class="bar">┌─[P4.NET/PRODUCT.80COL]───────────────────────────────────────────────────────┐<br></span>
+<span class="bar">├─Address:http://p4.local/product_detail.html──────────────────────────────────┤<br></span>
+<span class="bar">│ P4 TERMINAL MODEL 80                                                         │<br></span>
+<span class="bar">│ ┌─  SPECIFICATION  ────────────────────────────────────────────────────────┐ │<br></span>
+<span class="bar">│ Display   80 x 25 cell grid                                                  │<br></span>
+<span class="bar">│ Colours   16 entry DOS palette                                               │<br></span>
+<span class="bar">│ Input     keyboard and touch                                                 │<br></span>
+<span class="bar">│ └──────────────────────────────────────────────────────────────────────────┘ │<br></span>
+<img src="pixel.bmp" alt="P4 badge">
+<span class="dim"><br></span>
+<span class="bar">│ Price: 80 credits  |  in stock                                               │<br></span>
+<a href="form.html">Order now</a> <a href="portal.html">Compare</a><br>
+<button id="act" onclick="act()">OK</button><br>
+<span class="bar">│ STATUS Available | offline catalogue                                         │<br></span>
+<span class="bar">├─READY | product detail | 2 links | F1 help───────────────────────────────────┤<br></span>
+<span class="bar">└──────────────────────────────────────────────────────────────────────────────┘<br></span>
+</div>
+</main>
+<footer>P4 NET - synthetic common-webpage fixture - host proof only</footer>
+<script>
+function act() {{
+  var r = document.getElementById('result');
+  if (r) r.textContent = 'RESULT: OK';
+}}
+setTimeout(function () {{ document.title = 'ready'; }}, 0);
+Promise.resolve().then(function () {{ document.title += ':micro'; }});
+</script>
+</body>
+</html>

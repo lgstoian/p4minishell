@@ -8,6 +8,9 @@ W=zettel
 [M-RICH-NOTE-F] result=42
 [M-RICH-NOTE-S] rev=lettez count=2 pad=zettel---- vals=p4,80
 [M-RICH-NOTE-T] code=4 msg=errorlevel 4
+[M-VGA-NOTE] mode=320x200 colors=256
+[M-VGA-NOTE-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-NOTE-DONE]
 [M-HOST-BATCH-DONE]
 exit: leaving this batch file (errorlevel 0)
 ERRORLEVEL 0

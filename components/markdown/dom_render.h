@@ -9,7 +9,8 @@
  * The browser, the HTML reader, and any future DOM consumer share this
  * renderer: it walks the DOM (components/markdown/dom.c), honours the computed
  * CSS (components/markdown/css.c), and emits through a caller-supplied sink.
- * There is no second layout engine.
+ * There is no second layout engine. Bounded drops (table rows/cells, nesting
+ * depth, textarea truncation) are reported through render_stats.h.
  *
  * A TUI caller provides put_cell/put_link (the page buffer + tap regions); an
  * ANSI caller provides put_ansi. Images are optional: the caller supplies

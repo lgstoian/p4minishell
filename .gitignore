@@ -41,6 +41,10 @@ tools/*.log
 apps/*.log
 # Bench credentials for live tests (never committed; see p4test/local_config.py).
 tools/wifi_local.json
+
+# Throwaway signing keys are generated on demand (tools/pkg_sign.py keygen),
+# never committed. Public halves (`.pub.bin`) and signed fixtures stay tracked.
+*.priv.pem
 # Host-side build/boot capture logs (idf.py build, unit_run, serial reads).
 *.log
 # Screenshot captures from the host harness (large BMP/PNG artifacts).

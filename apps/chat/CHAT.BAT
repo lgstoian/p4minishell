@@ -73,6 +73,8 @@ gosub %APPROOT%/APPLIB.BAT::meter 53 8 22 88 "LINK 88%"
 gosub %APPROOT%/APPLIB.BAT::meter 53 11 22 35 "QUEUE 35%"
 gosub %APPROOT%/APPLIB.BAT::statusbar 21 "host=offline  seq=live" "1 host  2 join  3 send  4 poll  q quit"
 echo [M-DOS-CHAT] screen=CHAT-INBOX panels=3 head="P4 CHAT" theme=ice bars=2 table=N spark=0 status=Y
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel CHAT
 draw run 54 2 "[M-RICH-CHAT] seq+str" /fg 11 /bg 0
 draw text 24 2 "Board-to-board chat over the local link" 14
 gosub %APPROOT%/APPLIB.BAT::panel 5 13 single "Menu"

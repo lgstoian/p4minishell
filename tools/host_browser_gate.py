@@ -5,14 +5,18 @@
 
 This is not a source grep and not a second renderer. It discovers the shipped
 ``host_webapp_render.elf`` (preferring the canonical ``test/host/build-wsl``
-lane), WSL-routes the POSIX ELF on Windows, executes it on five real HTML
+lane), WSL-routes the POSIX ELF on Windows, executes it on twelve real HTML
 fixtures, and asserts what the ONE firmware DOM renderer actually emitted:
 
   * ``wiki_esp32.html``   - the ESP32 H1, the Espressif Systems anchor drawn in
     fg=11 bright cyan, 240 MHz, the infobox rows, and BOTH image outcomes
     (a resized BMP and a missing BMP with visible alt text);
   * the four DOS showcase fixtures - their headings, framed DOS presentation,
-    status lines, coloured anchor runs and honest image/canvas outcome lines.
+    status lines, coloured anchor runs and honest image/canvas outcome lines;
+  * seven project-authored synthetic "common webpage" fixtures (documentation,
+    news listing, search results, product detail, login form, status dashboard
+    and blog thread) with forward document order, an in-palette heading/link
+    run, a handler report, image/canvas outcomes and CP437 frames.
 
 Every fixture is also compared against an exact baseline captured from that
 same real renderer. The baselines are embedded in this file so the gate owns
@@ -20,8 +24,15 @@ its contract without touching another gate's fixture/baseline directory.
 
 A ``--self-test`` drives the SAME assertion functions with red canaries built
 from the real captured emission: wrong page, missing infobox, uncoloured link,
-silently dropped image, tofu glyph, blank render, and broken keyboard/link
-wiring. A canary that fails to go red fails the self-test.
+silently dropped image, tofu glyph, blank render, broken keyboard/link wiring,
+plus six canaries per common-webpage fixture (dropped heading, uncoloured
+anchor, dropped image line, reversed document order, tofu glyph, duplicate
+signature) and eight transport-failure cases with three canaries each. A
+canary that fails to go red fails the self-test.
+
+Cross-track frozen contracts (``browser.open.*`` from W1 and ``webapp.js.*``
+from W3) are asserted ONLY when their host ELF and verdict line exist here. An
+absent ELF is an explicit SKIP with a reason - never a fake PASS.
 
 Static wiring checks are labelled as STATIC, never as runtime device proof.
 There is no board: live HTTPS, a full multi-thousand-row page, real LVGL touch,
@@ -46,6 +57,12 @@ from typing import Dict, List, Optional, Sequence, Tuple
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 
+# Static source-contract checks for the v1.7.0 capabilities the browser
+# consumes. They live in ONE helper and are shared by all three web gates;
+# a missing or tampered call is a hard failure, never a silent SKIP.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import host_web_contract as HWC  # noqa: E402  (path set above)
+
 
 class GateError(RuntimeError):
     """Any condition that must make this gate red."""
@@ -66,10 +83,18 @@ def _load_shipped_gate():
 hwg = _load_shipped_gate()
 
 FIXTURE_DIR = hwg.FIXTURES
+COMMON_WEB_FIXTURES: Tuple[str, ...] = (
+    "docs_article.html", "news_list.html", "search_results.html",
+    "product_detail.html", "login_form.html", "status_dashboard.html",
+    "blog_thread.html",
+    # srcset + lazy, <picture> + background, canvas + background: the three
+    # indexed-mode presentation cases. Their cell-path baselines are unchanged.
+    "responsive_gallery.html", "picture_card.html", "canvas_vga.html",
+)
 FIXTURES: Tuple[str, ...] = (
     "wiki_esp32.html", "portal.html", "dashboard.html",
     "article.html", "form.html",
-)
+) + COMMON_WEB_FIXTURES
 SHOWCASE = frozenset(FIXTURES[1:])
 
 # Exact canonical emission of the ONE shipped host renderer, captured from a
@@ -378,6 +403,612 @@ BASELINES = {
         'webapp.entity &amp;=0026/5 &reg=00AE/4 &#x41;=0041/6 &#1114112;=FFFD/10 &#x80;=20AC/6 &hellip;=2026/8',
         'webapp.render.end fixture=form.html rows=25 runs=25',
     ],
+    'docs_article.html': [
+        'webapp.image kind=img src=guide-diagram-missing.bmp state=missing native=0x0 fit=0x0 alt=diagram unavailable',
+        'webapp.render.begin fixture=docs_article.html cols=80 rows=25',
+        'tui.dump cols=80 from=1 to=25',
+        '001|',
+        '001@1-80:16',
+        '002|┌─[P4.NET/DOCS.80COL]──────────────────────────────────────────────────────────┐',
+        '002@1-80:14',
+        '003|├─Address:http://p4.local/docs_article.html────────────────────────────────────┤',
+        '003@1-80:14',
+        '004|│ P4 GUIDE: DOM RENDERER                                                       │',
+        '004@1-80:14',
+        '005|│ ┌─  OVERVIEW  ─────────────────────────────────────────────────────────────┐ │',
+        '005@1-80:14',
+        '006|│ One parser, one cascade, one 80x25 grid.                                     │',
+        '006@1-80:14',
+        '007|│ No second renderer; no network calls made.                                   │',
+        '007@1-80:14',
+        '008|│ └──────────────────────────────────────────────────────────────────────────┘ │',
+        '008@1-80:14',
+        '009|[diagram unavailable]',
+        '009@1-21:7 22-80:16',
+        '010|│ API: parse / cascade / render tree (one pass)                                │',
+        '010@1-80:14',
+        '011|API referenceIndex',
+        '011@1-18:11 19-80:16',
+        '012|[ OK ]',
+        '012@1-6:7 7-80:16',
+        '013|│ STATUS Documented | revision 2 | offline                                     │',
+        '013@1-80:14',
+        '014|├─READY | documentation | 2 links | F1 help────────────────────────────────────┤',
+        '014@1-80:14',
+        '015|└──────────────────────────────────────────────────────────────────────────────┘',
+        '015@1-80:14',
+        '016|',
+        '016@1-80:16',
+        '017|',
+        '017@1-80:16',
+        '018|',
+        '018@1-80:16',
+        '019|',
+        '019@1-80:16',
+        '020|',
+        '020@1-80:16',
+        '021|',
+        '021@1-80:16',
+        '022|',
+        '022@1-80:16',
+        '023|',
+        '023@1-80:16',
+        '024|',
+        '024@1-80:16',
+        '025|',
+        '025@1-80:16',
+        'tui.dump.end',
+        'webapp.meta semantic=4 controls=1 grids=0 canvases=0',
+        'webapp.events handlers=1',
+        'webapp.entity &amp;=0026/5 &reg=00AE/4 &#x41;=0041/6 &#1114112;=FFFD/10 &#x80;=20AC/6 &hellip;=2026/8',
+        'webapp.render.end fixture=docs_article.html rows=25 runs=25',
+    ],
+    'news_list.html': [
+        'webapp.image kind=img src=wire-photo-missing.bmp state=missing native=0x0 fit=0x0 alt=wire photo unavailable',
+        'webapp.render.begin fixture=news_list.html cols=80 rows=25',
+        'tui.dump cols=80 from=1 to=25',
+        '001|',
+        '001@1-80:16',
+        '002|┌─[P4.NET/NEWS.80COL]──────────────────────────────────────────────────────────┐',
+        '002@1-80:14',
+        '003|├─Address:http://p4.local/news_list.html───────────────────────────────────────┤',
+        '003@1-80:14',
+        '004|│ P4 NEWS WIRE                                                                 │',
+        '004@1-80:14',
+        '005|│ ┌─  LATEST  ───────────────────────────────────────────────────────────────┐ │',
+        '005@1-80:14',
+        '006|│ 01  Renderer gets a CP437 frame mode                                         │',
+        '006@1-80:14',
+        '007|│ 02  Palette stays in sixteen colours                                         │',
+        '007@1-80:14',
+        '008|│ 03  Canvas joins the one DOM pass                                            │',
+        '008@1-80:14',
+        '009|│ └──────────────────────────────────────────────────────────────────────────┘ │',
+        '009@1-80:14',
+        '010|[wire photo unavailable]',
+        '010@1-24:7 25-80:16',
+        '011|Read story 01Story 02',
+        '011@1-21:11 22-80:16',
+        '012|[ OK ]',
+        '012@1-6:7 7-80:16',
+        '013|│ STATUS Online | 3 stories | no network                                       │',
+        '013@1-80:14',
+        '014|├─READY | 3 stories | 2 links | F1 help────────────────────────────────────────┤',
+        '014@1-80:14',
+        '015|└──────────────────────────────────────────────────────────────────────────────┘',
+        '015@1-80:14',
+        '016|',
+        '016@1-80:16',
+        '017|',
+        '017@1-80:16',
+        '018|',
+        '018@1-80:16',
+        '019|',
+        '019@1-80:16',
+        '020|',
+        '020@1-80:16',
+        '021|',
+        '021@1-80:16',
+        '022|',
+        '022@1-80:16',
+        '023|',
+        '023@1-80:16',
+        '024|',
+        '024@1-80:16',
+        '025|',
+        '025@1-80:16',
+        'tui.dump.end',
+        'webapp.meta semantic=4 controls=1 grids=0 canvases=0',
+        'webapp.events handlers=1',
+        'webapp.entity &amp;=0026/5 &reg=00AE/4 &#x41;=0041/6 &#1114112;=FFFD/10 &#x80;=20AC/6 &hellip;=2026/8',
+        'webapp.render.end fixture=news_list.html rows=25 runs=25',
+    ],
+    'search_results.html': [
+        'webapp.image kind=img src=thumb-missing.bmp state=missing native=0x0 fit=0x0 alt=thumbnail unavailable',
+        'webapp.render.begin fixture=search_results.html cols=80 rows=25',
+        'tui.dump cols=80 from=1 to=25',
+        '001|',
+        '001@1-80:16',
+        '002|┌─[P4.NET/SEARCH.80COL]────────────────────────────────────────────────────────┐',
+        '002@1-80:14',
+        '003|├─Address:http://p4.local/search_results.html──────────────────────────────────┤',
+        '003@1-80:14',
+        '004|│ SEARCH RESULTS FOR "DOS"                                                     │',
+        '004@1-80:14',
+        '005|│ ┌─  MATCHES 1-3 OF 3  ─────────────────────────────────────────────────────┐ │',
+        '005@1-80:14',
+        '006|│ 1  DOS browser / one renderer / 80 cols                                      │',
+        '006@1-80:14',
+        '007|│ 2  CP437 panels and a status line                                            │',
+        '007@1-80:14',
+        '008|│ 3  DOS palette in sixteen colours                                            │',
+        '008@1-80:14',
+        '009|│ └──────────────────────────────────────────────────────────────────────────┘ │',
+        '009@1-80:14',
+        '010|[thumbnail unavailable]',
+        '010@1-23:7 24-80:16',
+        '011|Open result 1Result 2',
+        '011@1-21:11 22-80:16',
+        '012|[ OK ]',
+        '012@1-6:7 7-80:16',
+        '013|│ STATUS Done | 3 hits | 0 ms                                                  │',
+        '013@1-80:14',
+        '014|├─READY | 3 results | 2 links | F1 help────────────────────────────────────────┤',
+        '014@1-80:14',
+        '015|└──────────────────────────────────────────────────────────────────────────────┘',
+        '015@1-80:14',
+        '016|',
+        '016@1-80:16',
+        '017|',
+        '017@1-80:16',
+        '018|',
+        '018@1-80:16',
+        '019|',
+        '019@1-80:16',
+        '020|',
+        '020@1-80:16',
+        '021|',
+        '021@1-80:16',
+        '022|',
+        '022@1-80:16',
+        '023|',
+        '023@1-80:16',
+        '024|',
+        '024@1-80:16',
+        '025|',
+        '025@1-80:16',
+        'tui.dump.end',
+        'webapp.meta semantic=4 controls=1 grids=0 canvases=0',
+        'webapp.events handlers=1',
+        'webapp.entity &amp;=0026/5 &reg=00AE/4 &#x41;=0041/6 &#1114112;=FFFD/10 &#x80;=20AC/6 &hellip;=2026/8',
+        'webapp.render.end fixture=search_results.html rows=25 runs=25',
+    ],
+    'product_detail.html': [
+        'webapp.image kind=img src=pixel.bmp state=resized native=32x4 fit=32x2 alt=P4 badge',
+        'webapp.render.begin fixture=product_detail.html cols=80 rows=25',
+        'tui.dump cols=80 from=1 to=25',
+        '001|',
+        '001@1-80:16',
+        '002|┌─[P4.NET/PRODUCT.80COL]───────────────────────────────────────────────────────┐',
+        '002@1-80:14',
+        '003|├─Address:http://p4.local/product_detail.html──────────────────────────────────┤',
+        '003@1-80:14',
+        '004|│ P4 TERMINAL MODEL 80                                                         │',
+        '004@1-80:14',
+        '005|│ ┌─  SPECIFICATION  ────────────────────────────────────────────────────────┐ │',
+        '005@1-80:14',
+        '006|│ Display   80 x 25 cell grid                                                  │',
+        '006@1-80:14',
+        '007|│ Colours   16 entry DOS palette                                               │',
+        '007@1-80:14',
+        '008|│ Input     keyboard and touch                                                 │',
+        '008@1-80:14',
+        '009|│ └──────────────────────────────────────────────────────────────────────────┘ │',
+        '009@1-80:14',
+        '010|+--------------------------------+',
+        '010@1-34:7 35-80:16',
+        '011||    ....========XXXX    ....====|',
+        '011@1-1:7 2-9:0 10-13:6 14-17:3 18-21:7 22-29:0 30-33:6 34-34:7 35-80:16',
+        '012||========XXXX    ....========XXXX|',
+        '012@1-1:7 2-5:6 6-9:3 10-13:7 14-21:0 22-25:6 26-29:3 30-34:7 35-80:16',
+        '013|+--------------------------------+',
+        '013@1-34:7 35-80:16',
+        '014|',
+        '014@1-80:16',
+        '015|│ Price: 80 credits  |  in stock                                               │',
+        '015@1-80:14',
+        '016|Order nowCompare',
+        '016@1-16:11 17-80:16',
+        '017|[ OK ]',
+        '017@1-6:7 7-80:16',
+        '018|│ STATUS Available | offline catalogue                                         │',
+        '018@1-80:14',
+        '019|├─READY | product detail | 2 links | F1 help───────────────────────────────────┤',
+        '019@1-80:14',
+        '020|└──────────────────────────────────────────────────────────────────────────────┘',
+        '020@1-80:14',
+        '021|',
+        '021@1-80:16',
+        '022|',
+        '022@1-80:16',
+        '023|',
+        '023@1-80:16',
+        '024|',
+        '024@1-80:16',
+        '025|',
+        '025@1-80:16',
+        'tui.dump.end',
+        'webapp.meta semantic=4 controls=1 grids=0 canvases=0',
+        'webapp.events handlers=1',
+        'webapp.entity &amp;=0026/5 &reg=00AE/4 &#x41;=0041/6 &#1114112;=FFFD/10 &#x80;=20AC/6 &hellip;=2026/8',
+        'webapp.render.end fixture=product_detail.html rows=25 runs=25',
+    ],
+    'login_form.html': [
+        'webapp.render.begin fixture=login_form.html cols=80 rows=25',
+        'tui.dump cols=80 from=1 to=25',
+        '001|',
+        '001@1-80:16',
+        '002|┌─[P4.NET/LOGIN.80COL]─────────────────────────────────────────────────────────┐',
+        '002@1-80:14',
+        '003|├─Address:http://p4.local/login_form.html──────────────────────────────────────┤',
+        '003@1-80:14',
+        '004|│ SIGN IN TO P4 NET                                                            │',
+        '004@1-80:14',
+        '005|│ ┌─  CREDENTIALS  ──────────────────────────────────────────────────────────┐ │',
+        '005@1-80:14',
+        '006|User:[ada]',
+        '006@1-10:7 11-80:16',
+        '007|[hidden][x]remember',
+        '007@1-19:7 20-80:16',
+        '008|│ └──────────────────────────────────────────────────────────────────────────┘ │',
+        '008@1-80:14',
+        '009|',
+        '009@1-80:16',
+        '010|[ Sign in ]Reset password',
+        '010@1-11:7 12-25:11 26-80:16',
+        '011|│ RESULT: NOT SIGNED IN YET                                                    │',
+        '011@1-80:14',
+        '012|│ STATUS Secure | offline | no network                                         │',
+        '012@1-80:14',
+        '013|├─READY | sign in | 1 handler | F1 help────────────────────────────────────────┤',
+        '013@1-80:14',
+        '014|└──────────────────────────────────────────────────────────────────────────────┘',
+        '014@1-80:14',
+        '015|',
+        '015@1-80:16',
+        '016|',
+        '016@1-80:16',
+        '017|',
+        '017@1-80:16',
+        '018|',
+        '018@1-80:16',
+        '019|',
+        '019@1-80:16',
+        '020|',
+        '020@1-80:16',
+        '021|',
+        '021@1-80:16',
+        '022|',
+        '022@1-80:16',
+        '023|',
+        '023@1-80:16',
+        '024|',
+        '024@1-80:16',
+        '025|',
+        '025@1-80:16',
+        'tui.dump.end',
+        'webapp.meta semantic=4 controls=5 grids=0 canvases=0',
+        'webapp.events handlers=1',
+        'webapp.entity &amp;=0026/5 &reg=00AE/4 &#x41;=0041/6 &#1114112;=FFFD/10 &#x80;=20AC/6 &hellip;=2026/8',
+        'webapp.render.end fixture=login_form.html rows=25 runs=25',
+    ],
+    'status_dashboard.html': [
+        'webapp.image kind=canvas src=gauge state=resized native=64x8 fit=60x3 alt=-',
+        'webapp.render.begin fixture=status_dashboard.html cols=80 rows=25',
+        'tui.dump cols=80 from=1 to=25',
+        '001|',
+        '001@1-80:16',
+        '002|┌─[P4.NET/STATUS.80COL]────────────────────────────────────────────────────────┐',
+        '002@1-80:14',
+        '003|├─Address:http://p4.local/status_dashboard.html────────────────────────────────┤',
+        '003@1-80:14',
+        '004|│ NETWORK STATUS BOARD                                                         │',
+        '004@1-80:14',
+        '005|',
+        '005@1-80:16',
+        '006|┌NODES 5───────────┐                    ┌LOAD 0.42────────┐',
+        '006@1-20:11 21-40:16 41-59:11 60-80:16',
+        '007|│ ┌─  SIGNAL  ───────────────────────────────────────────────────────────────┐ │',
+        '007@1-80:14',
+        '008|+------------------------------------------------------------+',
+        '008@1-62:7 63-80:16',
+        '009||==============================XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX|',
+        '009@1-1:7 2-31:12 32-61:11 62-62:7 63-80:16',
+        '010||==============================XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX|',
+        '010@1-1:7 2-31:12 32-61:11 62-62:7 63-80:16',
+        '011||==============================XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX|',
+        '011@1-1:7 2-31:12 32-61:11 62-62:7 63-80:16',
+        '012|+------------------------------------------------------------+',
+        '012@1-62:7 63-80:16',
+        '013|',
+        '013@1-80:16',
+        '014|',
+        '014@1-80:16',
+        '015|│ └──────────────────────────────────────────────────────────────────────────┘ │',
+        '015@1-80:14',
+        '016|',
+        '016@1-80:16',
+        '017|NODE │ STATE │ MS',
+        '017@1-17:7 18-80:16',
+        '018|---------------------',
+        '018@1-21:7 22-80:16',
+        '019|alpha │ up │ 12',
+        '019@1-17:7 18-80:16',
+        '020|beta │ warn │ 97',
+        '020@1-17:7 18-80:16',
+        '021|',
+        '021@1-80:16',
+        '022|[ Refresh ]Full view',
+        '022@1-11:7 12-20:11 21-80:16',
+        '023|│ STATUS Online | 2 nodes | 24-hour view                                       │',
+        '023@1-80:14',
+        '024|├─READY | dashboard | 1 handler | F1 help──────────────────────────────────────┤',
+        '024@1-80:14',
+        '025|└──────────────────────────────────────────────────────────────────────────────┘',
+        '025@1-80:14',
+        'tui.dump.end',
+        'webapp.meta semantic=4 controls=1 grids=1 canvases=1',
+        'webapp.events handlers=1',
+        'webapp.entity &amp;=0026/5 &reg=00AE/4 &#x41;=0041/6 &#1114112;=FFFD/10 &#x80;=20AC/6 &hellip;=2026/8',
+        'webapp.canvas id=gauge w=64 h=8 pixel0=ff5555ff pixel1=55ffffff grad0=ff0000ff grad1=0000ffff round_corner=00 round_centre=ff shadow=ff0000ff',
+        'webapp.render.end fixture=status_dashboard.html rows=25 runs=25',
+    ],
+    'blog_thread.html': [
+        'webapp.image kind=img src=avatar-missing.bmp state=missing native=0x0 fit=0x0 alt=avatar unavailable',
+        'webapp.render.begin fixture=blog_thread.html cols=80 rows=25',
+        'tui.dump cols=80 from=1 to=25',
+        '001|',
+        '001@1-80:16',
+        '002|┌─[P4.NET/BLOG.80COL]──────────────────────────────────────────────────────────┐',
+        '002@1-80:14',
+        '003|├─Address:http://p4.local/blog_thread.html─────────────────────────────────────┤',
+        '003@1-80:14',
+        '004|│ THREAD: ONE RENDERER                                                         │',
+        '004@1-80:14',
+        '005|│ ┌─  POSTS 1-3  ────────────────────────────────────────────────────────────┐ │',
+        '005@1-80:14',
+        '006|│ ada    The grid is the interface.                                            │',
+        '006@1-80:14',
+        '007|│ bob    Agreed: one cascade, one pass.                                        │',
+        '007@1-80:14',
+        '008|│ cy     A 1990s face on modern markup.                                        │',
+        '008@1-80:14',
+        '009|│ └──────────────────────────────────────────────────────────────────────────┘ │',
+        '009@1-80:14',
+        '010|[avatar unavailable]',
+        '010@1-20:7 21-80:16',
+        '011|ReplyBoard',
+        '011@1-10:11 11-80:16',
+        '012|[ OK ]',
+        '012@1-6:7 7-80:16',
+        '013|│ STATUS Open | 3 posts | offline                                              │',
+        '013@1-80:14',
+        '014|├─READY | thread | 2 links | F1 help───────────────────────────────────────────┤',
+        '014@1-80:14',
+        '015|└──────────────────────────────────────────────────────────────────────────────┘',
+        '015@1-80:14',
+        '016|',
+        '016@1-80:16',
+        '017|',
+        '017@1-80:16',
+        '018|',
+        '018@1-80:16',
+        '019|',
+        '019@1-80:16',
+        '020|',
+        '020@1-80:16',
+        '021|',
+        '021@1-80:16',
+        '022|',
+        '022@1-80:16',
+        '023|',
+        '023@1-80:16',
+        '024|',
+        '024@1-80:16',
+        '025|',
+        '025@1-80:16',
+        'tui.dump.end',
+        'webapp.meta semantic=4 controls=1 grids=0 canvases=0',
+        'webapp.events handlers=1',
+        'webapp.entity &amp;=0026/5 &reg=00AE/4 &#x41;=0041/6 &#1114112;=FFFD/10 &#x80;=20AC/6 &hellip;=2026/8',
+        'webapp.render.end fixture=blog_thread.html rows=25 runs=25',
+    ],
+    'responsive_gallery.html': [
+        'webapp.image kind=img src=pixel.bmp state=resized native=32x4 fit=32x2 alt=P4 badge',
+        'webapp.image kind=img src=pixel.bmp state=resized native=32x4 fit=32x2 alt=deferred badge',
+        'webapp.image kind=img src=gallery-hero-missing.bmp state=missing native=32x4 fit=0x0 alt=hero unavailable',
+        'webapp.render.begin fixture=responsive_gallery.html cols=80 rows=25',
+        'tui.dump cols=80 from=1 to=25',
+        '001|',
+        '001@1-80:16',
+        '002|┌─[P4.NET/GALLERY.80COL]────────────────────────────────────────────────────────',
+        '002@1-80:14',
+        '003|├─Address:http://p4.local/responsive_gallery.html───────────────────────────────',
+        '003@1-80:14',
+        '004|│ RESPONSIVE IMAGE GALLERY',
+        '004@1-80:14',
+        '005|│',
+        '005@1-1:14 2-80:16',
+        '006|│ ┌─  SRCSET  ────────────────────────────────────────────────────────────────┐',
+        '006@1-80:14',
+        '007|│',
+        '007@1-1:14 2-80:16',
+        '008|+--------------------------------+',
+        '008@1-34:7 35-80:16',
+        '009||    ....========XXXX    ....====|',
+        '009@1-1:7 2-9:0 10-13:6 14-17:3 18-21:7 22-29:0 30-33:6 34-34:7 35-80:16',
+        '010||========XXXX    ....========XXXX|',
+        '010@1-1:7 2-5:6 6-9:3 10-13:7 14-21:0 22-25:6 26-29:3 30-34:7 35-80:16',
+        '011|+--------------------------------+',
+        '011@1-34:7 35-80:16',
+        '012|',
+        '012@1-80:16',
+        '013|│ └──────────────────────────────────────────────────────────────────────────┘ │',
+        '013@1-80:14',
+        '014|+--------------------------------+',
+        '014@1-34:7 35-80:16',
+        '015||    ....========XXXX    ....====|',
+        '015@1-1:7 2-9:0 10-13:6 14-17:3 18-21:7 22-29:0 30-33:6 34-34:7 35-80:16',
+        '016||========XXXX    ....========XXXX|',
+        '016@1-1:7 2-5:6 6-9:3 10-13:7 14-21:0 22-25:6 26-29:3 30-34:7 35-80:16',
+        '017|+--------------------------------+',
+        '017@1-34:7 35-80:16',
+        '018|',
+        '018@1-80:16',
+        '019|[hero unavailable]│ STATUS Offline | 3 sources | one sampler',
+        '019@1-18:7 19-80:14',
+        '020|│',
+        '020@1-1:14 2-80:16',
+        '021|[ Next ]Detail',
+        '021@1-8:7 9-14:11 15-80:16',
+        '022|├─READY | gallery | 1 handler | F1',
+        '022@1-35:14 36-80:16',
+        '023|help─────────────────────────────────────────┤',
+        '023@1-46:14 47-80:16',
+        '024|└──────────────────────────────────────────────────────────────────────────────┘',
+        '024@1-80:14',
+        '025|',
+        '025@1-80:16',
+        'tui.dump.end',
+        'webapp.meta semantic=4 controls=1 grids=0 canvases=0',
+        'webapp.events handlers=1',
+        'webapp.entity &amp;=0026/5 &reg=00AE/4 &#x41;=0041/6 &#1114112;=FFFD/10 &#x80;=20AC/6 &hellip;=2026/8',
+        'webapp.render.end fixture=responsive_gallery.html rows=25 runs=25',
+    ],
+    'picture_card.html': [
+        'webapp.image kind=background src=pixel.bmp state=ok native=32x4 fit=32x4 alt=-',
+        'webapp.image kind=img src=pixel.bmp state=resized native=32x4 fit=32x2 alt=source badge',
+        'webapp.render.begin fixture=picture_card.html cols=80 rows=25',
+        'tui.dump cols=80 from=1 to=25',
+        '001|',
+        '001@1-80:16',
+        '002|┌─[P4.NET/CARD.80COL]───────────────────────────────────────────────────────────',
+        '002@1-80:14',
+        '003|├─Address:http://p4.local/picture_card.html─────────────────────────────────────',
+        '003@1-80:14',
+        '004|│ PICTURE CARD / ONE IMAGE SINK',
+        '004@1-80:14',
+        '005|│',
+        '005@1-1:14 2-80:16',
+        '006|│ ┌─  PICTURE  ───────────────────────────────────────────────────────────────┐',
+        '006@1-80:14',
+        '007|│',
+        '007@1-1:14 2-80:16',
+        '008|+--------------------------------+',
+        '008@1-34:7 35-80:16',
+        '009||    ....========XXXX    ....====|',
+        '009@1-1:7 2-9:0 10-13:6 14-17:3 18-21:7 22-29:0 30-33:6 34-34:7 35-80:16',
+        '010||========XXXX    ....========XXXX|',
+        '010@1-1:7 2-5:6 6-9:3 10-13:7 14-21:0 22-25:6 26-29:3 30-34:7 35-80:16',
+        '011|+--------------------------------+',
+        '011@1-34:7 35-80:16',
+        '012|',
+        '012@1-80:16',
+        '013|',
+        '013@1-80:16',
+        '014|┌BACKGROUND 32x4─────────────────┐',
+        '014@1-34:11 35-80:16',
+        '015|│ └──────────────────────────────────────────────────────────────────────────┘ │',
+        '015@1-80:14',
+        '016|│ STATUS Offline | picture + backdrop | one palette                            │',
+        '016@1-80:14',
+        '017|[ Flip ]Docs',
+        '017@1-8:7 9-12:11 13-80:16',
+        '018|├─READY | card | 1 handler | F1 help───────────────────────────────────────────┤',
+        '018@1-80:14',
+        '019|└──────────────────────────────────────────────────────────────────────────────┘',
+        '019@1-80:14',
+        '020|',
+        '020@1-80:16',
+        '021|',
+        '021@1-80:16',
+        '022|',
+        '022@1-80:16',
+        '023|',
+        '023@1-80:16',
+        '024|',
+        '024@1-80:16',
+        '025|',
+        '025@1-80:16',
+        'tui.dump.end',
+        'webapp.meta semantic=4 controls=1 grids=0 canvases=0',
+        'webapp.events handlers=1',
+        'webapp.entity &amp;=0026/5 &reg=00AE/4 &#x41;=0041/6 &#1114112;=FFFD/10 &#x80;=20AC/6 &hellip;=2026/8',
+        'webapp.render.end fixture=picture_card.html rows=25 runs=25',
+    ],
+    'canvas_vga.html': [
+        'webapp.image kind=background src=pixel.bmp state=ok native=32x4 fit=32x4 alt=-',
+        'webapp.image kind=canvas src=vga state=resized native=64x8 fit=60x3 alt=-',
+        'webapp.image kind=img src=pixel.bmp state=resized native=32x4 fit=32x2 alt=indexed badge',
+        'webapp.render.begin fixture=canvas_vga.html cols=80 rows=25',
+        'tui.dump cols=80 from=1 to=25',
+        '001|',
+        '001@1-80:16',
+        '002|┌─[P4.NET/VGA.80COL]────────────────────────────────────────────────────────────',
+        '002@1-80:14',
+        '003|├─Address:http://p4.local/canvas_vga.html───────────────────────────────────────',
+        '003@1-80:14',
+        '004|│ INDEXED CANVAS / 256 COLOURS',
+        '004@1-80:14',
+        '005|│',
+        '005@1-1:14 2-80:16',
+        '006|',
+        '006@1-80:16',
+        '007|┌INDEX 320x200─┐                        ┌CELLS 80x25──┐',
+        '007@1-16:11 17-40:16 41-55:11 56-80:16',
+        '008|│ ┌─  CANVAS  ────────────────────────────────────────────────────────────────┐',
+        '008@1-80:14',
+        '009|│',
+        '009@1-1:14 2-80:16',
+        '010|+------------------------------------------------------------+',
+        '010@1-62:7 63-80:16',
+        '011||==============================XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX|',
+        '011@1-1:7 2-31:12 32-61:11 62-62:7 63-80:16',
+        '012||==============================XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX|',
+        '012@1-1:7 2-31:12 32-61:11 62-62:7 63-80:16',
+        '013||==============================XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX|',
+        '013@1-1:7 2-31:12 32-61:11 62-62:7 63-80:16',
+        '014|+------------------------------------------------------------+',
+        '014@1-62:7 63-80:16',
+        '015|',
+        '015@1-80:16',
+        '016|',
+        '016@1-80:16',
+        '017|+--------------------------------+',
+        '017@1-34:7 35-80:16',
+        '018||    ....========XXXX    ....====|',
+        '018@1-1:7 2-9:0 10-13:6 14-17:3 18-21:7 22-29:0 30-33:6 34-34:7 35-80:16',
+        '019||========XXXX    ....========XXXX|',
+        '019@1-1:7 2-5:6 6-9:3 10-13:7 14-21:0 22-25:6 26-29:3 30-34:7 35-80:16',
+        '020|+--------------------------------+',
+        '020@1-34:7 35-80:16',
+        '021|│ └──────────────────────────────────────────────────────────────────────────┘ │',
+        '021@1-80:14',
+        '022|│ STATUS Offline | one quantiser | text stays 80x25',
+        '022@1-80:14',
+        '023|│',
+        '023@1-1:14 2-80:16',
+        '024|[ Paint ]Card',
+        '024@1-9:7 10-13:11 14-80:16',
+        '025|├─READY | indexed | 1 handler | F1 help───────────────────────────────────────┤',
+        '025@1-79:14 80-80:16',
+        'tui.dump.end',
+        'webapp.meta semantic=4 controls=1 grids=1 canvases=1',
+        'webapp.events handlers=1',
+        'webapp.entity &amp;=0026/5 &reg=00AE/4 &#x41;=0041/6 &#1114112;=FFFD/10 &#x80;=20AC/6 &hellip;=2026/8',
+        'webapp.canvas id=vga w=64 h=8 pixel0=ff5555ff pixel1=55ffffff grad0=ff0000ff grad1=0000ffff round_corner=00 round_centre=ff shadow=ff0000ff',
+        'webapp.render.end fixture=canvas_vga.html rows=25 runs=25',
+    ],
 }
 
 RUN_ITEM_RE = re.compile(r"^(\d+)-(\d+):(\d+)$")
@@ -399,6 +1030,8 @@ WIRING_PATHS = {
     "tui": ROOT / "components" / "tui" / "tui.c",
     "modal": ROOT / "components" / "modal" / "modal_surf.h",
     "shell": ROOT / "components" / "command" / "command.c",
+    "browserapi": ROOT / "components" / "browser" / "include" / "browser.h",
+    "browsercache": ROOT / "components" / "browser" / "src" / "browser_cache.c",
 }
 
 
@@ -519,10 +1152,53 @@ EXPECTED_HEADINGS = {
     "dashboard.html": ("LIVE DASHBOARD", "NODE", "STATE", "TRAFFIC"),
     "article.html": ("THE DOS BROWSER REVISITED", "NEXT:"),
     "form.html": ("ACCOUNT SETTINGS", "RESULT: NOT SAVED YET"),
+    "docs_article.html": ("P4 GUIDE: DOM RENDERER", "OVERVIEW",
+                          "STATUS Documented", "READY"),
+    "news_list.html": ("P4 NEWS WIRE", "LATEST", "3 stories", "READY"),
+    "search_results.html": ('SEARCH RESULTS FOR "DOS"', "MATCHES 1-3 OF 3",
+                            "3 hits", "READY"),
+    "product_detail.html": ("P4 TERMINAL MODEL 80", "SPECIFICATION",
+                            "Price: 80 credits", "READY"),
+    "login_form.html": ("SIGN IN TO P4 NET", "CREDENTIALS",
+                        "RESULT: NOT SIGNED IN YET", "READY"),
+    "status_dashboard.html": ("NETWORK STATUS BOARD", "SIGNAL", "NODE",
+                              "2 nodes", "READY"),
+    "blog_thread.html": ("THREAD: ONE RENDERER", "POSTS 1-3", "3 posts",
+                         "READY"),
+    "responsive_gallery.html": ("RESPONSIVE IMAGE GALLERY", "SRCSET",
+                                "STATUS Offline", "READY"),
+    "picture_card.html": ("PICTURE CARD / ONE IMAGE SINK", "PICTURE",
+                          "STATUS Offline", "READY"),
+    "canvas_vga.html": ("INDEXED CANVAS / 256 COLOURS", "CANVAS",
+                        "STATUS Offline", "READY"),
 }
 LINKED_TEXT = {
     "article.html": "Form",
     "form.html": "Cancel",
+    "docs_article.html": "API reference",
+    "news_list.html": "Read story 01",
+    "search_results.html": "Open result 1",
+    "product_detail.html": "Order now",
+    "login_form.html": "Reset password",
+    "status_dashboard.html": "Full view",
+    "blog_thread.html": "Reply",
+    "responsive_gallery.html": "Detail",
+    "picture_card.html": "Docs",
+    "canvas_vga.html": "Card",
+}
+# The image outcome each common-webpage proof must report. A missing outcome
+# (or a silently dropped image line) is a hard failure, not a quiet diff.
+REQUIRED_IMAGE_STATES = {
+    "docs_article.html": frozenset(("missing",)),
+    "news_list.html": frozenset(("missing",)),
+    "search_results.html": frozenset(("missing",)),
+    "product_detail.html": frozenset(("resized",)),
+    "login_form.html": frozenset(),
+    "status_dashboard.html": frozenset(("resized",)),
+    "blog_thread.html": frozenset(("missing",)),
+    "responsive_gallery.html": frozenset(("resized", "missing")),
+    "picture_card.html": frozenset(("ok", "resized")),
+    "canvas_vga.html": frozenset(("ok", "resized")),
 }
 
 
@@ -544,6 +1220,22 @@ def showcase_fails(result, fixture: str) -> List[str]:
             hwg.IMAGE_RE.match(line).group(1) for line in result.images
             if hwg.IMAGE_RE.match(line)}:
         fails.append("dashboard canvas outcome line was silently dropped")
+    if fixture in REQUIRED_IMAGE_STATES:
+        for state in sorted(REQUIRED_IMAGE_STATES[fixture]):
+            if state not in states:
+                fails.append("required image outcome %r was silently dropped"
+                             % state)
+        if fixture in ("status_dashboard.html", "canvas_vga.html") and \
+                "canvas" not in {
+                    hwg.IMAGE_RE.match(line).group(1) for line in result.images
+                    if hwg.IMAGE_RE.match(line)}:
+            fails.append("%s canvas outcome line was silently dropped" % fixture)
+        for line in result.images:
+            match = hwg.IMAGE_RE.match(line)
+            if match is not None and match.group(3) == "missing":
+                if match.group(8).strip() in ("", "-"):
+                    fails.append("missing image has no visible alt text: %s"
+                                 % line)
     return fails
 
 
@@ -600,7 +1292,148 @@ def static_wiring_checks(sources: Optional[Dict[str, str]] = None
     for constant in ("MODAL_KEY_PAGE_UP", "MODAL_KEY_PAGE_DOWN"):
         require("STATIC %s constant defined" % constant, "modal",
                 r"#define\s+" + constant + r"\b")
+
+    # Responsive/VGA/live wiring. STATIC only: this proves the one code path is
+    # present in the shipped source; it claims no board or live-network result.
+    require("STATIC browser uses the one dom_image selector", "commands",
+            r"dom_image_best_src\(")
+    require("STATIC browser registers responsive source aliases", "browsercache",
+            r"browser_image_alias_set\(")
+    require("STATIC browser raises image cap only after PSRAM probe", "browsercache",
+            r"browser_image_fetch_cap\(")
+    require("STATIC browser vga verb exists", "commands",
+            r"shell_text_equals_ignore_case\(argv\[1\], \"vga\"\)")
+    require("STATIC images and canvases share one gfx_vga blit", "commands",
+            r"browser_vga_blit_surface\(")
+    require("STATIC canvas snapshots use the same blit path", "commands",
+            r"browser_vga_blit_pixels\(")
+    require("STATIC VGA quantiser is gfx_vga_blit_rgb565", "commands",
+            r"gfx_vga_blit_rgb565\(")
+    require("STATIC browser live opt-in exists", "commands",
+            r"browser_live_load\(")
+    require("STATIC live opt-in names the P4_WIFI_LIVE board gate", "commands",
+            r"P4_WIFI_LIVE")
     return checks
+
+
+
+# ---------------------------------------------------------------------------
+# Host-side transport-failure emission fixtures. These are NOT HTML fixtures:
+# they are captured/forged emission vectors for the host gate only. Each one
+# records an honest rejection verdict AND a degraded render. The gate's job is
+# to prove such an emission can never be published as a green proof page.
+# ---------------------------------------------------------------------------
+TRANSPORT_CASES: Dict[str, Tuple[str, str]] = {
+    "oversize_body": ("body_too_large", "tiny"),
+    "404_with_body": ("status_404_with_body", "tiny"),
+    "gzip_bytes": ("gzip_payload", "tiny"),
+    "non_html_mime": ("mime_not_html", "tiny"),
+    "unsupported_charset": ("charset_unsupported", "tiny"),
+    "too_many_redirects": ("redirect_limit", "tiny"),
+    "blank_render": ("blank_render", "blank"),
+    "table_overflow": ("table_overflow", "overflow"),
+}
+
+
+def _transport_emission(case: str) -> str:
+    """Build the degraded-render emission for one host-side transport case."""
+    reason, kind = TRANSPORT_CASES[case]
+    if kind == "blank":
+        rows = ["%03d|" % i for i in range(1, 26)]
+        runs = ["%03d@1-80:16" % i for i in range(1, 26)]
+    elif kind == "overflow":
+        rows = ["%03d|" % i for i in range(1, 26)]
+        rows[4] = "005|TABLE " + "X" * 84
+        runs = ["%03d@1-80:16" % i for i in range(1, 26)]
+    else:
+        rows = ["001|FETCH FAILED", "002|"]
+        runs = ["001@1-13:12", "002@1-80:16"]
+    body = ["webapp.transport verdict=reject reason=%s source=host" % reason]
+    body.append(hwg.BEGIN + " fixture=%s cols=80 rows=25" % case)
+    body.append(hwg.DUMP_HEAD + " 80 from=1 to=25")
+    for index, row in enumerate(rows):
+        body.append(row)
+        body.append(runs[index])
+    body.append(hwg.DUMP_END)
+    body.append("webapp.meta semantic=0 controls=0 grids=0 canvases=0")
+    body.append(hwg.END + " fixture=%s rows=%d runs=%d" % (case, len(rows), len(runs)))
+    return "\n".join(body) + "\n"
+
+
+def transport_fails(raw: str, case: str) -> List[str]:
+    """A transport-failure emission must be rejected, never published green."""
+    fails: List[str] = []
+    reason = TRANSPORT_CASES[case][0]
+    verdicts = [line for line in raw.splitlines()
+                if line.startswith("webapp.transport ")]
+    if len(verdicts) != 1:
+        fails.append("%s: expected exactly one transport verdict, got %d"
+                     % (case, len(verdicts)))
+        return fails
+    fields = hwg._kv(verdicts[0])
+    if fields.get("verdict") != "reject" or fields.get("reason") != reason:
+        fails.append("%s: wrong transport verdict %r" % (case, verdicts[0]))
+    try:
+        result = parse(raw, case)
+    except hwg.GateError as exc:
+        fails.append("%s: unreadable render: %s" % (case, exc))
+        return fails
+    degraded = shape_fails(result)
+    if not degraded:
+        fails.append("%s: transport failure rendered a publishable page" % case)
+    return fails
+
+
+# ---------------------------------------------------------------------------
+# OPTIONAL frozen cross-track contracts (W1 browser.open / W3 webapp.js).
+# These C tracks are not part of this worktree. A missing ELF or a missing
+# captured emission is an explicit SKIP with a reason - NEVER a fake PASS.
+# ---------------------------------------------------------------------------
+CROSS_TRACK_CONTRACTS: Dict[str, Tuple[str, str, Tuple[str, ...]]] = {
+    "browser.open (W1)": (
+        "test/host/build-wsl/host_browser_open.elf",
+        "browser.open.",
+        ("request=", "effective=", "verdict="),
+    ),
+    "webapp.js (W3)": (
+        "test/host/build-wsl/host_webapp_js.elf",
+        "webapp.js.",
+        ("engine=", "op=", "status="),
+    ),
+}
+
+
+def cross_track_contracts() -> List[Tuple[str, str, str]]:
+    """Return (track, PASS/FAIL/SKIP, evidence) for the two frozen contracts."""
+    rows: List[Tuple[str, str, str]] = []
+    for name, (elf_rel, prefix, required) in CROSS_TRACK_CONTRACTS.items():
+        elf = ROOT / elf_rel
+        captured = elf.with_suffix(".emission.txt")
+        if not elf.is_file():
+            rows.append((name, "SKIP",
+                         "host ELF %s is absent in this worktree (C track not landed)"
+                         % elf_rel))
+            continue
+        if not captured.is_file():
+            rows.append((name, "SKIP",
+                         "captured emission %s is absent (no frozen verdict line)"
+                         % captured.relative_to(ROOT)))
+            continue
+        text = captured.read_text(encoding="utf-8", errors="replace")
+        lines = [line for line in text.splitlines() if line.startswith(prefix)]
+        if not lines:
+            rows.append((name, "FAIL",
+                         "ELF present but no %r verdict line in %s"
+                         % (prefix, captured.name)))
+            continue
+        missing = [key for key in required if not any(key in line for line in lines)]
+        if missing:
+            rows.append((name, "FAIL",
+                         "frozen verdict line lacks %s" % ", ".join(missing)))
+            continue
+        rows.append((name, "PASS",
+                     "%d verdict line(s) from %s" % (len(lines), captured.name)))
+    return rows
 
 
 # ---------------------------------------------------------------------------
@@ -613,9 +1446,15 @@ def evaluate(raw: str, fixture: str) -> int:
     fails = shape_fails(result)
     fails += wiki_fails(result) if fixture == "wiki_esp32.html" \
         else showcase_fails(result, fixture)
+    if fixture in COMMON_WEB_FIXTURES:
+        fails.extend(hwg.check_emission_order(raw, fixture))
+        fails.extend(hwg.check_render_contract(raw, result))
     if fails:
         raise GateError("%s: %s" % (fixture, "; ".join(fails)))
-    return len(result.rows) + len(result.runs) + len(result.images) + 1
+    extra = 1 + len(REQUIRED_IMAGE_STATES.get(fixture, ()))
+    if fixture in COMMON_WEB_FIXTURES:
+        extra += 2  # forward-order + palette/inventory contract checks
+    return len(result.rows) + len(result.runs) + len(result.images) + extra
 
 
 def renderer_output(renderer: Path, fixture: str) -> str:
@@ -650,8 +1489,14 @@ def run_gate(renderer: Path) -> int:
     assertions += len(wiring)
     print("browser gate: %d fixture(s), %d assertion(s), %d static wiring "
           "check(s) -> OK" % (len(FIXTURES), assertions, len(wiring)))
+    for track, status, evidence in cross_track_contracts():
+        print("  [%s] OPTIONAL cross-track %s (%s)" % (status, track, evidence))
+        if status == "FAIL":
+            raise GateError("cross-track contract failed: %s (%s)"
+                            % (track, evidence))
     print("NOTE: static wiring is NOT runtime device proof; live HTTPS, full "
-          "page, real LVGL input and glass taps remain DEVICE-ONLY.")
+          "page, real LVGL input and glass taps remain DEVICE-ONLY. "
+          "A cross-track SKIP is not a PASS.")
     return 0
 
 
@@ -743,6 +1588,141 @@ def self_test() -> int:
                          if not item[1]],
                 checks, "tui_link_register")
 
+
+    # Seven project-authored common-webpage fixtures: exact baselines in BOTH
+    # stores, plus six red canaries each. Every mutation is driven through the
+    # same assertion functions that --check uses on the real renderer output.
+    def check_distinct_emissions(emissions: Dict[str, List[str]]) -> List[str]:
+        fails: List[str] = []
+        names = sorted(emissions)
+        for index, name in enumerate(names):
+            for other in names[index + 1:]:
+                if list(emissions[name]) == list(emissions[other]):
+                    fails.append("%s and %s are the same screen "
+                                 "(duplicate signature)" % (name, other))
+        return fails
+
+    committed = {
+        fixture: [line.rstrip() for line in
+                  (FIXTURE_DIR / "baseline" / (fixture[:-5] + ".txt"))
+                  .read_text(encoding="utf-8").splitlines()[1:]
+                  if line.strip()]
+        for fixture in COMMON_WEB_FIXTURES
+    }
+    for fixture in COMMON_WEB_FIXTURES:
+        good_lines = BASELINES[fixture]
+        checks.append(("%s baseline stores agree" % fixture,
+                       list(good_lines) == committed[fixture]))
+
+        def rejects(mutated: List[str], needle: str, fixture: str = fixture) -> bool:
+            raw = "\n".join(mutated) + "\n"
+
+            def run():
+                try:
+                    result = parse(raw, fixture)
+                except hwg.GateError as exc:
+                    return [str(exc)]
+                return (shape_fails(result) + showcase_fails(result, fixture) +
+                        hwg.check_emission_order(raw, fixture) +
+                        hwg.check_render_contract(raw, result))
+            found: List[bool] = []
+            _expect_red(fixture, run, found, needle)
+            return found[0][1] if found else False
+
+        def mutate_flatten(lines: List[str], needle: str) -> List[str]:
+            out = list(lines)
+            for i, line in enumerate(out):
+                if re.match(r"^\d{3}\|", line) and needle in line:
+                    out[i + 1] = "%s@1-80:16" % line[:3]
+                    break
+            return out
+
+        def mutate_tofu(lines: List[str]) -> List[str]:
+            out = list(lines)
+            for i, line in enumerate(out):
+                if line.startswith("004|"):
+                    out[i] = line.replace("│", "\u25a1", 1)
+                    break
+            return out
+
+        def mutate_reverse(lines: List[str]) -> List[str]:
+            out = list(lines)
+            for i, line in enumerate(out):
+                for lo, hi in (("001", "003"), ("003", "001")):
+                    if line.startswith(lo + "|"):
+                        out[i] = hi + "|" + line[4:]
+                        break
+                    if line.startswith(lo + "@"):
+                        out[i] = hi + "@" + line[4:]
+                        break
+            return out
+
+        heading = EXPECTED_HEADINGS[fixture][0]
+        no_heading = [line.replace(heading, "XXXXXXXX") for line in good_lines]
+        link = LINKED_TEXT[fixture]
+        uncoloured = mutate_flatten(good_lines, link)
+        reversed_order = mutate_reverse(good_lines)
+        tofu = mutate_tofu(good_lines)
+        checks.append(("%s dropped heading rejected" % fixture,
+                       rejects(no_heading, "not emitted")))
+        checks.append(("%s uncoloured anchor rejected" % fixture,
+                       rejects(uncoloured, "bright-cyan")))
+        checks.append(("%s reversed document order rejected" % fixture,
+                       rejects(reversed_order, "ascending")))
+        checks.append(("%s tofu glyph rejected" % fixture,
+                       rejects(tofu, "tofu")))
+        checks.append(("%s duplicate signature rejected" % fixture,
+                       any("same screen" in item for item in
+                           check_distinct_emissions(
+                               {fixture: list(good_lines),
+                                "clone.html": list(good_lines)}))))
+
+        if any(line.startswith(hwg.IMAGE) for line in good_lines):
+            no_image = [line for line in good_lines
+                        if not line.startswith(hwg.IMAGE)]
+            checks.append(("%s dropped image line rejected" % fixture,
+                           rejects(no_image, "silently dropped")))
+        else:
+            no_handler = [line for line in good_lines
+                          if not line.startswith("webapp.events ")]
+            checks.append(("%s dropped handler report rejected" % fixture,
+                           rejects(no_handler, "handler report")))
+
+    clean_page = list(BASELINES["docs_article.html"])
+    checks.append(("distinct common-webpage emissions accepted",
+                   not check_distinct_emissions({
+                       f: list(BASELINES[f]) for f in COMMON_WEB_FIXTURES})))
+    checks.append(("duplicate signature rejected",
+                   any("same screen" in item for item in check_distinct_emissions(
+                       {"docs_article.html": clean_page,
+                        "news_list.html": clean_page}))))
+
+    # Transport failures: each emission must be rejected, and removing the
+    # honest verdict or replacing the degraded render with a clean page must
+    # go red. These never become publishable green fixtures.
+    for case in TRANSPORT_CASES:
+        raw = _transport_emission(case)
+        checks.append(("%s: honest rejection recorded (no false green)" % case,
+                       not transport_fails(raw, case)))
+        no_verdict = "\n".join(line for line in raw.splitlines()
+                               if not line.startswith("webapp.transport ")) + "\n"
+        _expect_red("%s: dropped transport verdict rejected" % case,
+                    lambda raw=no_verdict, case=case: transport_fails(raw, case),
+                    checks, "verdict")
+        clean_lines = []
+        for line in BASELINES["docs_article.html"]:
+            line = line.replace("docs_article.html", case)
+            if re.match(r"^\d{3}\|", line) and len(line) > 84:
+                line = line[:84]  # keep the synthetic row inside 80 columns
+            clean_lines.append(line)
+        clean_with_verdict = (
+            "webapp.transport verdict=reject reason=%s source=host\n"
+            % TRANSPORT_CASES[case][0] + "\n".join(clean_lines) + "\n")
+        _expect_red("%s: false green render rejected" % case,
+                    lambda raw=clean_with_verdict, case=case: transport_fails(
+                        raw, case),
+                    checks, "publishable")
+
     for name, ok in checks:
         print("  [%s] %s" % ("PASS" if ok else "FAIL", name))
     ok = bool(checks) and all(item[1] for item in checks)
@@ -773,9 +1753,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.self_test:
-            return self_test()
+            rc = self_test()
+            found, total = HWC.self_test(ROOT)
+            return 0 if rc == 0 and found == total else 1
         if args.print_baselines:
             return print_baselines()
+        found, total = HWC.check(ROOT, "browser")
+        if found != total:
+            raise GateError("browser source-contract: %d/%d capability contract(s)"
+                            % (found, total))
         return run_gate(args.renderer.resolve())
     except GateError as exc:
         print("browser gate: FAIL - %s" % exc, file=sys.stderr)

@@ -77,6 +77,11 @@ static networking_host_ops_t s_host_ops;
 static bluetooth_state_t s_bluetooth_state;
 
 #if CONFIG_BT_NIMBLE_ENABLED
+/* One HID decoder for both transports. Relative include keeps the dependency
+ * explicit without a second BLE stack or a forked parser; a patch request asks
+ * the integrator to declare `usb` in this component's REQUIRES. */
+#include "../usb/usb_hid_layout.h"
+
 static esp_err_t bluetooth_start_scan(void);
 static esp_err_t bluetooth_start_advertising_ex(bool connectable);
 static esp_err_t bluetooth_ensure_ready(void);
@@ -105,6 +110,15 @@ typedef struct {
     bool mouse_echo;                /**< Report BLE mouse motion to the transcript. */
     int32_t mouse_x;                /**< Accumulated X (echo only). */
     int32_t mouse_y;                /**< Accumulated Y (echo only). */
+    /* Gamepad path: the report map is parsed by the ONE decoder in usb_hid_layout.c. */
+    uint16_t report_map_handle;     /**< HID Report Map characteristic (0x2A4B). */
+    uint16_t protocol_mode_handle;  /**< HID Protocol Mode characteristic (0x2A4E). */
+    bool report_map_read;           /**< Report map read attempted this link. */
+    uint8_t report_map[256];        /**< Bounded report-map bytes from BLE. */
+    size_t report_map_len;
+    usb_gamepad_layout_t gamepad_layout;
+    bool gamepad;                   /**< Report map decoded as a game controller. */
+    unsigned gamepad_index;         /**< Stable app slot (APP_GAMEPAD_MAX = none). */
 } ble_hid_state_t;
 
 static ble_hid_state_t s_ble_hid;
@@ -175,6 +189,15 @@ static int bluetooth_disc_dsc_cb(uint16_t conn_handle,
                                   void *arg);
 static void bluetooth_hid_cleanup(void);
 static void bluetooth_process_hid_characteristics(uint16_t conn_handle);
+
+/** Forward declarations for the gamepad report-map path. The bytes are fed to
+ *  the SAME decoder USB uses; BLE never owns a second gamepad parser. */
+/* ble_gattc_read_long uses ble_gatt_attr_fn (no attr_handle argument). */
+static int bluetooth_hid_map_read_cb(uint16_t conn_handle,
+                                     const struct ble_gatt_error *error,
+                                     struct ble_gatt_attr *attr, void *arg);
+static void bluetooth_hid_route_gamepad(const uint8_t *report, uint16_t len);
+static void bluetooth_hid_set_protocol(uint16_t conn_handle, uint8_t mode);
 
 /** HID Boot Keyboard report: 8 bytes, same format as USB HID boot protocol.
  *  Byte 0: modifier bitmask, byte 1: reserved, bytes 2-7: key codes. */
@@ -807,6 +830,13 @@ static void bluetooth_start_hid_discovery(uint16_t conn_handle)
     s_ble_hid.report_ccc_handle = 0;
     s_ble_hid.boot_kbd_inp_handle = 0;
     s_ble_hid.boot_mouse_inp_handle = 0;
+    s_ble_hid.report_map_handle = 0;
+    s_ble_hid.protocol_mode_handle = 0;
+    s_ble_hid.report_map_read = false;
+    s_ble_hid.report_map_len = 0;
+    memset(&s_ble_hid.gamepad_layout, 0, sizeof(s_ble_hid.gamepad_layout));
+    s_ble_hid.gamepad = false;
+    s_ble_hid.gamepad_index = APP_GAMEPAD_MAX;
     s_ble_hid.hid_service_found = false;
 
     rc = ble_gattc_disc_svc_by_uuid(conn_handle, &hid_svc_uuid.u,
@@ -952,10 +982,10 @@ static int bluetooth_gap_event(struct ble_gap_event *event, void *arg)
 
     case BLE_GAP_EVENT_NOTIFY_RX: {
         /* A HID report (or other notification) arrived from the connected
-         * device. Boot handles route by characteristic; the generic Report
-         * handle only counts when it is exactly one boot keyboard report
-         * (report-protocol devices need report-map parsing, which we do
-         * not do — those bytes are ignored rather than misread). */
+         * device. Boot handles route by characteristic. The generic Report
+         * handle is decoded by the ONE shared gamepad decoder when the Report
+         * Map identified a controller; otherwise only a boot keyboard report
+         * shape is accepted (unknown report bytes are ignored, not misread). */
         uint16_t attr_handle = event->notify_rx.attr_handle;
 
         if (s_chat.peer_connected &&
@@ -989,7 +1019,10 @@ static int bluetooth_gap_event(struct ble_gap_event *event, void *arg)
                 len = sizeof(data);
             }
             os_mbuf_copydata(event->notify_rx.om, 0, len, data);
-            if (attr_handle == s_ble_hid.boot_mouse_inp_handle) {
+            if (s_ble_hid.gamepad && attr_handle == s_ble_hid.report_char_handle) {
+                /* Same decoder as USB; no second parser, no fabricated state. */
+                bluetooth_hid_route_gamepad(data, len);
+            } else if (attr_handle == s_ble_hid.boot_mouse_inp_handle) {
                 if (len >= BLE_HID_BOOT_MOUSE_REPORT_LEN) {
                     bluetooth_hid_route_boot_mouse(data, len);
                 }
@@ -1263,6 +1296,11 @@ void bluetooth_status(void)
         bluetooth_appendf("  " SH_LBL "HID device:" SH_RST " " SH_VAL "%s" SH_RST " (" SH_VAL "%s" SH_RST ")\n",
                           s_ble_hid.name[0] != '\0' ? s_ble_hid.name : "(unnamed)",
                           s_ble_hid.address);
+        bluetooth_appendf("  " SH_LBL "HID gamepad:" SH_RST " %s slot=%u map=%s\n",
+                          s_ble_hid.gamepad ? "yes" : "no",
+                          s_ble_hid.gamepad_index < APP_GAMEPAD_MAX
+                              ? (unsigned)s_ble_hid.gamepad_index : 0u,
+                          s_ble_hid.gamepad_layout.valid ? "decoded" : "none");
     }
 #endif
 }
@@ -1565,12 +1603,14 @@ static int bluetooth_disc_chr_cb(uint16_t conn_handle,
         s_ble_hid.boot_mouse_inp_handle = chr->val_handle;
         bluetooth_appendf(SH_MUTE "bluetooth:" SH_RST " found Boot Mouse handle=%u\n", chr->val_handle);
         break;
-    case 0x2A4E: { /* Protocol Mode - set boot protocol */
-        uint8_t proto = 0x00;
-        (void)ble_gattc_write_flat(conn_handle, chr->val_handle,
-                                   &proto, sizeof(proto), NULL, NULL);
+    case 0x2A4B: /* HID Report Map: the ONE decoder reads this on BLE too */
+        s_ble_hid.report_map_handle = chr->val_handle;
+        bluetooth_appendf(SH_MUTE "bluetooth:" SH_RST " found HID Report Map handle=%u\n",
+                          chr->val_handle);
         break;
-    }
+    case 0x2A4E: /* Protocol Mode: decided after the report map is decoded */
+        s_ble_hid.protocol_mode_handle = chr->val_handle;
+        break;
     default:
         break;
     }
@@ -1582,6 +1622,25 @@ static int bluetooth_disc_chr_cb(uint16_t conn_handle,
 static void bluetooth_process_hid_characteristics(uint16_t conn_handle)
 {
     int rc;
+
+    /* Gamepads declare no boot report: read the Report Map once and feed the
+     * SAME decoder USB uses. Keyboard/mouse links simply continue to the boot
+     * subscription below when the map is absent or not a controller. */
+    if (s_ble_hid.report_map_handle != 0 && !s_ble_hid.report_map_read) {
+        s_ble_hid.report_map_read = true;
+        rc = ble_gattc_read_long(conn_handle, s_ble_hid.report_map_handle, 0,
+                                 bluetooth_hid_map_read_cb, NULL);
+        if (rc == 0) {
+            bluetooth_appendf(SH_MUTE "bluetooth:" SH_RST " reading HID Report Map\n");
+            return;
+        }
+        bluetooth_appendf(SH_WARN "bluetooth:" SH_RST " Report Map read failed (rc=%d)\n", rc);
+    }
+    if (s_ble_hid.report_map_handle == 0) {
+        /* Preserve the original keyboard/mouse behaviour: no report map means
+         * boot protocol from the start. */
+        bluetooth_hid_set_protocol(conn_handle, 0x00);
+    }
 
     /* Prefer HID Report Input (0x2A4D), fall back to Boot Keyboard Input (0x2A22),
      * then Boot Mouse Input (0x2A33). */
@@ -1621,6 +1680,92 @@ static void bluetooth_process_hid_characteristics(uint16_t conn_handle)
 
     s_ble_hid.discovery_state = 0;
     bluetooth_appendf(SH_WARN "bluetooth:" SH_RST " no usable HID input found\n");
+}
+
+/** Set HID Protocol Mode (1 = report, 0 = boot). Best effort: a device without
+ *  the characteristic keeps whatever mode it powered up in. */
+static void bluetooth_hid_set_protocol(uint16_t conn_handle, uint8_t mode)
+{
+    if (s_ble_hid.protocol_mode_handle != 0) {
+        (void)ble_gattc_write_flat(conn_handle, s_ble_hid.protocol_mode_handle,
+                                   &mode, sizeof(mode), NULL, NULL);
+    }
+}
+
+/** Report Map read completion. The bytes go to the ONE decoder shared with
+ *  USB; nothing here interprets axes or buttons. */
+static int bluetooth_hid_map_read_cb(uint16_t conn_handle,
+                                     const struct ble_gatt_error *error,
+                                     struct ble_gatt_attr *attr, void *arg)
+{
+    (void)arg;
+
+    if (error != NULL && error->status != 0 && error->status != BLE_HS_EDONE) {
+        bluetooth_appendf(SH_WARN "bluetooth:" SH_RST " Report Map read error=%d\n",
+                          error->status);
+        bluetooth_hid_set_protocol(conn_handle, 0x00);
+        bluetooth_process_hid_characteristics(conn_handle);
+        return 0;
+    }
+    if (attr != NULL && attr->om != NULL) {
+        uint16_t n = (uint16_t)OS_MBUF_PKTLEN(attr->om);
+
+        if (n > sizeof(s_ble_hid.report_map) - s_ble_hid.report_map_len) {
+            n = (uint16_t)(sizeof(s_ble_hid.report_map) - s_ble_hid.report_map_len);
+        }
+        if (n > 0) {
+            os_mbuf_copydata(attr->om, 0, n,
+                             s_ble_hid.report_map + s_ble_hid.report_map_len);
+            s_ble_hid.report_map_len += n;
+        }
+        return 0;
+    }
+
+    usb_gamepad_parse_layout(s_ble_hid.report_map, s_ble_hid.report_map_len,
+                             &s_ble_hid.gamepad_layout);
+    if (s_ble_hid.gamepad_layout.valid) {
+        unsigned index = app_gamepad_attach();
+
+        if (index >= APP_GAMEPAD_MAX) {
+            bluetooth_appendf(SH_WARN "bluetooth:" SH_RST
+                              " BLE gamepad refused: all %u slots busy\n",
+                              (unsigned)APP_GAMEPAD_MAX);
+        } else {
+            s_ble_hid.gamepad_index = index;
+            s_ble_hid.gamepad = true;
+            bluetooth_hid_set_protocol(conn_handle, 0x01);
+            bluetooth_appendf(SH_OK "bluetooth:" SH_RST
+                              " BLE gamepad identified at %s (%s)\n",
+                              s_ble_hid.address,
+                              s_ble_hid.name[0] != '\0' ? s_ble_hid.name : "(unnamed)");
+            if (s_ble_hid.report_char_handle != 0) {
+                s_ble_hid.dsc_char_handle = s_ble_hid.report_char_handle;
+                (void)ble_gattc_disc_all_dscs(conn_handle,
+                                              s_ble_hid.report_char_handle,
+                                              s_ble_hid.hid_service_end,
+                                              bluetooth_disc_dsc_cb, NULL);
+                return 0;
+            }
+        }
+    }
+    /* Not a controller (or no slots): the keyboard/mouse boot path is intact. */
+    bluetooth_hid_set_protocol(conn_handle, 0x00);
+    bluetooth_process_hid_characteristics(conn_handle);
+    return 0;
+}
+
+/** Route one BLE HID report through the ONE gamepad decoder, then to the
+ *  app-owned stable slot. A malformed report never marks a slot connected. */
+static void bluetooth_hid_route_gamepad(const uint8_t *report, uint16_t len)
+{
+    app_gamepad_t state;
+
+    if (!s_ble_hid.gamepad || s_ble_hid.gamepad_index >= APP_GAMEPAD_MAX) {
+        return;
+    }
+    if (usb_gamepad_decode_report(report, len, &s_ble_hid.gamepad_layout, &state)) {
+        app_gamepad_update(s_ble_hid.gamepad_index, &state);
+    }
 }
 
 /** Callback for descriptor discovery. Called once per descriptor. */
@@ -1808,6 +1953,16 @@ static void bluetooth_hid_cleanup(void)
     s_ble_hid.dsc_char_handle = 0;
     s_ble_hid.boot_kbd_inp_handle = 0;
     s_ble_hid.boot_mouse_inp_handle = 0;
+    s_ble_hid.report_map_handle = 0;
+    s_ble_hid.protocol_mode_handle = 0;
+    s_ble_hid.report_map_read = false;
+    s_ble_hid.report_map_len = 0;
+    if (s_ble_hid.gamepad_index < APP_GAMEPAD_MAX) {
+        app_gamepad_detach(s_ble_hid.gamepad_index);
+        s_ble_hid.gamepad_index = APP_GAMEPAD_MAX;
+    }
+    s_ble_hid.gamepad = false;
+    memset(&s_ble_hid.gamepad_layout, 0, sizeof(s_ble_hid.gamepad_layout));
     s_ble_hid.hid_service_found = false;
     s_ble_hid.notifications_enabled = false;
     s_ble_hid.discovery_state = 0;

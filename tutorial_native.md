@@ -6,7 +6,7 @@ cannot do: timing-critical loops, large data handling, direct use of a
 component API, or a polished LVGL surface. Native apps are linked into the
 firmware and run through the `applib` runtime and the native-app ABI.
 
-This tutorial covers the ABI and the runtime groups (firmware v1.6.0). For the
+This tutorial covers the ABI and the runtime groups (firmware v1.7.0). For the
 full function reference see [`API.md`](API.md) and [`SDK.md`](SDK.md); for the
 invariants you must obey see [`ai-context.md`](ai-context.md).
 

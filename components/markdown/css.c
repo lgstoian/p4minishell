@@ -1,4 +1,5 @@
 #include "css.h"
+#include "render_stats.h"
 #include "strutil.h"
 #include <string.h>
 #include <stdlib.h>
@@ -6,6 +7,16 @@
 
 static void skip_ws(const char **p) {
     while (**p && isspace((unsigned char)**p)) (*p)++;
+}
+
+/** Record a stylesheet drop once, through the shared bounded-drop counters. */
+static void css_record_drop(uint32_t rules, uint32_t at_rules)
+{
+    render_stats_t delta = {0};
+
+    delta.css_rules_dropped = rules;
+    delta.css_at_rules_skipped = at_rules;
+    render_stats_add(&delta);
 }
 
 int css_length_px(const char *value, int base)
@@ -38,7 +49,10 @@ static void add_rule(css_ruleset_t *rules, const char *selector,
     char quote = 0;
     const char *p;
 
-    if (!rules || rules->count >= CSS_MAX_RULES) return;
+    if (!rules || rules->count >= CSS_MAX_RULES) {
+        css_record_drop(1, 0);
+        return;
+    }
     rule = &rules->rules[rules->count];
     memset(rule, 0, sizeof(*rule));
     strncpy(rule->selector, selector, CSS_MAX_SELECTOR_LEN - 1);
@@ -177,53 +191,176 @@ void css_parse_inline(const char *style_attr, css_ruleset_t *rules) {
     }
 }
 
-void css_parse_block(const char *css_text, css_ruleset_t *rules) {
+/** Locate the next '{' or '}' outside a quoted string or a comment. A `}` in
+ *  a quoted `content` value or a CSS comment used to close a rule early and
+ *  shift every following rule into the wrong body. NULL at end of input. */
+static const char *css_next_brace(const char *p)
+{
+    char quote = 0;
+
+    while (*p != '\0') {
+        if (quote != 0) {
+            if (*p == '\\' && p[1] != '\0') { p += 2; continue; }
+            if (*p == quote) quote = 0;
+            p++;
+            continue;
+        }
+        if (p[0] == '/' && p[1] == '*') {
+            const char *comment_end = strstr(p + 2, "*/");
+
+            if (comment_end == NULL) return NULL;
+            p = comment_end + 2;
+            continue;
+        }
+        if (*p == '"' || *p == '\'') {
+            quote = *p++;
+            continue;
+        }
+        if (*p == '{' || *p == '}') return p;
+        p++;
+    }
+    return NULL;
+}
+
+/** Return the '}' matching the '{' at @p open by walking brace depth, ignoring
+ *  quoted strings and comments. NULL when the block is unterminated. */
+static const char *css_matching_brace(const char *open)
+{
+    int depth = 0;
+    const char *p = open;
+
+    while (*p != '\0') {
+        if (*p == '"' || *p == '\'') {
+            char quote = *p++;
+
+            while (*p != '\0') {
+                if (*p == '\\' && p[1] != '\0') { p += 2; continue; }
+                if (*p == quote) { p++; break; }
+                p++;
+            }
+            continue;
+        }
+        if (p[0] == '/' && p[1] == '*') {
+            const char *comment_end = strstr(p + 2, "*/");
+
+            if (comment_end == NULL) return NULL;
+            p = comment_end + 2;
+            continue;
+        }
+        if (*p == '{') depth++;
+        else if (*p == '}') {
+            depth--;
+            if (depth == 0) return p;
+        }
+        p++;
+    }
+    return NULL;
+}
+
+/** One stylesheet walk. @p depth bounds at-rule flattening so a hostile nested
+ *  @media chain cannot walk the command worker's stack. */
+static void css_parse_block_depth(const char *css_text, css_ruleset_t *rules,
+                                  int depth)
+{
+    const char *p;
+
     if (!css_text || !rules) return;
-    const char *p = css_text;
-    while (*p) {
+    p = css_text;
+    while (*p != '\0') {
+        const char *brace;
+        const char *close;
+        const char *end;
+        const char *decl;
+        size_t slen;
+        size_t blen;
+        char selector[CSS_MAX_SELECTOR_LEN] = {0};
+        char body[2048] = {0};
+
         skip_ws(&p);
         /* CSS comments are not rules: skip them (a comment before the first
          * selector otherwise becomes part of that selector and the rule is
          * silently lost). */
         if (p[0] == '/' && p[1] == '*') {
-            const char *end = strstr(p + 2, "*/");
-            p = (end != NULL) ? end + 2 : p + strlen(p);
+            const char *comment_end = strstr(p + 2, "*/");
+
+            p = (comment_end != NULL) ? comment_end + 2 : p + strlen(p);
             continue;
         }
-        if (!*p) break;
-        const char *brace = strchr(p, '{');
-        if (!brace) break;
-        char selector[CSS_MAX_SELECTOR_LEN] = {0};
-        size_t slen = brace - p;
+        if (*p == '\0') break;
+        brace = css_next_brace(p);
+        if (brace == NULL) break;
+        if (*brace == '}') { p = brace + 1; continue; }
+
+        end = brace;
+        while (end > p && isspace((unsigned char)end[-1])) end--;
+        while (p < end && isspace((unsigned char)*p)) p++;
+        slen = (size_t)(end - p);
         if (slen >= sizeof(selector)) slen = sizeof(selector) - 1;
         memcpy(selector, p, slen);
         selector[slen] = '\0';
-        char *s = selector + slen - 1;
-        while (s >= selector && isspace((unsigned char)*s)) *s-- = '\0';
-        s = selector;
-        while (*s && isspace((unsigned char)*s)) s++;
-        const char *close = strchr(brace + 1, '}');
-        if (!close) break;
-        char body[2048] = {0};
-        size_t blen = close - (brace + 1);
-        if (blen >= sizeof(body)) blen = sizeof(body) - 1;
-        memcpy(body, brace + 1, blen);
-        body[blen] = '\0';
-        const char *decl = body;
-        while (*decl) {
-            skip_ws(&decl);
-            const char *semicolon = strchr(decl, ';');
-            size_t len = semicolon ? (size_t)(semicolon - decl) : strlen(decl);
+
+        close = css_matching_brace(brace);
+        if (close == NULL) break;
+        blen = (size_t)(close - (brace + 1));
+
+        if (selector[0] == '@') {
+            const char *semi = memchr(p, ';', (size_t)(brace - p));
+            bool statement = (strncasecmp(selector, "@import", 7) == 0 ||
+                              strncasecmp(selector, "@charset", 8) == 0 ||
+                              strncasecmp(selector, "@namespace", 10) == 0);
+
+            css_record_drop(0, 1);
+            if (statement && semi != NULL) {
+                /* @import / @charset / @namespace have no block to flatten.
+                 * Skipping to the semicolon keeps the next real rule aligned;
+                 * a semicolon in an @media prelude is not a terminator. */
+                p = semi + 1;
+                continue;
+            }
+            if (depth < 4 && blen > 0) {
+                size_t copy = blen < sizeof(body) - 1 ? blen : sizeof(body) - 1;
+
+                memcpy(body, brace + 1, copy);
+                body[copy] = '\0';
+                /* The cascade has no media-query evaluation: flatten the
+                 * at-rule's inner rules into the one ruleset instead of
+                 * treating `}` of a nested block as the end of this one. */
+                css_parse_block_depth(body, rules, depth + 1);
+            }
+            p = close + 1;
+            continue;
+        }
+
+        {
+            size_t copy = blen < sizeof(body) - 1 ? blen : sizeof(body) - 1;
+
+            memcpy(body, brace + 1, copy);
+            body[copy] = '\0';
+        }
+        decl = body;
+        while (*decl != '\0') {
+            const char *semicolon;
             char d[512] = {0};
+            size_t len;
+
+            skip_ws(&decl);
+            if (*decl == '\0') break;
+            semicolon = strchr(decl, ';');
+            len = semicolon ? (size_t)(semicolon - decl) : strlen(decl);
             if (len >= sizeof(d)) len = sizeof(d) - 1;
             memcpy(d, decl, len);
             d[len] = '\0';
-            parse_declaration(rules, s, d);
+            parse_declaration(rules, selector, d);
             if (!semicolon) break;
             decl = semicolon + 1;
         }
         p = close + 1;
     }
+}
+
+void css_parse_block(const char *css_text, css_ruleset_t *rules)
+{
+    css_parse_block_depth(css_text, rules, 0);
 }
 
 /* ---- selector matching -------------------------------------------------

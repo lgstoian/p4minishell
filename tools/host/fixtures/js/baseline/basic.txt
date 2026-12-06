@@ -1,0 +1,8 @@
+# js-baseline-v1 fixture=basic
+webapp.js.script basic result=TOKEN_BASIC
+webapp.js.timer name=once fired=1 pending=0
+webapp.js.timer name=repeat fired=2 pending=1
+webapp.js.timer name=cancelled fired=0 pending=0
+webapp.js.event type=click fired=1 hit=1
+webapp.js.dom text=FETCH_OK title=TITLE_OK
+webapp.js.canvas digest=90be86a5

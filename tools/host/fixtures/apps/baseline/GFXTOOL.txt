@@ -8,6 +8,9 @@ W=toolkit
 [M-RICH-GFXTOOL-F] result=42
 [M-RICH-GFXTOOL-S] rev=tikloot count=2 pad=toolkit--- vals=p4,80
 [M-RICH-GFXTOOL-T] code=4 msg=errorlevel 4
+[M-VGA-GFXTOOL] mode=320x200 colors=256
+[M-VGA-GFXTOOL-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-GFXTOOL-DONE]
 [M-HOST-BATCH-DONE]
 exit: leaving this batch file (errorlevel 0)
 ERRORLEVEL 0

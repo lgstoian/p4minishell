@@ -35,6 +35,9 @@ extern bool gfx_canvas_is_open(void);
 extern uint16_t gfx_canvas_parse_color(const char *s, uint16_t fallback);
 
 static gfx3d_ctx_t *s_e3d = NULL;
+/* Opt-in 256-colour mode. Off by default: the RGB565 shade ramp and canvas
+ * path are byte-identical to earlier releases until `gfx3d vga on`. */
+static bool s_e3d_vga = false;
 
 /* ------------------------------------------------------------------------
  * Injected services: PSRAM-first bulk + the one DOS palette
@@ -66,6 +69,46 @@ static const gfx3d_ops_t s_e3d_ops = {
     e3d_dos_color,
     e3d_dos_nearest,
     NULL, /* no diagnostic sink on the firmware path */
+    NULL,
+};
+
+/* VGA palette ops for the SAME engine. No second rasterizer: the injected
+ * dos_color/dos_nearest pair is the only thing that changes, so the existing
+ * shade ramp is rebuilt from the 256-entry palette and gfx_surface_triangle()
+ * still draws every triangle. */
+static uint32_t e3d_vga_color(uint8_t index)
+{
+    return gfx_vga_default_palette(index);
+}
+
+static uint8_t e3d_vga_nearest(uint32_t rgb)
+{
+    uint32_t best = UINT32_MAX;
+    uint8_t best_idx = 0;
+    unsigned i;
+
+    for (i = 0; i < P4_CONFIG_VGA_PALETTE_ENTRIES; i++) {
+        uint32_t p = gfx_vga_default_palette(i);
+        int dr = (int)((rgb >> 16) & 0xFFu) - (int)((p >> 16) & 0xFFu);
+        int dg = (int)((rgb >> 8) & 0xFFu) - (int)((p >> 8) & 0xFFu);
+        int db = (int)(rgb & 0xFFu) - (int)(p & 0xFFu);
+        uint32_t d = (uint32_t)(dr * dr + dg * dg + db * db);
+
+        if (d < best) {
+            best = d;
+            best_idx = (uint8_t)i;
+            if (best == 0) break;
+        }
+    }
+    return best_idx;
+}
+
+static const gfx3d_ops_t s_e3d_vga_ops = {
+    e3d_alloc,
+    e3d_release,
+    e3d_vga_color,
+    e3d_vga_nearest,
+    NULL,
     NULL,
 };
 
@@ -128,7 +171,8 @@ bool shell_command_engine3d(int argc, char **argv)
             "       gfx3d mesh <name> <color 0..15> <nv> <x y z ...> <nf> <i j k ...> | "
             "draw <name> | rotate <x|y|z> <deg> | translate <x y z> | "
             "scale <x y z> | light <x y z> [ambient 0..256] | "
-            "mode <solid|wire> [cull|nocull] | clear [color] | stats | identity\n");
+            "mode <solid|wire> [cull|nocull] | clear [color] | stats | identity | "
+            "vga on|off\n");
         shell_transcript_appendf_ansi(
             "       All coordinates are integers in world units; gfx3d draws into the open "
             "gfx canvas - call `gfx show` to present.\n");
@@ -144,7 +188,8 @@ bool shell_command_engine3d(int argc, char **argv)
             return false;
         }
         s_e3d = (gfx3d_ctx_t *)p4heap_alloc_psram(sizeof(*s_e3d));
-        if (s_e3d == NULL || !gfx3d_init(s_e3d, &s_e3d_ops)) {
+        if (s_e3d == NULL ||
+            !gfx3d_init(s_e3d, s_e3d_vga ? &s_e3d_vga_ops : &s_e3d_ops)) {
             p4heap_free(s_e3d);
             s_e3d = NULL;
             shell_transcript_appendf_ansi(SH_ERR "gfx3d init: out of memory\n" SH_RST);
@@ -153,6 +198,27 @@ bool shell_command_engine3d(int argc, char **argv)
         }
         shell_transcript_appendf("gfx3d: engine ready (verts=%d tris=%d, PSRAM)\n",
                                  GFX3D_MAX_VERTS, GFX3D_MAX_TRIS);
+        batch_set_errorlevel(0);
+        return true;
+    }
+
+    if (shell_text_equals_ignore_case(argv[1], "vga")) {
+        /* Opt-in 256-colour shading. Only changes when no engine is open, so
+         * the injected shade ramp can never be built from a stale palette. */
+        if (argc == 2) {
+            shell_transcript_appendf("gfx3d: vga=%d\n", s_e3d_vga ? 1 : 0);
+            batch_set_errorlevel(0);
+            return true;
+        }
+        if (argc != 3 || s_e3d != NULL ||
+            (!shell_text_equals_ignore_case(argv[2], "on") &&
+             !shell_text_equals_ignore_case(argv[2], "off"))) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx3d vga: usage: gfx3d vga on|off (close the engine first)\n" SH_RST);
+            batch_set_errorlevel(2);
+            return false;
+        }
+        s_e3d_vga = shell_text_equals_ignore_case(argv[2], "on");
+        shell_transcript_appendf("gfx3d: vga=%d\n", s_e3d_vga ? 1 : 0);
         batch_set_errorlevel(0);
         return true;
     }
@@ -396,8 +462,9 @@ bool shell_command_engine3d(int argc, char **argv)
         gfx3d_mesh_t *mesh;
 
         if (!e3d_require_foreground() || !e3d_require_canvas()) return false;
-        if (argc != 3) {
-            shell_transcript_appendf_ansi(SH_ERR "gfx3d draw: usage: gfx3d draw <name>\n" SH_RST);
+        if ((argc != 3 && argc != 4) ||
+            (argc == 4 && !shell_text_equals_ignore_case(argv[3], "/vga"))) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx3d draw: usage: gfx3d draw <name> [/vga]\n" SH_RST);
             batch_set_errorlevel(2);
             return false;
         }
@@ -412,6 +479,22 @@ bool shell_command_engine3d(int argc, char **argv)
         gfx3d_projection(s_e3d, s_e3d->fovy_deg, s_e3d->aspect_num,
                          s_e3d->aspect_den, s_e3d->near_z, s_e3d->far_z);
         gfx3d_render(s_e3d, gfx_canvas_surface(), mesh);
+        if (s_e3d_vga) {
+            /* The same gfx_surface triangle raster wrote px; the ONE
+             * quantiser copies it into the indexed VRAM shadow. No second
+             * renderer and no second surface are created. */
+            gfx_surface_t *canvas = gfx_canvas_surface();
+
+            if (canvas == NULL || canvas->px == NULL) {
+                batch_set_errorlevel(1);
+                return false;
+            }
+            if (!canvas->vga_mode && !gfx_vga_init(canvas)) {
+                batch_set_errorlevel(1);
+                return false;
+            }
+            gfx_vga_blit_rgb565(canvas, canvas, 0, 0);
+        }
         batch_set_errorlevel(0);
         return true;
     }

@@ -6,6 +6,7 @@ idf_component_register(
         "libunicode.c"
         "dtoa.c"
         "jsengine.c"
+        "js_bindings_core.c"
         "js_bindings.c"
         "js_dom.c"
         "js_canvas.c"
@@ -18,6 +19,7 @@ idf_component_register(
     REQUIRES
         shell
         batch
+        applib
         storage
         markdown
         gfx

@@ -8,6 +8,9 @@ W=files
 [M-RICH-FILES-F] result=42
 [M-RICH-FILES-S] rev=selif count=1 pad=files----- vals=p4,80
 [M-RICH-FILES-T] code=4 msg=errorlevel 4
+[M-VGA-FILES] mode=320x200 colors=256
+[M-VGA-FILES-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-FILES-DONE]
 [M-HOST-BATCH-DONE]
 exit: leaving this batch file (errorlevel 0)
 ERRORLEVEL 0

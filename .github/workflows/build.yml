@@ -1,10 +1,10 @@
 # P4MiniShell CI: firmware + unit-test builds across board profiles.
 #
-# Uses the ESP-IDF v5.5.5 container. Every matrix leg must build with zero
+# Uses the ESP-IDF v5.5.6 container. Every matrix leg must build with zero
 # errors and zero warnings. Add a board by adding its profile under boards/
 # (see PORTING.md): the matrix below discovers it automatically, so no
 # workflow edit is needed. The `host-unit` job runs the hardware-free Unity
-# subset, the v1.6 host surface/app gates and the P4Sync bridge gate
+# subset, the v1.7 host surface/app gates and the P4Sync bridge gate
 # (harness.md §2.2); a host pass is never hardware sign-off. The separate
 # `p4sync-gui` job builds/tests the Windows WPF GUI without a board or a NuGet
 # restore assumption. Hardware suites
@@ -42,7 +42,7 @@ jobs:
   firmware:
     needs: boards
     runs-on: ubuntu-latest
-    container: espressif/idf:v5.5.5
+    container: espressif/idf:v5.5.6
     strategy:
       fail-fast: false
       matrix:
@@ -66,7 +66,7 @@ jobs:
   # suites below remain the release gate.
   host-unit:
     runs-on: ubuntu-latest
-    container: espressif/idf:v5.5.5
+    container: espressif/idf:v5.5.6
     steps:
       - uses: actions/checkout@v4
       - name: Static gates for the host lane
@@ -88,11 +88,15 @@ jobs:
       - name: Host batch and webapp pre-gates (no board)
         run: |
           . $IDF_PATH/export.sh
-          # The build above produces test/host/build/*.elf; point both gates
-          # at it explicitly (the batch gate auto-discovers only build-* dirs).
+          # The build above produces test/host/build/*.elf; point each gate
+          # at it explicitly (some gates auto-discover only build-* dirs).
           python3 tools/host_batch_run.py --elf test/host/build/host_batch_run.elf --check
           python3 tools/host_webapp_gate.py --renderer test/host/build/host_webapp_render.elf --check
-      - name: Host surface and app pre-gates (no board, v1.6)
+          python3 tools/host_browser_gate.py --renderer test/host/build/host_webapp_render.elf --check
+          python3 tools/host_browser_gate.py --self-test
+          python3 tools/host_browser_verdict_gate.py --check
+          python3 tools/host_browser_verdict_gate.py --self-test
+      - name: Host surface and app pre-gates (no board, v1.7)
         run: |
           . $IDF_PATH/export.sh
           # These compile/drive the shipped cores with a plain C compiler or
@@ -101,7 +105,30 @@ jobs:
           python3 tools/host_tui_gate.py --check
           python3 tools/host_modal_gate.py --check
           python3 tools/gfx_toolkit_test.py --host
+          python3 tools/indexed_proof_gate.py --check
+          python3 tools/indexed_proof_gate.py --self-test
           python3 tools/host_apps_gate.py --check
+          # v1.7 extended host gates (no board, no serial port).
+          python3 tools/host_js_gate.py --check
+          python3 tools/host_js_gate.py --self-test
+          python3 tools/host_mcp_gate.py --check
+          python3 tools/host_mcp_gate.py --self-test
+          python3 tools/host_power_ext_gate.py --check
+          python3 tools/host_power_ext_gate.py --self-test
+          python3 tools/host_usb_gate.py --check
+          python3 tools/host_usb_gate.py --self-test
+          python3 tools/host_pim_gate.py --check
+          python3 tools/host_pim_gate.py --self-test
+          python3 tools/host_spreadsheet_gate.py --check
+          python3 tools/host_spreadsheet_gate.py --self-test
+          python3 tools/host_stubs_gate.py --check
+          python3 tools/host_stubs_gate.py --self-test
+          python3 tools/host_native_api_gate.py --check
+          python3 tools/host_native_api_gate.py --self-test
+          python3 tools/host_storage_gate.py --check
+          python3 tools/host_storage_gate.py --self-test
+          python3 tools/host_gamepad_gate.py --check
+          python3 tools/host_gamepad_gate.py --self-test
       - name: P4Sync bridge/CLI pre-gate (no board, no firmware)
         run: |
           . $IDF_PATH/export.sh
@@ -132,13 +159,21 @@ jobs:
       - uses: actions/checkout@v4
       - name: False-green and artifact identity gates
         run: |
-          python3 -m pip install -q Pillow
+          python3 -m pip install -q Pillow numpy pyserial PyYAML
           python3 tools/green_guard.py --strict
+          python3 tools/green_guard.py --self-test
+          python3 tools/config_yaml_gate.py --check
+          python3 tools/config_yaml_gate.py --self-test
+          python3 tools/idf_version_gate.py --check
+          python3 tools/idf_version_gate.py --self-test
           python3 tools/comment_index.py
           python3 tools/breadcrumbs.py
           python3 tools/gallery_audit.py
           python3 tools/gallery_audit_selftest.py
           python3 tools/led_contract.py
+          python3 tools/make_web_screenshots.py --check
+          python3 tools/visual_proof_gate.py --check
+          python3 tools/visual_proof_gate.py --self-test
           python3 tools/harness/verify.py
       - name: Python syntax check (host tools)
         run: python3 -m compileall -q tools apps

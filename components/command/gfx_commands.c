@@ -30,8 +30,10 @@
 #include "tui.h"
 #include "storage.h"
 #include "windows.h"
+#include "ansi.h"
 #include "ansi_palette.h"
 #include "p4minishell_config.h"
+#include "board_config.h"   /* BOARD_CFG_LCD_WIDTH/HEIGHT for gfx vga scale */
 #include "esp_heap_caps.h"
 #include "p4heap.h"
 #include "esp_timer.h"
@@ -42,7 +44,7 @@
 #include "freertos/FreeRTOS.h"
 #include "lvgl.h"
 
-static gfx_surface_t s_gfx = {NULL, 0, 0};
+static gfx_surface_t s_gfx = {0};
 static lv_obj_t *s_gfx_canvas = NULL;
 /* Last presented canvas pixels. `gfx show` is the present point: an app that
  * clears and redraws the whole canvas every frame still only changes the
@@ -92,6 +94,22 @@ DRAM_ATTR static uint32_t s_present_cols;
 DRAM_ATTR static uint32_t s_present_rows;
 DRAM_ATTR static uint32_t s_present_row_bytes;
 
+/* VGA direct-expand descriptor. The staging buffer is deliberately NOT
+ * involved: the vsync owner reads palette indices from the one VRAM and writes
+ * scaled RGB565 pixels straight into the scanned framebuffer. All fields are
+ * snapshotted in task context under the same present lock. */
+DRAM_ATTR static volatile bool s_present_vga;
+DRAM_ATTR static const uint8_t *s_present_vga_vram;
+DRAM_ATTR static const uint32_t *s_present_vga_pal;
+DRAM_ATTR static uint32_t s_present_vga_cx;
+DRAM_ATTR static uint32_t s_present_vga_cy;
+DRAM_ATTR static uint32_t s_present_vga_cw;
+DRAM_ATTR static uint32_t s_present_vga_ch;
+DRAM_ATTR static uint32_t s_present_vga_canvas_w;
+DRAM_ATTR static uint32_t s_present_vga_n;
+DRAM_ATTR static int32_t s_present_vga_ux;
+DRAM_ATTR static int32_t s_present_vga_uy;
+
 /** Fullscreen state saved on `gfx init`, restored on `gfx close` (F25-C). */
 static bool s_gfx_fullscreen_saved;
 
@@ -102,6 +120,27 @@ static gfx_frame_stats_t s_gfx_stats;
 #define GFX_DEFAULT_TARGET_FPS 30u
 
 #define GFX_STATS_FIELDS 160
+
+/* Palette edits change colours without changing any index: the surface's
+ * vga_dirty_full flag carries that to the next present (no shadow diff, no
+ * eager 64K-pixel re-expansion). The legacy latch stays for `gfx show` callers
+ * that explicitly request a full frame. */
+static volatile bool s_gfx_vga_force_full;
+
+/* The ONE panel vsync owner also serves bounded game ticks. At most two
+ * (callback, context) pairs may be registered; the table lives here, next to
+ * p4_gfx_panel_vsync_hook(), so there is never a second ISR hook. */
+#define GFX_VSYNC_SUBS 2
+typedef struct {
+    void (*cb)(void *);
+    void *ctx;
+} gfx_vsync_sub_t;
+DRAM_ATTR static gfx_vsync_sub_t s_gfx_vsync_subs[GFX_VSYNC_SUBS];
+
+/* When on (the default) a VGA present expands the dirty VRAM rows through the
+ * palette straight into the scanned framebuffer at vsync. `gfx vga vsync off`
+ * restores the LVGL invalidation fallback for diagnosis. */
+static volatile bool s_gfx_vga_vsync_direct = true;
 
 /* Sprite bank: PSRAM RGB565 slots for `gfx load/blit` (SNES-class 16-bit
  * assets, at most GFX_SPR_SLOTS x GFX_SPR_MAX x GFX_SPR_MAX). Zero-init:
@@ -167,6 +206,25 @@ static uint16_t gfx_color_arg(const char *s, uint16_t fallback)
         rgb = (v > 0xFFFFFF) ? 0xFFFFFF : (uint32_t)v;
     }
     return gfx_rgb_to_565(rgb);
+}
+
+/** Same syntax as gfx_color_arg() but returns the 24-bit RGB word before
+ *  quantization. The multi-stop gradient interpolates in this wider space. */
+static uint32_t gfx_color_arg_rgb(const char *s, uint32_t fallback)
+{
+    unsigned long v;
+    char *end = NULL;
+    uint32_t rgb;
+
+    if (s == NULL || *s == '\0') return fallback;
+    v = strtoul(s, &end, 0);
+    if (end == s) return fallback;
+    if (v <= 16) {
+        rgb = (v == 16) ? 0x000000 : tui_dos_color_rgb((uint8_t)v);
+    } else {
+        rgb = (v > 0xFFFFFF) ? 0xFFFFFF : (uint32_t)v;
+    }
+    return rgb;
 }
 
 /** Free every sprite slot (called by `gfx close`; sessions never leak). */
@@ -263,6 +321,12 @@ static void gfx_present_detach(void)
 {
     portENTER_CRITICAL(&s_gfx_present_mux);
     s_present_pending = false;
+    /* Subscribers belong to the canvas session: never leave a stale game
+     * callback in the one panel hook after close/reinit. */
+    for (int i = 0; i < GFX_VSYNC_SUBS; i++) {
+        s_gfx_vsync_subs[i].cb = NULL;
+        s_gfx_vsync_subs[i].ctx = NULL;
+    }
     portEXIT_CRITICAL(&s_gfx_present_mux);
     gfx_present_wait_idle();
     s_present_fb = NULL;
@@ -390,9 +454,154 @@ static bool gfx_present_stage(int32_t scale, const lv_area_t *obj,
     s_present_cols = cols;
     s_present_rows = rows;
     s_present_row_bytes = row_bytes;
+    s_present_vga = false;
     s_present_pending = true;
     portEXIT_CRITICAL(&s_gfx_present_mux);
     return true;
+}
+
+/** Stage a VGA present by DESCRIBING the dirty source, not copying pixels.
+ *  No RGB565 stage buffer is allocated or touched: the vsync owner expands
+ *  VRAM+palette directly into the framebuffer. @return false when the dirty
+ *  rect is empty or there is no scannable framebuffer (caller falls back to
+ *  the LVGL invalidation path). Task context only. */
+static bool gfx_present_stage_vga(int32_t scale, const lv_area_t *obj,
+                                  int x0, int y0, int x1, int y1)
+{
+    int n = (int)(scale / 256u);
+    int ux0 = obj->x1 + x0 * n;   /* unclipped scaled rect on screen */
+    int uy0 = obj->y1 + y0 * n;
+    int ux1 = obj->x1 + (x1 + 1) * n;
+    int uy1 = obj->y1 + (y1 + 1) * n;
+    int sx = ux0;
+    int sy = uy0;
+    int ex = ux1;
+    int ey = uy1;
+
+    if (n < 1 || s_present_fb == NULL || s_gfx.vga_vram == NULL ||
+        s_gfx.vga_palette == NULL) {
+        return false;
+    }
+    if (sx < 0) sx = 0;
+    if (sy < 0) sy = 0;
+    if (ex > s_present_fb_w) ex = s_present_fb_w;
+    if (ey > s_present_fb_h) ey = s_present_fb_h;
+    if (sx >= ex || sy >= ey) return false;
+
+    gfx_present_wait_idle();
+    portENTER_CRITICAL(&s_gfx_present_mux);
+    s_present_sx = (uint32_t)sx;
+    s_present_sy = (uint32_t)sy;
+    s_present_cols = (uint32_t)(ex - sx);
+    s_present_rows = (uint32_t)(ey - sy);
+    s_present_vga = true;
+    s_present_vga_vram = s_gfx.vga_vram + (size_t)y0 * (size_t)s_gfx.w + x0;
+    s_present_vga_pal = s_gfx.vga_palette;
+    s_present_vga_cx = (uint32_t)x0;
+    s_present_vga_cy = (uint32_t)y0;
+    s_present_vga_cw = (uint32_t)(x1 - x0 + 1);
+    s_present_vga_ch = (uint32_t)(y1 - y0 + 1);
+    s_present_vga_canvas_w = (uint32_t)s_gfx.w;
+    s_present_vga_n = (uint32_t)n;
+    s_present_vga_ux = (int32_t)ux0;
+    s_present_vga_uy = (int32_t)uy0;
+    s_present_pending = true;
+    portEXIT_CRITICAL(&s_gfx_present_mux);
+    return true;
+}
+
+/** Expand the snapshotted VRAM rectangle straight into the scanned panel.
+ *  Runs from the ONE vsync owner; every object it reads is in internal DRAM
+ *  and both the index lookup and the 565 conversion are IRAM-safe. */
+static IRAM_ATTR void gfx_vga_expand_to_fb(void)
+{
+    uint8_t *fb = s_present_fb;
+    uint32_t stride = s_present_fb_stride;
+    int sx = (int)s_present_sx;
+    int sy = (int)s_present_sy;
+    int ex = sx + (int)s_present_cols;
+    int ey = sy + (int)s_present_rows;
+    const uint8_t *vram = s_present_vga_vram;
+    const uint32_t *pal = s_present_vga_pal;
+    int cw = (int)s_present_vga_cw;
+    int ch = (int)s_present_vga_ch;
+    int cstride = (int)s_present_vga_canvas_w;
+    int n = (int)s_present_vga_n;
+    int ux = (int)s_present_vga_ux;
+    int uy = (int)s_present_vga_uy;
+
+    if (fb == NULL || vram == NULL || pal == NULL || n < 1) return;
+    for (int cy = 0; cy < ch; cy++) {
+        int ys = uy + cy * n;
+        int ye = ys + n;
+        const uint8_t *irow;
+
+        if (ye <= sy || ys >= ey) continue;
+        irow = vram + (size_t)cy * (size_t)cstride;
+        for (int cx = 0; cx < cw; cx++) {
+            uint16_t c565 = gfx_rgb_to_565(pal[irow[cx]]);
+            int xs = ux + cx * n;
+            int xe = xs + n;
+            int x;
+            int y;
+
+            if (xs < sx) xs = sx;
+            if (xe > ex) xe = ex;
+            if (xs >= xe) continue;
+            for (y = (ys < sy) ? sy : ys; y < ye && y < ey; y++) {
+                uint8_t *dst = fb + (size_t)y * stride;
+
+                for (x = xs; x < xe; x++) {
+                    dst[(size_t)x * 2u] = (uint8_t)(c565 & 0xFFu);
+                    dst[(size_t)x * 2u + 1u] = (uint8_t)(c565 >> 8);
+                }
+            }
+        }
+    }
+    /* The framebuffer lives in PSRAM: push the written rows to the DPI DMA. */
+    esp_cache_msync(fb + (size_t)sy * stride, (size_t)(ey - sy) * stride,
+                    ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+}
+
+/** Register a game tick on the ONE panel vsync owner. Bounded to two pairs. */
+bool gfx_present_vsync_subscribe(void (*cb)(void *), void *ctx)
+{
+    bool ok = false;
+
+    if (cb == NULL) return false;
+    portENTER_CRITICAL(&s_gfx_present_mux);
+    for (int i = 0; i < GFX_VSYNC_SUBS; i++) {
+        if (s_gfx_vsync_subs[i].cb == cb && s_gfx_vsync_subs[i].ctx == ctx) {
+            ok = true; /* idempotent re-subscribe */
+            break;
+        }
+    }
+    if (!ok) {
+        for (int i = 0; i < GFX_VSYNC_SUBS; i++) {
+            if (s_gfx_vsync_subs[i].cb == NULL) {
+                s_gfx_vsync_subs[i].cb = cb;
+                s_gfx_vsync_subs[i].ctx = ctx;
+                ok = true;
+                break;
+            }
+        }
+    }
+    portEXIT_CRITICAL(&s_gfx_present_mux);
+    return ok;
+}
+
+void gfx_present_vsync_unsubscribe(void (*cb)(void *), void *ctx)
+{
+    if (cb == NULL) return;
+    portENTER_CRITICAL(&s_gfx_present_mux);
+    for (int i = 0; i < GFX_VSYNC_SUBS; i++) {
+        if (s_gfx_vsync_subs[i].cb == cb && s_gfx_vsync_subs[i].ctx == ctx) {
+            s_gfx_vsync_subs[i].cb = NULL;
+            s_gfx_vsync_subs[i].ctx = NULL;
+            break;
+        }
+    }
+    portEXIT_CRITICAL(&s_gfx_present_mux);
 }
 
 /** Strong override of the weak hook declared by the vendored LVGL port.
@@ -406,14 +615,19 @@ IRAM_ATTR void p4_gfx_panel_vsync_hook(void)
     uint32_t rows;
     uint32_t row_bytes;
     uint32_t stride;
+    bool pending;
+    bool vga;
+    /* Snapshot the bounded subscriber table inside the critical section so a
+     * task cannot mutate it while the ISR walks it. */
+    gfx_vsync_sub_t subs[GFX_VSYNC_SUBS];
+    int nsub = 0;
 
     portENTER_CRITICAL_ISR(&s_gfx_present_mux);
-    if (!s_present_pending) {
-        portEXIT_CRITICAL_ISR(&s_gfx_present_mux);
-        return;
+    pending = s_present_pending;
+    if (pending) {
+        s_present_pending = false;
+        s_present_in_isr = true;
     }
-    s_present_pending = false;
-    s_present_in_isr = true;
     fb = s_present_fb;
     stage = s_present_stage;
     sx = s_present_sx;
@@ -421,26 +635,48 @@ IRAM_ATTR void p4_gfx_panel_vsync_hook(void)
     rows = s_present_rows;
     row_bytes = s_present_row_bytes;
     stride = s_present_fb_stride;
+    vga = s_present_vga;
+    for (int i = 0; i < GFX_VSYNC_SUBS; i++) {
+        if (s_gfx_vsync_subs[i].cb != NULL) {
+            subs[nsub++] = s_gfx_vsync_subs[i];
+        }
+    }
     portEXIT_CRITICAL_ISR(&s_gfx_present_mux);
 
-    if (fb != NULL && stage != NULL) {
-        uint8_t *dst = fb + (size_t)sy * stride + (size_t)sx * 2u;
+    if (pending) {
+        if (vga) {
+            /* ONE indexed canvas: expand VRAM+palette straight into the panel
+             * framebuffer for just the dirty rows. No RGB565 stage, no full
+             * LVGL invalidation, so a full frame is no longer a 64 ms repaint. */
+            gfx_vga_expand_to_fb();
+        } else if (fb != NULL && stage != NULL) {
+            uint8_t *dst = fb + (size_t)sy * stride + (size_t)sx * 2u;
 
-        for (uint32_t r = 0; r < rows; r++) {
-            memcpy(dst, stage + (size_t)r * row_bytes, row_bytes);
-            dst += stride;
+            for (uint32_t r = 0; r < rows; r++) {
+                memcpy(dst, stage + (size_t)r * row_bytes, row_bytes);
+                dst += stride;
+            }
+            /* The framebuffer lives in PSRAM: write back the dirty rows so the
+             * DPI DMA fetches the pixels we just staged. esp_cache_msync is ISR
+             * aware; CONFIG_LCD_DSI_ISR_CACHE_SAFE is off on both boards. */
+            esp_cache_msync(fb + (size_t)sy * stride, (size_t)rows * stride,
+                            ESP_CACHE_MSYNC_FLAG_DIR_C2M |
+                            ESP_CACHE_MSYNC_FLAG_UNALIGNED);
         }
-        /* The framebuffer lives in PSRAM: write back the dirty rows so the
-         * DPI DMA fetches the pixels we just staged. esp_cache_msync is ISR
-         * aware; CONFIG_LCD_DSI_ISR_CACHE_SAFE is off on both boards. */
-        esp_cache_msync(fb + (size_t)sy * stride, (size_t)rows * stride,
-                        ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+        portENTER_CRITICAL_ISR(&s_gfx_present_mux);
+        s_present_in_isr = false;
+        portEXIT_CRITICAL_ISR(&s_gfx_present_mux);
     }
 
-    portENTER_CRITICAL_ISR(&s_gfx_present_mux);
-    s_present_in_isr = false;
-    portEXIT_CRITICAL_ISR(&s_gfx_present_mux);
+    /* The game tick runs on every vsync, whether or not a frame was staged. */
+    for (int i = 0; i < nsub; i++) {
+        subs[i].cb(subs[i].ctx);
+    }
 }
+
+/* Defined with the other canvas helpers below; declared here so gfx_teardown
+ * (and the shared attach helper) can release VRAM exactly once. */
+static void gfx_canvas_surface_free(void);
 
 static void gfx_teardown(void)
 {
@@ -464,7 +700,10 @@ static void gfx_teardown(void)
         s_gfx_canvas = NULL;
         shell_transcript_appendf_ansi(SH_WARN "gfx: LVGL lock failed, display object leaked\n" SH_RST);
     }
-    gfx_surface_free(&s_gfx);
+    /* One owner for the shared canvas: gfx_vga_close() also releases VRAM
+     * (and is a no-op on the tail of an ordinary RGB565 surface). */
+    gfx_canvas_surface_free();
+    s_gfx_vga_force_full = false;
     gfx_shadow_free();
     gfx_sprites_free_all();
     gfx_toolkit_state_free();
@@ -515,6 +754,187 @@ static void gfx_relayout(void)
     lv_obj_invalidate(s_gfx_canvas);
 }
 
+/** Release the shared canvas in either mode. gfx_vga_close() is NULL-safe and
+ *  clears the indexed tail, so one call covers RGB565 and indexed surfaces
+ *  and VRAM is never freed twice. */
+static void gfx_canvas_surface_free(void)
+{
+    gfx_vga_close(&s_gfx);
+}
+
+/** Attach an already-allocated canvas to the display. Shared verbatim by
+ *  `gfx init` and `gfx vga init`: the shadow, present hook, fullscreen session
+ *  and layout callback are identical, so both present through the ONE path.
+ *  On failure the surface is released and ERRORLEVEL set. */
+static bool gfx_canvas_attach(void)
+{
+    lv_obj_t *parent;
+
+    gfx_frame_stats_reset(&s_gfx_stats);
+    gfx_frame_stats_set_target_fps(&s_gfx_stats, GFX_DEFAULT_TARGET_FPS);
+    if (!lvgl_port_lock(0)) {
+        gfx_canvas_surface_free();
+        shell_transcript_appendf_ansi(SH_ERR "gfx init: could not acquire LVGL lock\n" SH_RST);
+        batch_set_errorlevel(1);
+        return false;
+    }
+    parent = windows_enter_app_surface();
+    if (parent == NULL) {
+        lvgl_port_unlock();
+        gfx_canvas_surface_free();
+        shell_transcript_appendf_ansi(SH_ERR "gfx init: no transcript surface\n" SH_RST);
+        batch_set_errorlevel(1);
+        return false;
+    }
+    gfx_shadow_free();
+    s_gfx_shadow_bytes = (size_t)s_gfx.w * (size_t)s_gfx.h * sizeof(uint16_t);
+    s_gfx_shadow = p4heap_alloc_psram(s_gfx_shadow_bytes);
+    /* Best-effort: find the scanned DSI framebuffer for tear-free presents.
+     * A non-DSI display (or a driver without the getter) keeps the old path. */
+    gfx_present_detach();
+    gfx_present_attach();
+    s_gfx_canvas = lv_canvas_create(parent);
+    lv_canvas_set_buffer(s_gfx_canvas, s_gfx.px, s_gfx.w, s_gfx.h,
+                         LV_COLOR_FORMAT_RGB565);
+    /* Give the canvas the whole panel: a gfx app is a full-screen surface,
+     * so hide the header/input row for the session and restore the
+     * inherited fullscreen state on close (F25-C). */
+    s_gfx_fullscreen_saved = windows_is_fullscreen();
+    windows_set_fullscreen(true);
+    /* Fit the canvas to the live viewport; the callback re-runs on
+     * keyboard/fullscreen changes. */
+    windows_set_surface_layout_cb(gfx_relayout);
+    gfx_relayout();
+    /* A canvas animation may echo per frame; its transcript is hidden, so
+     * defer the rebuild until the canvas closes (BOUNCE dropped from
+     * 33 ms to 416 ms per frame without this). */
+    windows_set_transcript_apply_defer(true);
+    lvgl_port_unlock();
+    return true;
+}
+
+/** Present the current pixels: content shadow diff, staged vsync copy or
+ *  LVGL invalidation. `force_full` skips the small-rectangle fast path and
+ *  invalidates the whole canvas (palette-only edits are invisible to the
+ *  diff). The shadow is refreshed on every path. */
+/* The ONE presenter. External linkage lets the single native-payload API table
+ * call this same path; no second present implementation is introduced. */
+bool gfx_present(bool force_full)
+{
+    bool staged = false;
+
+    if (!lvgl_port_lock(0)) {
+        shell_transcript_appendf_ansi(SH_ERR "gfx show: could not acquire LVGL lock\n" SH_RST);
+        batch_set_errorlevel(1);
+        return false;
+    }
+    if (s_gfx.vga_mode) {
+        /* ONE present function, mode-specific source of "what changed": the
+         * indexed surface carries its own clipped dirty union (palette edits
+         * latch vga_dirty_full), so no 64K-pixel shadow scan is needed. */
+        int x0 = 0;
+        int y0 = 0;
+        int w = 0;
+        int h = 0;
+        bool full = false;
+
+        if (force_full) gfx_vga_dirty(&s_gfx, 0, 0, 0, 0);
+        if (!gfx_vga_dirty_rect(&s_gfx, &x0, &y0, &w, &h, &full)) {
+            staged = true; /* nothing changed this frame */
+        } else {
+            (void)full; /* full-frame edits are already folded into the rect */
+            lv_area_t obj;
+            int32_t sc = (int32_t)lv_image_get_scale(s_gfx_canvas);
+
+            lv_obj_get_coords(s_gfx_canvas, &obj);
+            if (s_gfx_vga_vsync_direct && sc >= 256 && (sc % 256) == 0) {
+                staged = gfx_present_stage_vga(sc, &obj, x0, y0,
+                                               x0 + w - 1, y0 + h - 1);
+            }
+            /* The descriptor snapshots the rect; a later write starts a new
+             * dirty union and will be picked up by the next present. */
+            gfx_vga_dirty_clear(&s_gfx);
+            if (!staged) {
+                /* No scannable framebuffer: refresh the one px buffer and
+                 * take the ordinary LVGL invalidation path. */
+                gfx_vga_refresh(&s_gfx);
+                gfx_vga_dirty_clear(&s_gfx);
+                lv_obj_invalidate(s_gfx_canvas);
+            }
+        }
+    } else if (s_gfx_shadow != NULL && s_gfx_shadow_bytes ==
+            (size_t)s_gfx.w * (size_t)s_gfx.h * sizeof(uint16_t)) {
+        int x0 = s_gfx.w;
+        int y0 = s_gfx.h;
+        int x1 = -1;
+        int y1 = -1;
+
+        for (int y = 0; y < s_gfx.h; y++) {
+            const uint16_t *row = s_gfx.px + (size_t)y * (size_t)s_gfx.w;
+            const uint16_t *old = s_gfx_shadow + (size_t)y * (size_t)s_gfx.w;
+            int first = -1;
+            int last = -1;
+
+            for (int x = 0; x < s_gfx.w; x++) {
+                if (row[x] != old[x]) {
+                    if (first < 0) first = x;
+                    last = x;
+                }
+            }
+            if (first >= 0) {
+                if (y < y0) y0 = y;
+                if (y > y1) y1 = y;
+                if (first < x0) x0 = first;
+                if (last > x1) x1 = last;
+            }
+        }
+        memcpy(s_gfx_shadow, s_gfx.px, s_gfx_shadow_bytes);
+
+        if (!force_full && x1 >= x0 && y1 >= y0) {
+            lv_area_t obj;
+            int32_t sc = (int32_t)lv_image_get_scale(s_gfx_canvas);
+
+            lv_obj_get_coords(s_gfx_canvas, &obj);
+            /* Whole-multiple upscale: canvas (x,y) is exactly
+             * obj + n*(x,y). Anything else takes full invalidation. */
+            if (sc >= 256 && (sc % 256) == 0) {
+                /* Tear-free path: stage the changed rows and let the DPI
+                 * vsync hook copy them into the scanned framebuffer during
+                 * blanking. A too-large dirty rect falls back below. */
+                staged = gfx_present_stage(sc, &obj, x0, y0, x1, y1);
+            }
+            if (!staged) {
+                if (sc >= 256 && (sc % 256) == 0) {
+                    int32_t n = sc / 256;
+                    lv_area_t inv;
+
+                    inv.x1 = obj.x1 + (lv_coord_t)(x0 * n) - 1;
+                    inv.y1 = obj.y1 + (lv_coord_t)(y0 * n) - 1;
+                    inv.x2 = obj.x1 + (lv_coord_t)((x1 + 1) * n) + 1;
+                    inv.y2 = obj.y1 + (lv_coord_t)((y1 + 1) * n) + 1;
+                    lv_obj_invalidate_area(s_gfx_canvas, &inv);
+                } else {
+                    lv_obj_invalidate(s_gfx_canvas);
+                }
+            }
+        } else {
+            lv_obj_invalidate(s_gfx_canvas);
+        }
+    } else {
+        lv_obj_invalidate(s_gfx_canvas);
+    }
+    /* Wake the LVGL port task so the frame presents now. A staged present
+     * needs no LVGL redraw - the vsync hook owns this frame. */
+    if (!staged) {
+        lvgl_port_task_wake(LVGL_PORT_EVENT_DISPLAY, NULL);
+    }
+    lvgl_port_unlock();
+    /* Present point for frame pacing (`gfx stats`). */
+    gfx_frame_stats_sample(&s_gfx_stats, (uint64_t)esp_timer_get_time());
+    batch_set_errorlevel(0);
+    return true;
+}
+
 void gfx_force_close(void)
 {
     if (s_gfx.px == NULL && s_gfx_canvas == NULL) {
@@ -527,9 +947,13 @@ bool shell_command_gfx(int argc, char **argv)
 {
     if (argc < 2) {
         shell_transcript_appendf_ansi(SH_ERR "gfx: missing subcommand\n" SH_RST);
-            shell_transcript_appendf_ansi("Usage: gfx init|close|status|stats|clear|pixel|line|lineaa|rect|rectaa|circle|circleaa|hline|vline|triangle|ellipse|polygon|gradient|fill|text|show|image|load|blit|blitmany|composite|free|slots|tile|particles|layer|save <args>\n");
+            shell_transcript_appendf_ansi("Usage: gfx init|close|status|stats|clear|pixel|line|lineaa|rect|rectaa|circle|circleaa|hline|vline|triangle|ellipse|polygon|gradient|gradientstops|fill|text|show|image|load|blit|blitmany|composite|compositeq|dither|free|slots|tile|particles|layer|save|vga <args>\n");
             shell_transcript_appendf_ansi("       blitmany [/a:<cols>,<cw>,<ch>] takes idx x y triples (sprite sheet); composite blends a slot as a translucent layer\n");
+            shell_transcript_appendf_ansi("       gradientstops blends up to 8 RGB stops; compositeq uses 0..1024 alpha; dither prints DOS-index cells\n");
+            shell_transcript_appendf_ansi("       /smooth on blitmany /s: or image uses the one bilinear sampler (same canvas, no second renderer)\n");
             shell_transcript_appendf_ansi("       tile create|set|draw|free|list; particles seed|emit|step|draw|clear; layer bind|dirty|present|visible\n");
+            shell_transcript_appendf_ansi("       vga init|close|palette|pixel|fill|image|present|scale|stats|vsync: 320x200 indexed Mode 13h canvas in the ONE RGB565 surface\n");
+            shell_transcript_appendf_ansi("       vga dirty [x y w h] marks a clipped rect; vga column x y h idx writes one index column; vga vsync on|off toggles direct panel expansion\n");
         batch_set_errorlevel(2);
         return false;
     }
@@ -537,7 +961,6 @@ bool shell_command_gfx(int argc, char **argv)
     if (shell_text_equals_ignore_case(argv[1], "init")) {
         int w;
         int h;
-        lv_obj_t *parent;
 
         if (!gfx_require_foreground()) return false;
         if (s_gfx.px != NULL) {
@@ -564,46 +987,7 @@ bool shell_command_gfx(int argc, char **argv)
             return false;
         }
         gfx_surface_clear(&s_gfx, 0x0000);
-        gfx_frame_stats_reset(&s_gfx_stats);
-        gfx_frame_stats_set_target_fps(&s_gfx_stats, GFX_DEFAULT_TARGET_FPS);
-        if (!lvgl_port_lock(0)) {
-            gfx_surface_free(&s_gfx);
-            shell_transcript_appendf_ansi(SH_ERR "gfx init: could not acquire LVGL lock\n" SH_RST);
-            batch_set_errorlevel(1);
-            return false;
-        }
-        parent = windows_enter_app_surface();
-        if (parent == NULL) {
-            lvgl_port_unlock();
-            gfx_surface_free(&s_gfx);
-            shell_transcript_appendf_ansi(SH_ERR "gfx init: no transcript surface\n" SH_RST);
-            batch_set_errorlevel(1);
-            return false;
-        }
-        gfx_shadow_free();
-        s_gfx_shadow_bytes = (size_t)s_gfx.w * (size_t)s_gfx.h * sizeof(uint16_t);
-        s_gfx_shadow = p4heap_alloc_psram(s_gfx_shadow_bytes);
-        /* Best-effort: find the scanned DSI framebuffer for tear-free presents.
-         * A non-DSI display (or a driver without the getter) keeps the old path. */
-        gfx_present_detach();
-        gfx_present_attach();
-        s_gfx_canvas = lv_canvas_create(parent);
-        lv_canvas_set_buffer(s_gfx_canvas, s_gfx.px, s_gfx.w, s_gfx.h,
-                             LV_COLOR_FORMAT_RGB565);
-        /* Give the canvas the whole panel: a gfx app is a full-screen surface,
-         * so hide the header/input row for the session and restore the
-         * inherited fullscreen state on close (F25-C). */
-        s_gfx_fullscreen_saved = windows_is_fullscreen();
-        windows_set_fullscreen(true);
-        /* Fit the canvas to the live viewport; the callback re-runs on
-         * keyboard/fullscreen changes. */
-        windows_set_surface_layout_cb(gfx_relayout);
-        gfx_relayout();
-        /* A canvas animation may echo per frame; its transcript is hidden, so
-         * defer the rebuild until the canvas closes (BOUNCE dropped from
-         * 33 ms to 416 ms per frame without this). */
-        windows_set_transcript_apply_defer(true);
-        lvgl_port_unlock();
+        if (!gfx_canvas_attach()) return false;
         shell_transcript_appendf("gfx: canvas %dx%d (%u KB PSRAM)\n", w, h,
                                  (unsigned)(((uint32_t)w * (uint32_t)h * 2u) / 1024u));
         batch_set_errorlevel(0);
@@ -641,95 +1025,19 @@ bool shell_command_gfx(int argc, char **argv)
 
     if (shell_text_equals_ignore_case(argv[1], "show")) {
         if (!gfx_require_open()) return false;
-        if (!lvgl_port_lock(0)) {
-            shell_transcript_appendf_ansi(SH_ERR "gfx show: could not acquire LVGL lock\n" SH_RST);
-            batch_set_errorlevel(1);
-            return false;
-        }
         /* Present only what changed since the last show: the ball's old and
          * new pixels, not the whole scaled canvas. A full-canvas invalidation
          * here forced LVGL to re-render the ~690k-pixel scaled image every
          * frame (BOUNCE measured 64 ms/frame, 15 fps, and the long flush
          * tore). The diff is content-based, so a `clear` + redraw does not
-         * dirty anything that did not actually change. */
-        bool staged = false;
+         * dirty anything that did not actually change. A pending palette
+         * change is the one case that must invalidate everything. */
+        {
+            bool force = s_gfx_vga_force_full;
 
-        if (s_gfx_shadow != NULL && s_gfx_shadow_bytes ==
-                (size_t)s_gfx.w * (size_t)s_gfx.h * sizeof(uint16_t)) {
-            int x0 = s_gfx.w;
-            int y0 = s_gfx.h;
-            int x1 = -1;
-            int y1 = -1;
-
-            for (int y = 0; y < s_gfx.h; y++) {
-                const uint16_t *row = s_gfx.px + (size_t)y * (size_t)s_gfx.w;
-                const uint16_t *old = s_gfx_shadow + (size_t)y * (size_t)s_gfx.w;
-                int first = -1;
-                int last = -1;
-
-                for (int x = 0; x < s_gfx.w; x++) {
-                    if (row[x] != old[x]) {
-                        if (first < 0) {
-                            first = x;
-                        }
-                        last = x;
-                    }
-                }
-                if (first >= 0) {
-                    if (y < y0) y0 = y;
-                    if (y > y1) y1 = y;
-                    if (first < x0) x0 = first;
-                    if (last > x1) x1 = last;
-                }
-            }
-            memcpy(s_gfx_shadow, s_gfx.px, s_gfx_shadow_bytes);
-
-            if (x1 >= x0 && y1 >= y0) {
-                lv_area_t obj;
-                int32_t sc = (int32_t)lv_image_get_scale(s_gfx_canvas);
-
-                lv_obj_get_coords(s_gfx_canvas, &obj);
-                /* Whole-multiple upscale: canvas (x,y) is exactly
-                 * obj + n*(x,y). Anything else (a downscale, an orphaned
-                 * object) takes the always-correct full invalidation. */
-                if (sc >= 256 && (sc % 256) == 0) {
-                    /* Tear-free path: stage the changed rows and let the DPI
-                     * vsync hook copy them into the scanned framebuffer during
-                     * blanking. No LVGL invalidation/flush means no mid-scan
-                     * write. A too-large dirty rect falls back below. */
-                    staged = gfx_present_stage(sc, &obj, x0, y0, x1, y1);
-                }
-                if (!staged) {
-                    if (sc >= 256 && (sc % 256) == 0) {
-                        int32_t n = sc / 256;
-                        lv_area_t inv;
-
-                        inv.x1 = obj.x1 + (lv_coord_t)(x0 * n) - 1;
-                        inv.y1 = obj.y1 + (lv_coord_t)(y0 * n) - 1;
-                        inv.x2 = obj.x1 + (lv_coord_t)((x1 + 1) * n) + 1;
-                        inv.y2 = obj.y1 + (lv_coord_t)((y1 + 1) * n) + 1;
-                        lv_obj_invalidate_area(s_gfx_canvas, &inv);
-                    } else {
-                        lv_obj_invalidate(s_gfx_canvas);
-                    }
-                }
-            }
-        } else {
-            lv_obj_invalidate(s_gfx_canvas);
+            s_gfx_vga_force_full = false;
+            return gfx_present(force);
         }
-        /* Wake the LVGL port task so the frame presents now. An invalidation
-         * alone does not wake it: the port sleeps up to task_max_sleep_ms
-         * (500 ms) between timers, so a 20 fps animation loop would only be
-         * redrawn every few frames and the motion looks jerky. A staged
-         * present needs no LVGL redraw - the vsync hook owns this frame. */
-        if (!staged) {
-            lvgl_port_task_wake(LVGL_PORT_EVENT_DISPLAY, NULL);
-        }
-        lvgl_port_unlock();
-        /* Present point for frame pacing (`gfx stats`). */
-        gfx_frame_stats_sample(&s_gfx_stats, (uint64_t)esp_timer_get_time());
-        batch_set_errorlevel(0);
-        return true;
     }
 
     if (shell_text_equals_ignore_case(argv[1], "stats")) {
@@ -757,6 +1065,302 @@ bool shell_command_gfx(int argc, char **argv)
         }
         batch_set_errorlevel(0);
         return true;
+    }
+
+    /*
+     * gfx vga — 320x200 8bpp indexed canvas inside the ONE RGB565 surface.
+     * State lives in s_gfx's vga_* tail; the present path is the same single
+     * gfx_present(), but indexed mode sources "what changed" from the dirty
+     * rect and expands VRAM+palette straight into the panel at vsync.
+     */
+    if (shell_text_equals_ignore_case(argv[1], "vga")) {
+        char *end = NULL;
+        int scale = 1;
+
+        if (argc < 3) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx vga: usage: gfx vga init|close|palette|pixel|fill|image|present|scale|stats|vsync|dirty|column <args>\n" SH_RST);
+            batch_set_errorlevel(2);
+            return false;
+        }
+
+        if (shell_text_equals_ignore_case(argv[2], "init")) {
+            /* gfx vga init: open the indexed canvas on the shared surface. */
+            if (!gfx_require_foreground()) return false;
+            if (argc != 3) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga init: usage: gfx vga init\n" SH_RST);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            if (s_gfx.px != NULL) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga init: canvas already open (gfx close first)\n" SH_RST);
+                batch_set_errorlevel(1);
+                return false;
+            }
+            if (tui_is_active()) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga init: TUI mode is active (draw close first)\n" SH_RST);
+                batch_set_errorlevel(1);
+                return false;
+            }
+            if (!gfx_vga_init(&s_gfx)) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga init: out of memory (320x200 RGB565 + 64 KB VRAM)\n" SH_RST);
+                batch_set_errorlevel(1);
+                return false;
+            }
+            s_gfx_vga_force_full = true;
+            if (!gfx_canvas_attach()) return false;
+            shell_transcript_appendf("gfx: vga canvas %dx%d (%u KB VRAM + %u KB RGB565, %u palette entries)\n",
+                                     s_gfx.w, s_gfx.h,
+                                     (unsigned)((uint32_t)s_gfx.w * (uint32_t)s_gfx.h / 1024u),
+                                     (unsigned)(((uint32_t)s_gfx.w * (uint32_t)s_gfx.h * 2u) / 1024u),
+                                     (unsigned)P4_CONFIG_VGA_PALETTE_ENTRIES);
+            batch_set_errorlevel(0);
+            return true;
+        }
+
+        if (shell_text_equals_ignore_case(argv[2], "close")) {
+            if (argc != 3) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga close: usage: gfx vga close\n" SH_RST);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            if (s_gfx.px == NULL || !s_gfx.vga_mode) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga close: no indexed canvas open\n" SH_RST);
+                batch_set_errorlevel(1);
+                return false;
+            }
+            gfx_teardown();
+            batch_set_errorlevel(0);
+            return true;
+        }
+
+        if (shell_text_equals_ignore_case(argv[2], "scale")) {
+            int k;
+
+            if (argc != 3) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga scale: usage: gfx vga scale\n" SH_RST);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            k = gfx_vga_scale_for_board(BOARD_CFG_LCD_WIDTH, BOARD_CFG_LCD_HEIGHT,
+                                        &scale);
+            shell_transcript_appendf("gfx vga: panel=%dx%d canvas=%dx%d scale=%d\n",
+                                     (int)BOARD_CFG_LCD_WIDTH,
+                                     (int)BOARD_CFG_LCD_HEIGHT,
+                                     (int)P4_CONFIG_VGA_W, (int)P4_CONFIG_VGA_H,
+                                     k);
+            batch_set_errorlevel(0);
+            return true;
+        }
+
+        if (shell_text_equals_ignore_case(argv[2], "stats")) {
+            if (!gfx_require_open()) return false;
+            if (argc != 3) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga stats: usage: gfx vga stats\n" SH_RST);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            (void)gfx_vga_scale_for_board(BOARD_CFG_LCD_WIDTH,
+                                          BOARD_CFG_LCD_HEIGHT, &scale);
+            shell_transcript_appendf("gfx vga: mode=%s w=%d h=%d vram_bytes=%u palette=%u scale=%d\n",
+                                     s_gfx.vga_mode ? "indexed" : "rgb565",
+                                     s_gfx.w, s_gfx.h,
+                                     (unsigned)((uint32_t)s_gfx.w * (uint32_t)s_gfx.h),
+                                     (unsigned)P4_CONFIG_VGA_PALETTE_ENTRIES,
+                                     scale);
+            batch_set_errorlevel(0);
+            return true;
+        }
+
+        if (shell_text_equals_ignore_case(argv[2], "vsync")) {
+            if (argc != 4 || (!shell_text_equals_ignore_case(argv[3], "on") &&
+                              !shell_text_equals_ignore_case(argv[3], "off"))) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga vsync: usage: gfx vga vsync on|off\n" SH_RST);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            s_gfx_vga_vsync_direct = shell_text_equals_ignore_case(argv[3], "on");
+            shell_transcript_appendf("gfx vga: direct vsync present %s\n",
+                                     s_gfx_vga_vsync_direct ? "on" : "off");
+            batch_set_errorlevel(0);
+            return true;
+        }
+
+        if (shell_text_equals_ignore_case(argv[2], "present")) {
+            bool force;
+
+            if (!gfx_require_open()) return false;
+            if (argc != 3) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga present: usage: gfx vga present\n" SH_RST);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            force = s_gfx_vga_force_full;
+            s_gfx_vga_force_full = false;
+            return gfx_present(force);
+        }
+
+        /* The remaining verbs need an open indexed canvas. */
+        if (!gfx_require_foreground()) return false;
+        if (!gfx_require_open()) return false;
+        if (!s_gfx.vga_mode) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx vga: no indexed canvas (gfx vga init first)\n" SH_RST);
+            batch_set_errorlevel(1);
+            return false;
+        }
+
+        if (shell_text_equals_ignore_case(argv[2], "palette")) {
+            unsigned idx;
+            uint32_t rgb;
+
+            if (argc != 5) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga palette: usage: gfx vga palette <idx 0..255> <rrggbb>\n" SH_RST);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            idx = (unsigned)strtoul(argv[3], &end, 10);
+            if (end == argv[3] || *end != '\0' ||
+                idx >= P4_CONFIG_VGA_PALETTE_ENTRIES) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga palette: bad index '%s' (0..255)\n" SH_RST, argv[3]);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            end = NULL;
+            rgb = (uint32_t)strtoul(argv[4], &end, 16) & 0x00FFFFFFu;
+            if (end == argv[4] || *end != '\0') {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga palette: bad color '%s' (rrggbb)\n" SH_RST, argv[4]);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            /* gfx_vga_palette_set() marks ONE full dirty frame; the present
+             * expands VRAM+palette directly, so no 64K-pixel refresh here. */
+            gfx_vga_palette_set(&s_gfx, idx, rgb);
+            shell_transcript_appendf("gfx vga: palette[%u]=%06X\n", idx, (unsigned)rgb);
+            batch_set_errorlevel(0);
+            return true;
+        }
+
+        if (shell_text_equals_ignore_case(argv[2], "pixel")) {
+            unsigned idx;
+
+            if (argc != 6) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga pixel: usage: gfx vga pixel <x> <y> <idx 0..255>\n" SH_RST);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            idx = (unsigned)strtoul(argv[5], &end, 0);
+            if (end == argv[5] || *end != '\0' || idx >= P4_CONFIG_VGA_PALETTE_ENTRIES) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga pixel: bad index '%s' (0..255)\n" SH_RST, argv[5]);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            gfx_vga_pixel(&s_gfx, atoi(argv[3]), atoi(argv[4]), (uint8_t)idx);
+            batch_set_errorlevel(0);
+            return true;
+        }
+
+        if (shell_text_equals_ignore_case(argv[2], "fill")) {
+            unsigned idx;
+
+            if (argc != 8) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga fill: usage: gfx vga fill <x> <y> <w> <h> <idx 0..255>\n" SH_RST);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            idx = (unsigned)strtoul(argv[7], &end, 0);
+            if (end == argv[7] || *end != '\0' || idx >= P4_CONFIG_VGA_PALETTE_ENTRIES) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga fill: bad index '%s' (0..255)\n" SH_RST, argv[7]);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            gfx_vga_fill(&s_gfx, atoi(argv[3]), atoi(argv[4]),
+                         atoi(argv[5]), atoi(argv[6]), (uint8_t)idx);
+            batch_set_errorlevel(0);
+            return true;
+        }
+
+        if (shell_text_equals_ignore_case(argv[2], "image")) {
+            int slot;
+
+            if (argc != 6) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga image: usage: gfx vga image <slot 0..%d> <x> <y>\n" SH_RST,
+                                              GFX_SPR_SLOTS - 1);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            slot = (int)strtol(argv[3], &end, 10);
+            if (end == argv[3] || *end != '\0' || slot < 0 || slot >= GFX_SPR_SLOTS) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga image: bad slot '%s' (0..%d)\n" SH_RST,
+                                              argv[3], GFX_SPR_SLOTS - 1);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            if (s_gfx_spr[slot].px == NULL) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga image: slot %d empty (gfx load first)\n" SH_RST, slot);
+                batch_set_errorlevel(1);
+                return false;
+            }
+            gfx_vga_blit_rgb565(&s_gfx, &s_gfx_spr[slot],
+                                atoi(argv[4]), atoi(argv[5]));
+            batch_set_errorlevel(0);
+            return true;
+        }
+
+        if (shell_text_equals_ignore_case(argv[2], "dirty")) {
+            /* gfx vga dirty [x y w h] - no args prints the pending rect. */
+            if (argc == 3) {
+                int x = 0;
+                int y = 0;
+                int w = 0;
+                int h = 0;
+                bool full = false;
+
+                if (gfx_vga_dirty_rect(&s_gfx, &x, &y, &w, &h, &full)) {
+                    shell_transcript_appendf("gfx vga: dirty x=%d y=%d w=%d h=%d full=%d\n",
+                                             x, y, w, h, full ? 1 : 0);
+                } else {
+                    shell_transcript_append_text("gfx vga: dirty clean\n");
+                }
+            } else if (argc == 7) {
+                gfx_vga_dirty(&s_gfx, atoi(argv[3]), atoi(argv[4]),
+                              atoi(argv[5]), atoi(argv[6]));
+                shell_transcript_append_text("gfx vga: dirty marked\n");
+            } else {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga dirty: usage: gfx vga dirty [x y w h]\n" SH_RST);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            batch_set_errorlevel(0);
+            return true;
+        }
+
+        if (shell_text_equals_ignore_case(argv[2], "column")) {
+            /* gfx vga column <x> <y> <h> <idx> - one bounded index column.
+             * The source byte equals its palette index (identity colormap). */
+            uint8_t src;
+            unsigned idx;
+
+            if (argc != 7) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga column: usage: gfx vga column <x> <y> <h> <idx 0..255>\n" SH_RST);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            idx = (unsigned)strtoul(argv[6], &end, 0);
+            if (end == argv[6] || *end != '\0' ||
+                idx >= P4_CONFIG_VGA_PALETTE_ENTRIES) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx vga column: bad index '%s' (0..255)\n" SH_RST, argv[6]);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            src = (uint8_t)idx;
+            gfx_vga_column(&s_gfx, atoi(argv[3]), atoi(argv[4]),
+                           atoi(argv[5]), NULL, &src, 0);
+            batch_set_errorlevel(0);
+            return true;
+        }
+
+        shell_transcript_appendf_ansi(SH_ERR "gfx vga: unknown option %s\n" SH_RST, argv[2]);
+        batch_set_errorlevel(2);
+        return false;
     }
 
     if (!gfx_require_foreground()) return false;
@@ -992,6 +1596,57 @@ bool shell_command_gfx(int argc, char **argv)
         return true;
     }
 
+    if (shell_text_equals_ignore_case(argv[1], "gradientstops")) {
+        /* gfx gradientstops <x> <y> <w> <h> <h|v> <n> <color0> <stop0> ...
+         * Multi-stop RGB gradient for high-colour art (e.g. a sky): colours
+         * are RGB888 words, stops are ascending 0..256 positions, n is 1..8.
+         * Still painted through the one canvas and one span raster path. */
+        uint32_t colors[GFX_GRAD_MAX_STOPS];
+        uint16_t stops[GFX_GRAD_MAX_STOPS];
+        bool vertical = false;
+        int n;
+        int i;
+
+        if (argc < 9) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx gradientstops: usage: gfx gradientstops <x> <y> <w> <h> <h|v> <n> <color0> <stop0> ...\n" SH_RST);
+            batch_set_errorlevel(2);
+            return false;
+        }
+        if (shell_text_equals_ignore_case(argv[6], "v") ||
+            shell_text_equals_ignore_case(argv[6], "vertical")) {
+            vertical = true;
+        } else if (!shell_text_equals_ignore_case(argv[6], "h") &&
+                   !shell_text_equals_ignore_case(argv[6], "horizontal")) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx gradientstops: bad direction '%s' (h|v)\n" SH_RST, argv[6]);
+            batch_set_errorlevel(2);
+            return false;
+        }
+        n = atoi(argv[7]);
+        if (n < 1 || n > GFX_GRAD_MAX_STOPS || argc != 8 + 2 * n) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx gradientstops: bad stop count %d (1..%d, got %d args)\n" SH_RST,
+                                          n, GFX_GRAD_MAX_STOPS, argc);
+            batch_set_errorlevel(2);
+            return false;
+        }
+        for (i = 0; i < n; i++) {
+            int stop = atoi(argv[9 + 2 * i]);
+
+            if (stop < 0 || stop > 256 ||
+                (i > 0 && stop < (int)stops[i - 1])) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx gradientstops: stops must ascend in 0..256\n" SH_RST);
+                batch_set_errorlevel(2);
+                return false;
+            }
+            colors[i] = gfx_color_arg_rgb(argv[8 + 2 * i], 0x000000);
+            stops[i] = (uint16_t)stop;
+        }
+        gfx_surface_gradient_stops(&s_gfx, atoi(argv[2]), atoi(argv[3]),
+                                   atoi(argv[4]), atoi(argv[5]),
+                                   colors, stops, n, vertical);
+        batch_set_errorlevel(0);
+        return true;
+    }
+
     if (shell_text_equals_ignore_case(argv[1], "composite")) {
         /* gfx composite <slot> <x> <y> <alpha 0..256> [transparent]: blend a
          * loaded sprite slot as one translucent offscreen layer. The slot is
@@ -1039,6 +1694,110 @@ bool shell_command_gfx(int argc, char **argv)
             gfx_surface_composite(&s_gfx, &s_gfx_spr[slot],
                                   atoi(argv[3]), atoi(argv[4]),
                                   (unsigned)alpha);
+        }
+        batch_set_errorlevel(0);
+        return true;
+    }
+
+    if (shell_text_equals_ignore_case(argv[1], "compositeq")) {
+        /* gfx compositeq <slot> <x> <y> <alpha 0..1024>: Q10 alpha layer.
+         * Finer than `composite` (0..256) for smooth translucent art. */
+        int slot;
+        int alpha;
+        char *end = NULL;
+
+        if (!gfx_require_foreground()) return false;
+        if (argc != 6) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx compositeq: usage: gfx compositeq <slot 0..%d> <x> <y> <alpha 0..1024>\n" SH_RST,
+                                          GFX_SPR_SLOTS - 1);
+            batch_set_errorlevel(2);
+            return false;
+        }
+        slot = (int)strtol(argv[2], &end, 10);
+        if (end == argv[2] || *end != '\0' || slot < 0 || slot >= GFX_SPR_SLOTS) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx compositeq: bad slot '%s' (0..%d)\n" SH_RST,
+                                          argv[2], GFX_SPR_SLOTS - 1);
+            batch_set_errorlevel(2);
+            return false;
+        }
+        if (s_gfx_spr[slot].px == NULL) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx compositeq: slot %d empty (gfx load first)\n" SH_RST, slot);
+            batch_set_errorlevel(1);
+            return false;
+        }
+        alpha = atoi(argv[5]);
+        if (alpha < 0 || alpha > 1024) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx compositeq: bad alpha '%s' (0..1024)\n" SH_RST, argv[5]);
+            batch_set_errorlevel(2);
+            return false;
+        }
+        gfx_surface_composite_q10(&s_gfx, &s_gfx_spr[slot],
+                                  atoi(argv[3]), atoi(argv[4]), (unsigned)alpha);
+        batch_set_errorlevel(0);
+        return true;
+    }
+
+    if (shell_text_equals_ignore_case(argv[1], "dither")) {
+        /* gfx dither <slot> <cols> <rows>: ordered-dither the sprite's
+         * top-left cols x rows region into the ONE DOS palette and print the
+         * index grid. The mapping is the same pure gfx_dither_to_dos() core
+         * a cell overlay uses; this verb makes that mapping visible in the
+         * transcript and is fully headless-testable. */
+        uint32_t palette[16];
+        uint8_t cells[32 * 32];
+        int slot;
+        int cols;
+        int rows;
+        int seen[16];
+        int unique = 0;
+        char *end = NULL;
+
+        if (!gfx_require_foreground()) return false;
+        if (argc != 5) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx dither: usage: gfx dither <slot 0..%d> <cols 1..32> <rows 1..32>\n" SH_RST,
+                                          GFX_SPR_SLOTS - 1);
+            batch_set_errorlevel(2);
+            return false;
+        }
+        slot = (int)strtol(argv[2], &end, 10);
+        if (end == argv[2] || *end != '\0' || slot < 0 || slot >= GFX_SPR_SLOTS) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx dither: bad slot '%s' (0..%d)\n" SH_RST,
+                                          argv[2], GFX_SPR_SLOTS - 1);
+            batch_set_errorlevel(2);
+            return false;
+        }
+        if (s_gfx_spr[slot].px == NULL) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx dither: slot %d empty (gfx load first)\n" SH_RST, slot);
+            batch_set_errorlevel(1);
+            return false;
+        }
+        cols = atoi(argv[3]);
+        rows = atoi(argv[4]);
+        if (cols < 1 || cols > 32 || rows < 1 || rows > 32 ||
+            cols > s_gfx_spr[slot].w || rows > s_gfx_spr[slot].h) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx dither: grid %dx%d outside slot %dx%d (max 32x32)\n" SH_RST,
+                                          cols, rows, s_gfx_spr[slot].w, s_gfx_spr[slot].h);
+            batch_set_errorlevel(2);
+            return false;
+        }
+        for (int i = 0; i < 16; i++) {
+            palette[i] = ansi_cga_color((uint8_t)i);
+            seen[i] = 0;
+        }
+        gfx_surface_to_dos_cells(&s_gfx_spr[slot], 0, 0, cols, rows, palette, cells);
+        for (int i = 0; i < cols * rows; i++) {
+            if (seen[cells[i]]++ == 0) unique++;
+        }
+        shell_transcript_appendf("gfx: dither slot=%d grid=%dx%d unique=%d\n",
+                                 slot, cols, rows, unique);
+        for (int y = 0; y < rows; y++) {
+            char line[33];
+
+            for (int x = 0; x < cols; x++) {
+                line[x] = "0123456789ABCDEF"[cells[(size_t)y * (size_t)cols + (size_t)x] & 15u];
+            }
+            line[cols] = '\0';
+            shell_transcript_appendf("%s\n", line);
         }
         batch_set_errorlevel(0);
         return true;
@@ -1123,7 +1882,7 @@ bool shell_command_gfx(int argc, char **argv)
         uint8_t *buf = NULL;
         size_t got = 0;
         gfx_bmp_info_t info;
-        gfx_surface_t decoded = {NULL, 0, 0};
+        gfx_surface_t decoded = {0};
         int slot;
         char *end = NULL;
         int rc;
@@ -1209,17 +1968,17 @@ bool shell_command_gfx(int argc, char **argv)
     }
 
     if (shell_text_equals_ignore_case(argv[1], "blitmany")) {
-        /* gfx blitmany <slot> [/s:N] [/r:deg] [/a:<cols>,<cw>,<ch>]
+        /* gfx blitmany <slot> [/s:N] [/r:deg] [/a:<cols>,<cw>,<ch>] [/smooth]
          *   <x1> <y1> [<x2> <y2> ...] [transparent]
          * Stamp one sprite at many positions in a single command, so a batch
          * game draws a whole formation without one transcript line per stamp.
          * A trailing non-multiple token is the transparent color (same as
-         * `blit`). `/s:1..4` upscales every stamp (nearest-neighbour);
-         * `/r:0|90|180|270` rotates clockwise first. The additive `/a:` flag
-         * switches to sprite-sheet mode: tokens become <cell> <x> <y> triples
-         * and each stamp blits one atlas cell through the same sprite slot.
-         * `/a:` and `/r:` are mutually exclusive (rotation applies to the
-         * whole slot, atlas cells are addressed in the unrotated grid). */
+         * `blit`). `/s:1..4` upscales every stamp (nearest-neighbour by
+         * default); add `/smooth` to route the same scale through the ONE
+         * bilinear sampler. `/r:0|90|180|270` rotates clockwise first. The
+         * additive `/a:` flag switches to sprite-sheet mode: tokens become
+         * <cell> <x> <y> triples and each stamp blits one atlas cell through
+         * the same sprite slot. `/a:` and `/r:` are mutually exclusive. */
         int slot;
         char *end = NULL;
         bool use_t = false;
@@ -1234,16 +1993,18 @@ bool shell_command_gfx(int argc, char **argv)
         int cell_w = 0;
         int cell_h = 0;
         bool atlas = false;
+        bool smooth = false;
         int index;
-        gfx_surface_t rotated = {NULL, 0, 0};
+        gfx_surface_t rotated = {0};
         const gfx_surface_t *spr = NULL;
 
         if (!gfx_require_foreground()) return false;
         if (!gfx_require_open()) return false;
         if (argc < 5) {
-            shell_transcript_appendf_ansi(SH_ERR "gfx blitmany: usage: gfx blitmany <slot 0..%d> [/s:1..4] [/r:0|90|180|270] [/a:<cols>,<cw>,<ch>] <x1> <y1> [<x2> <y2> ...] [transparent]\n" SH_RST,
+            shell_transcript_appendf_ansi(SH_ERR "gfx blitmany: usage: gfx blitmany <slot 0..%d> [/s:1..4] [/r:0|90|180|270] [/a:<cols>,<cw>,<ch>] [/smooth] <x1> <y1> [<x2> <y2> ...] [transparent]\n" SH_RST,
                                           GFX_SPR_SLOTS - 1);
             shell_transcript_appendf_ansi("   /a: switches to <cell> <x> <y> triples; /a: cannot be combined with /r:\n");
+            shell_transcript_appendf_ansi("   /smooth routes scaled /s: stamps through the one bilinear sampler\n");
             batch_set_errorlevel(2);
             return false;
         }
@@ -1262,7 +2023,9 @@ bool shell_command_gfx(int argc, char **argv)
         /* Two passes over argv[3..] keep stack use flat: first validate the
          * flags and count the tokens, then stamp. */
         for (index = 3; index < argc; index++) {
-            if (strncasecmp(argv[index], "/s:", 3) == 0) {
+            if (shell_text_equals_ignore_case(argv[index], "/smooth")) {
+                smooth = true;
+            } else if (strncasecmp(argv[index], "/s:", 3) == 0) {
                 scale = atoi(argv[index] + 3);
                 if (scale < 1 || scale > 4) {
                     shell_transcript_appendf_ansi(SH_ERR "gfx blitmany: bad scale '%s' (1..4)\n" SH_RST,
@@ -1319,7 +2082,8 @@ bool shell_command_gfx(int argc, char **argv)
             for (index = argc - 1; index >= 3; index--) {
                 if (strncasecmp(argv[index], "/s:", 3) != 0 &&
                     strncasecmp(argv[index], "/r:", 3) != 0 &&
-                    strncasecmp(argv[index], "/a:", 3) != 0) {
+                    strncasecmp(argv[index], "/a:", 3) != 0 &&
+                    !shell_text_equals_ignore_case(argv[index], "/smooth")) {
                     color_arg = argv[index];
                     break;
                 }
@@ -1376,6 +2140,7 @@ bool shell_command_gfx(int argc, char **argv)
                 if (strncasecmp(argv[index], "/s:", 3) == 0 ||
                     strncasecmp(argv[index], "/r:", 3) == 0 ||
                     strncasecmp(argv[index], "/a:", 3) == 0 ||
+                    shell_text_equals_ignore_case(argv[index], "/smooth") ||
                     (color_arg != NULL && argv[index] == color_arg)) {
                     continue;
                 }
@@ -1395,14 +2160,20 @@ bool shell_command_gfx(int argc, char **argv)
                     } else {
                         /* Scale the extracted cell through the same atlas
                          * path: stamp into a one-cell view of the sheet. */
-                        gfx_surface_t cell = {NULL, 0, 0};
+                        gfx_surface_t cell = {0};
 
                         if (gfx_surface_alloc(&cell, cell_w, cell_h)) {
                             gfx_surface_blit_atlas(&cell, spr, cell_w, cell_h,
                                                    cols, first, 0, 0, false, 0);
-                            gfx_surface_blit_scaled(&s_gfx, &cell, x, y,
-                                                    cell_w * scale, cell_h * scale,
-                                                    use_t, tcolor);
+                            if (smooth) {
+                                gfx_surface_blit_scaled_smooth(&s_gfx, &cell, x, y,
+                                                               cell_w * scale, cell_h * scale,
+                                                               use_t, tcolor);
+                            } else {
+                                gfx_surface_blit_scaled(&s_gfx, &cell, x, y,
+                                                        cell_w * scale, cell_h * scale,
+                                                        use_t, tcolor);
+                            }
                             gfx_surface_free(&cell);
                         }
                     }
@@ -1412,6 +2183,10 @@ bool shell_command_gfx(int argc, char **argv)
                 y = atoi(argv[pair_idx[index + 1]]);
                 if (scale == 1) {
                     gfx_surface_blit(&s_gfx, spr, x, y, use_t, tcolor);
+                } else if (smooth) {
+                    gfx_surface_blit_scaled_smooth(&s_gfx, spr, x, y,
+                                                   spr->w * scale, spr->h * scale,
+                                                   use_t, tcolor);
                 } else {
                     gfx_surface_blit_scaled(&s_gfx, spr, x, y,
                                             spr->w * scale, spr->h * scale,
@@ -1426,33 +2201,42 @@ bool shell_command_gfx(int argc, char **argv)
     }
 
     if (shell_text_equals_ignore_case(argv[1], "image")) {
-        /* gfx image <path> [x y [w h]]: decode a BMP/PNG/JPEG straight to the
-         * target rect and blit it onto the canvas. Defaults to the native size
-         * aspect-fit to the canvas at 0,0. Reuses the single image path
-         * (gfx BMP / imgdec PNG+JPEG). */
+        /* gfx image [/smooth] <path> [x y [w h]]: decode a BMP/PNG/JPEG
+         * straight to the target rect and blit it onto the canvas. Defaults
+         * to the native size aspect-fit to the canvas at 0,0. `/smooth`
+         * routes the final scale through the ONE bilinear sampler (the
+         * decoder is unchanged). Reuses the single image path. */
         uint8_t *buf = NULL;
         size_t got = 0;
         gfx_bmp_info_t info;
-        gfx_surface_t img = {NULL, 0, 0};
+        gfx_surface_t img = {0};
         int x = 0;
         int y = 0;
         int w = 0;
         int h = 0;
         int rc;
+        int base = 2;
+        int nargs;
+        bool smooth = false;
         int native_w = 0;
         int native_h = 0;
 
-        if (argc != 3 && argc != 5 && argc != 7) {
-            shell_transcript_appendf_ansi(SH_ERR "gfx image: usage: gfx image <path> [x y [w h]]\n" SH_RST);
+        if (base < argc && shell_text_equals_ignore_case(argv[base], "/smooth")) {
+            smooth = true;
+            base++;
+        }
+        nargs = argc - base;
+        if (nargs != 1 && nargs != 3 && nargs != 5) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx image: usage: gfx image [/smooth] <path> [x y [w h]]\n" SH_RST);
             batch_set_errorlevel(2);
             return false;
         }
-        if (argc >= 5) {
-            x = atoi(argv[3]);
-            y = atoi(argv[4]);
-            if (argc == 7) {
-                w = atoi(argv[5]);
-                h = atoi(argv[6]);
+        if (nargs >= 3) {
+            x = atoi(argv[base + 1]);
+            y = atoi(argv[base + 2]);
+            if (nargs == 5) {
+                w = atoi(argv[base + 3]);
+                h = atoi(argv[base + 4]);
                 if (w < 1 || h < 1) {
                     shell_transcript_appendf_ansi(SH_ERR "gfx image: bad size %dx%d\n" SH_RST, w, h);
                     batch_set_errorlevel(2);
@@ -1460,7 +2244,7 @@ bool shell_command_gfx(int argc, char **argv)
                 }
             }
         }
-        rc = command_load_file_psram(argv[2], "gfx image",
+        rc = command_load_file_psram(argv[base], "gfx image",
                                      P4_CONFIG_IMAGE_MAX_BYTES, &buf, &got);
         if (rc != 0) {
             batch_set_errorlevel(rc);
@@ -1471,14 +2255,25 @@ bool shell_command_gfx(int argc, char **argv)
 
             if (fmt == IMGDEC_FMT_PNG || fmt == IMGDEC_FMT_JPEG) {
                 imgdec_image_t imd;
+                int dw = w;
+                int dh = h;
 
                 if (w < 1 || h < 1) {
                     gfx_bmp_fit(native_w > 0 ? native_w : 1,
                                 native_h > 0 ? native_h : 1,
                                 s_gfx.w, s_gfx.h, &w, &h);
                 }
-                if (!imgdec_decode_scaled(buf, got, w, h, &imd)) {
-                    shell_transcript_appendf_ansi(SH_ERR "gfx image: decode failed (%s)\n" SH_RST, argv[2]);
+                if (smooth && native_w > 0 && native_h > 0 &&
+                    native_w <= P4_CONFIG_IMGDEC_MAX_W &&
+                    native_h <= P4_CONFIG_IMGDEC_MAX_H) {
+                    /* Decode at native size, then scale with the ONE bilinear
+                     * sampler. The native buffer stays inside the decoder's
+                     * own bounded cap. */
+                    dw = native_w;
+                    dh = native_h;
+                }
+                if (!imgdec_decode_scaled(buf, got, dw, dh, &imd)) {
+                    shell_transcript_appendf_ansi(SH_ERR "gfx image: decode failed (%s)\n" SH_RST, argv[base]);
                     heap_caps_free(buf);
                     batch_set_errorlevel(1);
                     return false;
@@ -1486,9 +2281,14 @@ bool shell_command_gfx(int argc, char **argv)
                 heap_caps_free(buf);
                 {
                     /* Point a surface at the decoded buffer (no second copy). */
-                    gfx_surface_t dec = { imd.pixels, imd.width, imd.height };
+                    gfx_surface_t dec = { .px = imd.pixels, .w = imd.width, .h = imd.height };
 
-                    gfx_surface_blit(&s_gfx, &dec, x, y, false, 0);
+                    if (smooth) {
+                        gfx_surface_blit_scaled_smooth(&s_gfx, &dec, x, y, w, h,
+                                                       false, 0);
+                    } else {
+                        gfx_surface_blit(&s_gfx, &dec, x, y, false, 0);
+                    }
                 }
                 imgdec_free(&imd);
                 batch_set_errorlevel(0);
@@ -1498,7 +2298,7 @@ bool shell_command_gfx(int argc, char **argv)
         if (!gfx_bmp_parse_header_ex(buf, got, &info, GFX_IMAGE_MAX_W, GFX_IMAGE_MAX_H)) {
             shell_transcript_appendf_ansi(SH_ERR "gfx image: not a 24/32-bit BMP, or a PNG/JPEG that is malformed or exceeds the %dx%d decode cap (%s)\n" SH_RST,
                                           P4_CONFIG_IMGDEC_MAX_W, P4_CONFIG_IMGDEC_MAX_H,
-                                          argv[2]);
+                                          argv[base]);
             heap_caps_free(buf);
             batch_set_errorlevel(1);
             return false;
@@ -1506,14 +2306,30 @@ bool shell_command_gfx(int argc, char **argv)
         if (w < 1 || h < 1) {
             gfx_bmp_fit(info.w, info.h, s_gfx.w, s_gfx.h, &w, &h);
         }
-        if (!gfx_bmp_decode_scaled_565(buf, got, &info, w, h, &img)) {
-            shell_transcript_appendf_ansi(SH_ERR "gfx image: decode failed (%s)\n" SH_RST, argv[2]);
-            heap_caps_free(buf);
-            batch_set_errorlevel(1);
-            return false;
+        {
+            /* `/smooth` decodes at native size (still inside the bounded
+             * image allocator) and scales through the ONE bilinear sampler;
+             * the default path keeps its exact byte-for-byte nearest decode. */
+            int dw = w;
+            int dh = h;
+
+            if (smooth && info.w <= GFX_IMAGE_MAX_W && info.h <= GFX_IMAGE_MAX_H) {
+                dw = info.w;
+                dh = info.h;
+            }
+            if (!gfx_bmp_decode_scaled_565(buf, got, &info, dw, dh, &img)) {
+                shell_transcript_appendf_ansi(SH_ERR "gfx image: decode failed (%s)\n" SH_RST, argv[base]);
+                heap_caps_free(buf);
+                batch_set_errorlevel(1);
+                return false;
+            }
         }
         heap_caps_free(buf);
-        gfx_surface_blit(&s_gfx, &img, x, y, false, 0);
+        if (smooth) {
+            gfx_surface_blit_scaled_smooth(&s_gfx, &img, x, y, w, h, false, 0);
+        } else {
+            gfx_surface_blit(&s_gfx, &img, x, y, false, 0);
+        }
         gfx_surface_free(&img);
         batch_set_errorlevel(0);
         return true;

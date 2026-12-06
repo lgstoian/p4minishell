@@ -6,9 +6,11 @@
 The gate generates a C harness from
 ``tools/host/fixtures/audio/scenarios.json`` and compiles it with the REAL
 pure translation unit the firmware mixes with (``components/audio/
-audio_engine.c``). Python never re-implements the mixer, ADSR, sequencer or
-meter: every number is a literal fixture expectation transcribed into C and
-asserted against shipped code, natively, with no board, codec or FreeRTOS.
+audio_engine.c``) plus the real clock owner (``components/applib/applib_time.c``)
+against host-only shims. Python never re-implements the mixer, ADSR, sequencer,
+meter, continuous stream resampler or microsecond clock: every number is a
+literal fixture expectation transcribed into C and asserted against shipped
+code, natively, with no board, codec or FreeRTOS.
 
 The harness also dumps the rendered stereo PCM so the gate can compare it
 byte-for-byte with the committed ``baseline/*.hex`` files. Those baselines are
@@ -50,8 +52,11 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "tools" / "host" / "fixtures" / "audio" / "scenarios.json"
 AUDIO_DIR = ROOT / "components" / "audio"
+APPLIB_DIR = ROOT / "components" / "applib"
 PURE_SRC = AUDIO_DIR / "audio_engine.c"
-EXTRA_INCLUDES = [AUDIO_DIR, ROOT]
+CLOCK_SRC = APPLIB_DIR / "applib_time.c"
+STUB_DIR = FIXTURE.parent / "stubs"
+EXTRA_INCLUDES = [AUDIO_DIR, APPLIB_DIR, STUB_DIR, ROOT]
 MIN_CHECKS = 40
 RUN_TIMEOUT = 60
 MINIAUDIO_COMPILE_TIMEOUT = 180
@@ -96,7 +101,7 @@ def load_fixture(path: Path) -> Dict[str, Any]:
     if not isinstance(tag, str) or not tag:
         raise GateError("fixture has no tag")
     for group in ("parsers", "mixes", "sequence", "bounded", "meter",
-                  "offline"):
+                  "offline", "stream", "clock"):
         if not isinstance(data.get(group), (list if group in
                                             ("parsers", "mixes") else dict)):
             raise GateError("fixture group %r is missing" % group)
@@ -131,6 +136,30 @@ def load_fixture(path: Path) -> Dict[str, Any]:
         wav = case.get("wav")
         if wav is not None and (not isinstance(wav, str) or "/" not in wav):
             raise GateError("mix case %d has a bad wav path" % i)
+    stream = data["stream"]
+    if not isinstance(stream.get("cases"), list) or not stream["cases"]:
+        raise GateError("stream group has no cases")
+    for i, case in enumerate(stream["cases"]):
+        if not isinstance(case.get("chunks"), list) or not case["chunks"]:
+            raise GateError("stream case %d has no chunks" % i)
+        expect = case.get("expect")
+        if not isinstance(expect, list) or not expect:
+            raise GateError("stream case %d has no expectation" % i)
+        if len(expect) != 2 * int(case.get("render_frames", 0)):
+            raise GateError("stream case %d expectation/count mismatch" % i)
+        rates = [int(chunk["rate"]) for chunk in case["chunks"]]
+        if len(set(rates)) != 1:
+            raise GateError("stream case %d mixes input rates" % i)
+        for chunk in case["chunks"]:
+            if not isinstance(chunk.get("values"), list) or not chunk["values"]:
+                raise GateError("stream case %d has an empty chunk" % i)
+    for field in ("reject_rate", "underrun_frames", "overflow_extra"):
+        if field not in stream:
+            raise GateError("stream group lacks %r" % field)
+    for field in ("now_us", "expect_ms", "advance_us", "expect_us_after",
+                  "expect_ms_after"):
+        if field not in data["clock"]:
+            raise GateError("clock group lacks %r" % field)
     return data
 
 
@@ -416,6 +445,210 @@ def render_offline(case: dict) -> List[str]:
     return out
 
 
+def render_stream(data: Dict[str, Any]) -> List[str]:
+    """Byte-exact cases for the real continuous-stream ring/resampler."""
+    stream = data["stream"]
+    mixer_rate = int(stream["mixer_rate"])
+    reject_rate = int(stream["reject_rate"])
+    underrun_frames = int(stream["underrun_frames"])
+    overflow_extra = int(stream["overflow_extra"])
+    out: List[str] = []
+
+    for idx, case in enumerate(stream["cases"]):
+        name = ident(case["name"])
+        tag = "stream." + name
+        rate = int(case["chunks"][0]["rate"])
+        frames = int(case["render_frames"])
+        expect = [int(v) for v in case["expect"]]
+        gain = int(case.get("gain_pct", 100))
+        out.extend([
+            "    {",
+            "        audio_engine_t eng;",
+            "        audio_mix_t mix;",
+            "        int16_t out[%d];" % len(expect),
+            "        esp_err_t err;",
+            "        audio_engine_init(&eng, %du);" % mixer_rate,
+            "        eng.master_gain_q16 = audio_engine_gain_q16(%d);" % gain,
+            check(tag + ".init", "audio_mix_stream_init(&mix, &eng) == ESP_OK"),
+        ])
+        all_values: List[int] = []
+        for ci, chunk in enumerate(case["chunks"]):
+            values = [int(v) for v in chunk["values"]]
+            all_values.extend(values)
+            out.extend([
+                "        const int16_t c%d[%d] = {%s};"
+                % (ci, len(values), ",".join(str(v) for v in values)),
+                "        err = audio_mix_stream_pcm(&mix, c%d, %du, %du);"
+                % (ci, len(values), rate),
+                check(tag + ".feed%d" % ci, "err == ESP_OK"),
+            ])
+        if case.get("flush"):
+            out.append(check(tag + ".flush",
+                             "audio_mix_stream_flush(&mix) == ESP_OK"))
+        out.extend([
+            "        /* STREAM_RENDER_CALL */",
+            "        (void)audio_mix_stream_render(&mix, out, %du);" % frames,
+        ])
+        for j, value in enumerate(expect):
+            out.append(check("%s.f%d" % (tag, j),
+                             "out[%d] == %d" % (j, value)))
+        if case.get("compare_chunks"):
+            out.extend([
+                "        {",
+                "            audio_engine_t eng2;",
+                "            audio_mix_t mix2;",
+                "            int16_t out2[%d];" % len(expect),
+                "            const int16_t all[%d] = {%s};"
+                % (len(all_values), ",".join(str(v) for v in all_values)),
+                "            audio_engine_init(&eng2, %du);" % mixer_rate,
+                "            eng2.master_gain_q16 = audio_engine_gain_q16(%d);"
+                % gain,
+                check(tag + ".init2",
+                      "audio_mix_stream_init(&mix2, &eng2) == ESP_OK"),
+                check(tag + ".feed2",
+                      "audio_mix_stream_pcm(&mix2, all, %du, %du) == ESP_OK"
+                      % (len(all_values), rate)),
+            ])
+            if case.get("flush"):
+                out.append(check(tag + ".flush2",
+                                 "audio_mix_stream_flush(&mix2) == ESP_OK"))
+            out.extend([
+                "            (void)audio_mix_stream_render(&mix2, out2, %du);"
+                % frames,
+                check(tag + ".chunk_identical",
+                      "memcmp(out, out2, sizeof(out)) == 0"),
+                "        }",
+            ])
+        out.append("    }")
+
+    # Explicit unsupported-rate reason: no frames accepted, no ring mutation.
+    out.extend([
+        "    {",
+        "        audio_engine_t eng;",
+        "        audio_mix_t mix;",
+        "        audio_stream_status_t st;",
+        "        const int16_t src[8] = {1, 2, 3, 4, 5, 6, 7, 8};",
+        "        int16_t silent[2] = {1234, 1234};",
+        "        audio_engine_init(&eng, %du);" % mixer_rate,
+        check("stream.reject.init",
+              "audio_mix_stream_init(&mix, &eng) == ESP_OK"),
+        check("stream.reject.err",
+              "audio_mix_stream_pcm(&mix, src, 8u, %du) == ESP_ERR_INVALID_ARG"
+              % reject_rate),
+        "        (void)audio_mix_stream_render(&mix, silent, 1u);",
+        check("stream.reject.status",
+              "audio_mix_stream_status(&mix, &st) == ESP_OK"),
+        check("stream.reject.count", "st.rate_rejects == 1u"),
+        check("stream.reject.reason",
+              "st.last_reason == AUDIO_STREAM_REASON_RATE_UNSUPPORTED"),
+        check("stream.reject.accepted", "st.frames_accepted == 0u"),
+        check("stream.reject.silent", "silent[0] == 0 && silent[1] == 0"),
+        check("stream.reject.underrun", "st.underruns == 1u"),
+        "    }",
+    ])
+
+    # Honest underrun counters on an empty ring.
+    out.extend([
+        "    {",
+        "        audio_engine_t eng;",
+        "        audio_mix_t mix;",
+        "        audio_stream_status_t st;",
+        "        int16_t out[%d];" % (2 * underrun_frames),
+        "        audio_engine_init(&eng, %du);" % mixer_rate,
+        check("stream.underrun.init",
+              "audio_mix_stream_init(&mix, &eng) == ESP_OK"),
+        "        memset(out, 0x7f, sizeof(out));",
+        "        (void)audio_mix_stream_render(&mix, out, %du);"
+        % underrun_frames,
+        "        (void)audio_mix_stream_status(&mix, &st);",
+        check("stream.underrun.count",
+              "st.underruns == %du" % underrun_frames),
+        *[check("stream.underrun.silence%d" % j, "out[%d] == 0" % j)
+          for j in range(2 * underrun_frames)],
+        "    }",
+    ])
+
+    # Honest overflow counters: push well past the bounded ring, never grow it.
+    out.extend([
+        "    {",
+        "        audio_engine_t eng;",
+        "        audio_mix_t mix;",
+        "        audio_stream_status_t st;",
+        "        int16_t block[64];",
+        "        int16_t out[2];",
+        "        esp_err_t err = ESP_OK;",
+        "        int i;",
+        "        audio_engine_init(&eng, %du);" % mixer_rate,
+        check("stream.overflow.init",
+              "audio_mix_stream_init(&mix, &eng) == ESP_OK"),
+        "        for (i = 0; i < 64; i++) block[i] = (int16_t)(1000 + i);",
+        "        for (i = 0; i < 70; i++) {",
+        "            err = audio_mix_stream_pcm(&mix, block, 64u, %du);"
+        % mixer_rate,
+        "        }",
+        check("stream.overflow.err", "err == ESP_ERR_NO_MEM"),
+        "        (void)audio_mix_stream_status(&mix, &st);",
+        check("stream.overflow.count",
+              "st.overflows >= %du" % overflow_extra),
+        check("stream.overflow.bounded",
+              "st.frames_produced <= AUDIO_STREAM_RING_FRAMES - 1u"),
+        check("stream.overflow.reason",
+              "st.last_reason == AUDIO_STREAM_REASON_RING_FULL"),
+        "        (void)audio_mix_stream_render(&mix, out, 1u);",
+        check("stream.overflow.nonzero", "out[0] != 0"),
+        "    }",
+    ])
+
+    # Opaque native-ABI callers pass NULL; the one default handle must work.
+    out.extend([
+        "    {",
+        "        audio_engine_t eng;",
+        "        audio_mix_t mix;",
+        "        audio_stream_status_t st;",
+        "        const int16_t src[8] = {100, 200, 300, 400, 500, 600, 700, 800};",
+        "        audio_engine_init(&eng, %du);" % mixer_rate,
+        check("stream.default.init",
+              "audio_mix_stream_init(&mix, &eng) == ESP_OK"),
+        check("stream.default.bind",
+              "audio_mix_stream_set_default(&mix) == ESP_OK"),
+        check("stream.default.feed",
+              "audio_mix_stream_pcm(NULL, src, 8u, %du) == ESP_OK"
+              % mixer_rate),
+        check("stream.default.status",
+              "audio_mix_stream_status(NULL, &st) == ESP_OK"),
+        check("stream.default.accepted", "st.frames_accepted == 8u"),
+        check("stream.default.unbind",
+              "audio_mix_stream_set_default(NULL) == ESP_OK"),
+        "    }",
+    ])
+    return out
+
+
+def render_clock(data: Dict[str, Any]) -> List[str]:
+    """Real applib_time.c against the one host esp_timer shim."""
+    clock = data["clock"]
+    now = int(clock["now_us"])
+    want_ms = int(clock["expect_ms"])
+    advance = int(clock["advance_us"])
+    after = int(clock["expect_us_after"])
+    after_ms = int(clock["expect_ms_after"])
+    return [
+        "    {",
+        "        uint64_t us0;",
+        "        audio_gate_timer_us = %d;" % now,
+        check("clock.us", "app_now_us() == %du" % now),
+        check("clock.ms", "app_now_ms() == %d" % want_ms),
+        "        us0 = app_now_us();",
+        "        audio_gate_timer_us += %d;" % advance,
+        check("clock.us_advanced", "app_now_us() == %du" % after),
+        check("clock.ms_advanced", "app_now_ms() == %d" % after_ms),
+        check("clock.monotonic", "app_now_us() > us0"),
+        check("clock.consistent",
+              "app_now_us() / 1000u == (uint64_t)app_now_ms()"),
+        "    }",
+    ]
+
+
 def render_harness(data: Dict[str, Any]) -> str:
     rate = int(data["sample_rate"])
     body: List[str] = []
@@ -426,11 +659,18 @@ def render_harness(data: Dict[str, Any]) -> str:
     body.extend(render_bounded(data["bounded"]))
     body.extend(render_meter(data["meter"]))
     body.extend(render_offline(data["offline"]))
+    body.extend(render_stream(data))
+    body.extend(render_clock(data))
     return "\n".join([
         "/* GENERATED by tools/host_audio_gate.py - do not edit. */",
         '#include "audio_engine.h"',
+        '#include "applib_time.h"',
         "#include <stdio.h>",
+        "#include <stdlib.h>",
         "#include <string.h>",
+        "",
+        "int64_t audio_gate_timer_us = 0;",
+        "int64_t esp_timer_get_time(void) { return audio_gate_timer_us; }",
         "",
         "static int s_checks = 0;",
         "static int s_failures = 0;",
@@ -535,6 +775,9 @@ def audit_wiring(overrides: Optional[Dict[str, str]] = None) -> List[str]:
     existing = text("components/command/audio_commands.c")
     audio_cmake = text("components/audio/CMakeLists.txt")
     tests = text("test/main/test_audio.c")
+    clock = text("components/applib/applib_time.c")
+    applib = text("components/applib/applib.c")
+    applib_cmake = text("components/applib/CMakeLists.txt")
 
     if codec.count("bsp_audio_codec_speaker_init(") != 1:
         problems.append("speaker codec must be initialized in exactly one place")
@@ -552,6 +795,33 @@ def audit_wiring(overrides: Optional[Dict[str, str]] = None) -> List[str]:
         if forbidden in pure:
             problems.append("pure engine leaked hardware dependency: %s"
                             % forbidden)
+    # The continuous stream must stage through the ONE engine, never bypass it.
+    for marker in ("audio_engine_add_pcm(mix->engine",
+                   "audio_engine_render(mix->engine",
+                   "audio_engine_drop_channel(mix->engine"):
+        if marker not in pure:
+            problems.append("stream render bypassed the one mixer: %s" % marker)
+    for marker in ("audio_task_play_stream(&req)",
+                   "audio_mix_stream_render(&s_stream",
+                   "audio_mix_stream_flush(&s_stream"):
+        if codec.count(marker) != 1:
+            problems.append("audio.c lost the one stream/task path: %s" % marker)
+    if "AUDIO_PLAY_STREAM" not in codec:
+        problems.append("stream has no request on the one playback task")
+    # One timer core: app_now_us and app_now_ms share applib_time.c/esp_timer.
+    if "uint64_t app_now_us(void)" not in clock or \
+            "int64_t app_now_ms(void)" not in clock:
+        problems.append("applib_time.c lost a shared clock accessor")
+    if "esp_timer_get_time()" not in clock:
+        problems.append("clock accessors left the one esp_timer owner")
+    for forbidden in ("esp_timer_create", "esp_timer_start",
+                      "xTaskCreate", "bsp_audio_"):
+        if forbidden in clock:
+            problems.append("clock created a second timer core: %s" % forbidden)
+    if "int64_t app_now_ms(void)" in applib:
+        problems.append("app_now_ms is defined twice (applib.c/applib_time.c)")
+    if "applib_time.c" not in applib_cmake:
+        problems.append("applib component does not compile applib_time.c")
     if "audio_engine.c" not in audio_cmake:
         problems.append("audio component does not compile audio_engine.c")
     for verb in ("mix", "sfx", "seq", "env", "gain", "meter"):
@@ -788,7 +1058,8 @@ def verify_audio_asset_preparation(work: Path, cc: str, decoder: Path,
 
 def run_gate(fixture: Path, cc: str, verbose: bool = False,
              source: Optional[str] = None, defines: Sequence[str] = (),
-             overrides: Optional[Dict[str, str]] = None) -> Tuple[int, int]:
+             overrides: Optional[Dict[str, str]] = None,
+             extra_sources: Optional[Dict[str, str]] = None) -> Tuple[int, int]:
     data = load_fixture(fixture)
     problems = audit_wiring(overrides)
     if problems:
@@ -804,7 +1075,14 @@ def run_gate(fixture: Path, cc: str, verbose: bool = False,
                            encoding="utf-8", newline="\n")
         cmd = [cc, "-std=gnu99", "-Wall"] + list(defines)
         cmd += ["-I" + str(p) for p in EXTRA_INCLUDES]
-        cmd += [str(PURE_SRC), str(harness), "-o", str(binary)]
+        cmd.append(str(PURE_SRC))
+        for name, body in (extra_sources or {}).items():
+            override = work / Path(name).name
+            override.write_text(body, encoding="utf-8", newline="\n")
+            cmd.append(str(override))
+        if not extra_sources:
+            cmd.append(str(CLOCK_SRC))
+        cmd += [str(harness), "-o", str(binary)]
         proc = subprocess.run(cmd, capture_output=True, text=True,
                               cwd=str(ROOT), timeout=RUN_TIMEOUT)
         if proc.returncode != 0 or not binary.is_file():
@@ -889,6 +1167,38 @@ def self_test(cc: str) -> int:
                             "bsp_audio_codec_speaker_init()",
                             "bsp_audio_codec_speaker_init(); "
                             "bsp_audio_codec_speaker_init()", 1)})
+    gate_red("second audio task goes red",
+             overrides={"components/audio/audio.c":
+                        text_of_codec().replace(
+                            "xTaskCreateWithCaps(audio_play_task",
+                            "xTaskCreateWithCaps(audio_play_task); "
+                            "xTaskCreateWithCaps(audio_play_task", 1)})
+
+    clean_source = render_harness(data)
+    stream_call = re.compile(
+        r"\(void\)audio_mix_stream_render\(&mix, out, \d+u\);")
+    if len(stream_call.findall(clean_source)) < 2:
+        checks.append(("stream canary has live render calls", False))
+    else:
+        checks.append(("stream canary has live render calls", True))
+    gate_red("silent stream goes red",
+             source=stream_call.sub("memset(out, 0, sizeof(out));",
+                                    clean_source))
+    gate_red("bypassed mixer goes red",
+             source=stream_call.sub(
+                 "{ size_t k; for (k = 0; k < sizeof(out)/sizeof(out[0]); "
+                 "k++) out[k] = 1234; }", clean_source))
+
+    wrong_clock = text_of_clock().replace(
+        "return (uint64_t)esp_timer_get_time();",
+        "return (uint64_t)(esp_timer_get_time() / 1000);")
+    if wrong_clock == text_of_clock():
+        checks.append(("wrong clock canary mutates source", False))
+    else:
+        checks.append(("wrong clock canary mutates source", True))
+    gate_red("wrong clock goes red",
+             overrides={"components/applib/applib_time.c": wrong_clock},
+             extra_sources={"applib_time.c": wrong_clock})
 
     shuffled = json.loads(json.dumps(data))
     shuffled["sequence"]["expect"][0]["start_sample"] = \
@@ -976,6 +1286,10 @@ def self_test(cc: str) -> int:
 def text_of_codec() -> str:
     path = ROOT / "components" / "audio" / "audio.c"
     return path.read_text(encoding="utf-8", errors="replace")
+
+
+def text_of_clock() -> str:
+    return CLOCK_SRC.read_text(encoding="utf-8", errors="replace")
 
 
 def main(argv: Optional[List[str]] = None) -> int:

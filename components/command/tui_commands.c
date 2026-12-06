@@ -32,6 +32,7 @@
 #include "tui_fonts.h"
 #include "css_color.h"   /* the ONE CSS colour parser */
 #include "dom_render.h"   /* DOM_CELL_ATTR_BG_FILL for readable page dumps */
+#include "vga_adapter.h"  /* opt-in indexed canvas (one decoder, one quantiser) */
 #include "windows.h"
 #include "storage.h"
 #include "ansi.h"
@@ -40,6 +41,18 @@
 #include "p4minishell_config.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
+
+/* Opt-in indexed accent panels. Each slot owns ONE private 320x200 canvas
+ * produced by vga_adapter_decode(); the cell grid and its defaults are not
+ * touched until `draw vga` is called. */
+#define TUI_VGA_SLOTS 4
+
+typedef struct {
+    gfx_surface_t surface;
+    bool active;
+} tui_vga_slot_t;
+
+static tui_vga_slot_t s_tui_vga[TUI_VGA_SLOTS];
 
 /* ========================================================================
  * TUI PRIMITIVES: draw, anchor
@@ -978,7 +991,7 @@ bool shell_command_draw(int argc, char **argv)
         uint8_t *buf = NULL;
         size_t got = 0;
         gfx_bmp_info_t info;
-        gfx_surface_t img = {NULL, 0, 0};
+        gfx_surface_t img = {0};
         int x;
         int y;
         int w;
@@ -1025,6 +1038,89 @@ bool shell_command_draw(int argc, char **argv)
         heap_caps_free(buf);
         tui_draw_image(x, y, w, h, &img);
         gfx_surface_free(&img);
+        draw_maybe_flush();
+        batch_set_errorlevel(0);
+        return true;
+    }
+
+    if (shell_text_equals_ignore_case(argv[1], "vga")) {
+        /* draw vga <slot> <x> <y> <w> <h> <file> : opt-in 256-colour accent
+         * panel. The image takes the one imagefile decode + one VGA quantiser;
+         * the indexed canvas is sampled through the one cell sampler inside a
+         * DOS boxed frame. No flag means the cell grid is unchanged. */
+        tui_vga_slot_t *slot;
+        uint8_t *buf = NULL;
+        size_t got = 0;
+        int index;
+        int x;
+        int y;
+        int w;
+        int h;
+        int rc;
+
+        if (argc < 4) {
+            shell_transcript_appendf_ansi(SH_ERR "draw vga: usage: draw vga <slot:1..4> <x> <y> <w> <h> <file> | draw vga <slot> clear\n" SH_RST);
+            batch_set_errorlevel(2);
+            return false;
+        }
+        if (argc >= 4 && shell_text_equals_ignore_case(argv[3], "clear")) {
+            index = atoi(argv[2]) - 1;
+            if (index >= 0 && index < TUI_VGA_SLOTS && s_tui_vga[index].active) {
+                vga_adapter_free(&s_tui_vga[index].surface);
+                s_tui_vga[index].active = false;
+            }
+            batch_set_errorlevel(0);
+            return true;
+        }
+        if (argc != 8) {
+            shell_transcript_appendf_ansi(SH_ERR "draw vga: usage: draw vga <slot:1..4> <x> <y> <w> <h> <file>\n" SH_RST);
+            batch_set_errorlevel(2);
+            return false;
+        }
+        index = atoi(argv[2]) - 1;
+        if (index < 0 || index >= TUI_VGA_SLOTS) {
+            shell_transcript_appendf_ansi(SH_ERR "draw vga: bad slot %s (1..%d)\n" SH_RST,
+                                          argv[2], TUI_VGA_SLOTS);
+            batch_set_errorlevel(2);
+            return false;
+        }
+        slot = &s_tui_vga[index];
+        if (!use_tui) {
+            shell_transcript_appendf_ansi(SH_ERR "draw vga: tui init failed\n" SH_RST);
+            batch_set_errorlevel(1);
+            return false;
+        }
+        x = atoi(argv[3]);
+        y = atoi(argv[4]);
+        w = atoi(argv[5]);
+        h = atoi(argv[6]);
+        if (w < 3 || h < 3) {
+            shell_transcript_appendf_ansi(SH_ERR "draw vga: bad frame %dx%d (min 3x3)\n" SH_RST, w, h);
+            batch_set_errorlevel(2);
+            return false;
+        }
+        rc = command_load_file_psram(argv[7], "draw vga",
+                                     P4_CONFIG_VGA_PREVIEW_MAX_BYTES,
+                                     &buf, &got);
+        if (rc != 0) {
+            batch_set_errorlevel(rc);
+            return false;
+        }
+        if (slot->active) {
+            vga_adapter_free(&slot->surface);
+            slot->active = false;
+        }
+        if (!vga_adapter_decode(buf, got, P4_CONFIG_VGA_W, P4_CONFIG_VGA_H,
+                                &slot->surface)) {
+            heap_caps_free(buf);
+            shell_transcript_appendf_ansi(SH_ERR "draw vga: decode failed\n" SH_RST);
+            batch_set_errorlevel(1);
+            return false;
+        }
+        heap_caps_free(buf);
+        slot->active = true;
+        tui_draw_box(x, y, w, h, "double", 7, 0, "VGA");
+        tui_draw_image(x + 1, y + 1, w - 2, h - 2, &slot->surface);
         draw_maybe_flush();
         batch_set_errorlevel(0);
         return true;

@@ -45,6 +45,7 @@ APPS: Dict[str, Tuple[str, str]] = {
     "BOUNCE": ("apps/gfxdemo/BOUNCE.BAT", "BOUNCE"),
     "GFXTOOL": ("apps/gfxdemo/GFXTOOL.BAT", "GFXTOOL"),
     "PLOT": ("apps/gfxdemo/PLOT.BAT", "PLOT"),
+    "RICH": ("apps/gfxdemo/RICH.BAT", "RICHG"),
     "MOOD": ("apps/mood/MOOD.BAT", "MOOD"),
     "MOODSVC": ("apps/mood/MOODSVC.BAT", "MOODSVC"),
     "CHAT": ("apps/chat/CHAT.BAT", "CHAT"),
@@ -69,6 +70,8 @@ APPS: Dict[str, Tuple[str, str]] = {
     "FUN": ("apps/companion/FUN.BAT", "FUN"),
     "SET": ("apps/companion/SET.BAT", "SET"),
     "AGENDA": ("apps/companion/AGENDA.BAT", "AGENDA"),
+    "SHEET": ("apps/spreadsheet/SHEET.BAT", "SHEET"),
+    "CALC": ("apps/spreadsheet/CALC.BAT", "CALC"),
     "SVC": ("apps/companion/SVC.BAT", "SVC"),
     "MEMLOG": ("apps/companion/MEMLOG.BAT", "MEMLOG"),
     "LIB": ("apps/companion/LIB.BAT", "LIB-COMPANION"),
@@ -78,6 +81,7 @@ APPS: Dict[str, Tuple[str, str]] = {
 # Host-unsupported surfaces, with the honest reason for the SKIP. A token is
 # looked for in the REAL app source, never in the fixture.
 HARDWARE: Tuple[Tuple[str, str], ...] = (
+    ("gfx vga ", "320x200 256-colour VGA canvas (marker-extract only on host)"),
     ("gfx ", "gfx RGB565 canvas (lineaa/circleaa/gradient/composite/blitmany)"),
     ("draw run ", "TUI /fg|/bg colour-run surface"),
     ("draw sprite ", "TUI procedural sprite sampler"),
@@ -102,7 +106,80 @@ NEW_TOKENS = (
     "tui frame ", "tui focus ", "tui layout ", "tui scroll ", "tui route ",
     "mpick ", "mprog ", "mformx ", "mstack ",
     "webapp event", "webapp tick", "webapp js", "natrun ",
+    "gfx vga ",
 )
+
+# ---- opt-in 320x200 256-colour VGA marker contract -----------------------
+# The real apps drive the VGA canvas with `gfx vga init|close|palette|pixel|
+# fill|image|present|scale|stats` (a hardware surface, reported as SKIP). The
+# host-safe fixture emits the three stable markers through `echo`. This gate
+# ties both sides together: a fixture with no real VGA source, a missing
+# marker, a wrong scene token or a fake success can never go green.
+VGA_EXCLUDE = ("SHEET", "CALC")  # spreadsheet track owns those sources
+VGA_TAGS: Dict[str, str] = {
+    name: tag for name, (_, tag) in APPS.items() if name not in VGA_EXCLUDE
+}
+VGA_VERBS = (
+    "gfx vga init", "gfx vga palette", "gfx vga pixel", "gfx vga fill",
+    "gfx vga image", "gfx vga present", "gfx vga scale", "gfx vga stats",
+    "gfx vga close",
+)
+VGA_HELPERS = ("::vga-panel", "::vga-scene")
+VGA_SCENE_TOKEN = "frame+fill+pixel+image+present+scale+stats"
+
+
+def vga_markers(tag: str) -> Tuple[str, str, str]:
+    """(start, scene, done) markers for one app's opt-in VGA panel."""
+    return ("[M-VGA-%s]" % tag, "[M-VGA-%s-SCENE]" % tag,
+            "[M-VGA-%s-DONE]" % tag)
+
+
+def check_vga_source(source: str, name: str, tag: str) -> None:
+    """The real app must carry a VGA scene: verbs or one APPLIB helper call."""
+    body = executable_lines(source)
+    if name == "APPLIB":
+        if ":vga-panel" not in body or ":vga-scene" not in body:
+            raise GateError("APPLIB source is missing :vga-panel/:vga-scene")
+        if not any(verb in body for verb in VGA_VERBS):
+            raise GateError("APPLIB VGA helpers do not drive a gfx vga verb")
+        if "[M-VGA-" not in source or "-DONE]" not in source:
+            raise GateError("APPLIB VGA helpers do not emit VGA markers")
+        return
+    start, _scene, done = vga_markers(tag)
+    has_verbs = any(verb in body for verb in VGA_VERBS)
+    has_helper = any("%s %s" % (helper, tag) in body for helper in VGA_HELPERS)
+    if has_helper:
+        return  # the helper emits the markers; the fixture proves the contract
+    if start not in source or done not in source:
+        raise GateError("%s source is missing %s / %s" % (name, start, done))
+    if not has_verbs:
+        raise GateError("%s source has no gfx vga verb or APPLIB VGA helper" % name)
+
+
+def check_vga_transcript(transcript: Sequence[str], name: str, tag: str) -> None:
+    """Assert one ordered, non-empty, non-faked VGA marker block."""
+    start, scene, done = vga_markers(tag)
+
+    def matches(line: str, token: str) -> bool:
+        text = line.strip()
+        return text == token or text.startswith(token + " ")
+
+    starts = [i for i, line in enumerate(transcript) if matches(line, start)]
+    dones = [i for i, line in enumerate(transcript) if matches(line, done)]
+    if len(starts) != 1 or len(dones) != 1:
+        raise GateError("%s emitted %d VGA starts / %d VGA dones (need 1/1)"
+                        % (name, len(starts), len(dones)))
+    if dones[0] <= starts[0]:
+        raise GateError("%s VGA done marker precedes its start" % name)
+    scenes = [i for i, line in enumerate(transcript)
+              if matches(line, scene) and starts[0] < i < dones[0]]
+    if len(scenes) != 1:
+        raise GateError("%s emitted %d VGA scene lines between start and done"
+                        % (name, len(scenes)))
+    if VGA_SCENE_TOKEN not in transcript[scenes[0]].strip():
+        raise GateError("%s VGA scene token is wrong: %r"
+                        % (name, transcript[scenes[0]]))
+
 
 # The v1.7 DOS redesign publishes ONE structural line from each real app and
 # its host-safe fixture. Parsing that line is an assertion on the app's own
@@ -144,7 +221,7 @@ def parse_dos_structure(transcript: Sequence[str], name: str) -> DosStructure:
     st = DosStructure(m.group(1), m.group(2), int(m.group(3)), m.group(4),
                       m.group(5), int(m.group(6)), m.group(7), int(m.group(8)),
                       m.group(9))
-    if st.tag.upper() != name.upper() and st.tag not in ("LIB-COMPANION",):
+    if st.tag.upper() != name.upper() and st.tag not in ("LIB-COMPANION", "RICHG"):
         raise GateError("%s DOS tag %r does not name the app" % (name, st.tag))
     if st.theme not in DOS_THEMES:
         raise GateError("%s has an unknown DOS theme %r" % (name, st.theme))
@@ -264,6 +341,13 @@ def run_gate(hbr, update: bool) -> int:
             failures.append("FAIL %-11s %s" % (name, exc))
             continue
         skips = hardware_skips(source)
+        if name in VGA_TAGS:
+            try:
+                check_vga_source(source, name, tag)
+                check_vga_transcript(result.transcript, name, tag)
+            except GateError as exc:
+                failures.append("FAIL %-11s %s" % (name, exc))
+                continue
         try:
             structure = parse_dos_structure(result.transcript, name)
         except GateError as exc:
@@ -275,6 +359,8 @@ def run_gate(hbr, update: bool) -> int:
             failures.append("FAIL %-11s %s" % (name, exc))
             continue
         assertions = result.assertions + 8   # tag, fields, panel/header/theme/content, uniqueness
+        if name in VGA_TAGS:
+            assertions += 6   # source verbs, start, scene, token, done, order
         total_assertions += assertions
         total_skips += len(skips)
         print("  " + format_app(name, assertions, skips))
@@ -391,6 +477,45 @@ def self_test(hbr) -> int:
         checks.append(("duplicate DOS structure rejected", False))
     except GateError:
         checks.append(("duplicate DOS structure rejected", True))
+
+    # VGA marker canaries: a lax contract would bless a fake high-colour panel.
+    _s, _sc, _d = vga_markers("X")
+    vga_good = [_s + " mode=320x200 colors=256",
+                _sc + " " + VGA_SCENE_TOKEN, _d]
+    vga_source = "\n".join(["[M-RICH-X] ok", _s, _sc, _d,
+                            "gfx vga init", "gfx vga present", "gfx vga close"])
+    try:
+        check_vga_source(vga_source, "X", "X")
+        check_vga_transcript(vga_good, "X", "X")
+        checks.append(("clean VGA contract accepted", True))
+    except GateError:
+        checks.append(("clean VGA contract accepted", False))
+    for label, lines in (
+        ("missing VGA start rejected", vga_good[1:]),
+        ("missing VGA done rejected", vga_good[:2]),
+        ("fake VGA success rejected", [_d]),
+        ("VGA done-before-start rejected", [_d, vga_good[0], vga_good[1]]),
+        ("wrong VGA scene token rejected",
+         [vga_good[0], _sc + " bogus-token", _d]),
+        ("duplicate VGA start rejected", vga_good + [vga_good[0]]),
+    ):
+        try:
+            check_vga_transcript(lines, "X", "X")
+            checks.append((label, False))
+        except GateError:
+            checks.append((label, True))
+    try:
+        check_vga_source("[M-VGA-X]\n[M-VGA-X-DONE]", "X", "X")
+        checks.append(("VGA source without gfx vga verb rejected", False))
+    except GateError:
+        checks.append(("VGA source without gfx vga verb rejected", True))
+    try:
+        check_vga_source("\n".join(["[M-VGA-LIB]", "[M-VGA-LIB-DONE]",
+                                    ":vga-panel", ":vga-scene",
+                                    "gfx vga init"]), "APPLIB", "LIB")
+        checks.append(("APPLIB VGA helper source accepted", True))
+    except GateError:
+        checks.append(("APPLIB VGA helper source accepted", False))
 
     for label, ok in checks:
         print("  [%s] %s" % ("PASS" if ok else "FAIL", label))

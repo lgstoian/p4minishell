@@ -35,6 +35,10 @@ trap /raise 4 "apps probe"
 echo [M-RICH-SET] handler skipped WRONG
 :richafter
 trap /clear
+rem ---- HOST-SAFE VGA MARKER EXTRACT (gfx vga verbs are SKIP) ----
+echo [M-VGA-SET] mode=320x200 colors=256
+echo [M-VGA-SET-SCENE] frame+fill+pixel+image+present+scale+stats
+echo [M-VGA-SET-DONE]
 echo /raw [M-HOST-BATCH-DONE]
 exit /b 0
 

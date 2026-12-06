@@ -344,6 +344,9 @@ void math_disp_render_ansi_cursor(const math_disp_expr_t *expr,
                                    char *out, size_t out_size);
 
 /* --- Rendering (LVGL) --- */
+/* Hardware-coupled: an LVGL draw needs a live display driver, theme and draw
+ * buffer. The core refuses with an explicit log instead of drawing a fake
+ * grid; the ANSI renderer above is the single pure renderer. */
 #ifdef CONFIG_LVGL
 void math_disp_render_lvgl(const math_disp_expr_t *expr, void *canvas,
                            int x, int y, int max_w, int max_h);

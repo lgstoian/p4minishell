@@ -23,6 +23,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Leaf -> app is the correct dependency direction (AGENTS.md layer order).
+ * The facade only supplies the plain app_gamepad_t value type; this decoder
+ * never calls into the app layer. */
+#include "../applib/applib_gamepad.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -100,6 +105,49 @@ void usb_consumer_parse_layout(const uint8_t *desc, size_t len,
  *  (new) usage; the caller decides what to do with it. */
 uint16_t usb_consumer_report_usage(const uint8_t *data, size_t len,
                                    const usb_consumer_layout_t *layout);
+
+/* ========================================================================
+ * GAME CONTROLLER (the ONE decoder, shared by USB HID and BLE HID)
+ * ========================================================================
+ * Standard HID usage page 1 (Generic Desktop: X/Y/Z/Rx/Ry/Rz, hat switch) and
+ * page 9 (Button). The same functions are called by usb.c and bluetooth.c;
+ * neither transport owns a second parser. Field widths of 8, 16 and 32 bits
+ * are supported (the common gamepad axis shapes). A descriptor with no known
+ * axis/button map, an unsupported width, or a report too short for its fields
+ * is refused explicitly: `valid`/the decode result stays false and the caller
+ * must not report a connected controller.
+ */
+
+/** Gamepad field map found in a HID report descriptor. */
+typedef struct {
+    usb_hid_field_t axis[4];  /**< X, Y, Rx, Ry (or Z/Rz fallbacks) */
+    usb_hid_field_t hat;      /**< Generic Desktop hat switch (0x39) */
+    usb_hid_field_t buttons;  /**< Button-page variable bitfield */
+    uint8_t axis_bits[4];
+    uint8_t hat_bits;
+    bool has_report_id;
+    bool hat_valid;
+    bool valid;
+} usb_gamepad_layout_t;
+
+/**
+ * Locate gamepad fields in a HID report descriptor. Clears @p out on any
+ * malformed/unsupported descriptor. Requires at least two axes and a Button
+ * page field; otherwise `valid` is false (explicit refusal, no boot fallback
+ * for an unknown gamepad layout).
+ */
+void usb_gamepad_parse_layout(const uint8_t *desc, size_t len,
+                              usb_gamepad_layout_t *out);
+
+/**
+ * Decode one input report through the SAME parser the mouse path uses
+ * (`usb_hid_field_value`), including two's-complement sign extension and the
+ * hat-switch -> D-pad mapping. Returns false and clears @p out when the layout
+ * is unknown, the report ID disagrees, or the report is too short.
+ */
+bool usb_gamepad_decode_report(const uint8_t *data, size_t len,
+                               const usb_gamepad_layout_t *layout,
+                               app_gamepad_t *out);
 
 #ifdef __cplusplus
 }

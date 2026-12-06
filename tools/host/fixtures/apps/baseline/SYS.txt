@@ -8,6 +8,9 @@ W=sysinfo
 [M-RICH-SYS-F] result=42
 [M-RICH-SYS-S] rev=ofnisys count=2 pad=sysinfo--- vals=p4,80
 [M-RICH-SYS-T] code=4 msg=errorlevel 4
+[M-VGA-SYS] mode=320x200 colors=256
+[M-VGA-SYS-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-SYS-DONE]
 [M-HOST-BATCH-DONE]
 exit: leaving this batch file (errorlevel 0)
 ERRORLEVEL 0

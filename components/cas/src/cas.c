@@ -325,15 +325,16 @@ void cas_node_substitute(cas_node_t *node, const char *var, double val)
 {
     if (!node) return;
 
-    if (node->type == CAS_NODE_VARIABLE && node->value.v.str &&
-        strcmp(node->value.v.str, var) == 0) {
+    if (node->type == CAS_NODE_VARIABLE && node->value.type == CAS_VAL_STRING &&
+        node->value.v.str && strcmp(node->value.v.str, var) == 0) {
+        /* Free the string BEFORE overwriting the union: v.d and v.str share
+         * the same bytes, so writing the value first turns the pointer into
+         * garbage and free() faults. */
+        free(node->value.v.str);
+        node->value.v.str = NULL;
         node->type = CAS_NODE_NUMBER;
         node->value.type = CAS_VAL_DOUBLE;
         node->value.v.d = val;
-        if (node->value.v.str) {
-            free(node->value.v.str);
-            node->value.v.str = NULL;
-        }
         return;
     }
 
@@ -527,8 +528,18 @@ char *cas_to_string(const cas_expr_t *expr, cas_node_t *node, bool latex)
 
 int cas_from_string(cas_expr_t *expr, const char *str)
 {
-    (void)expr; (void)str;
-    return -1;  /* Not implemented */
+    /* Deserialization goes through the ONE CAS parser in cas_parser.c; there
+     * is no second reader hidden here. A `cas_to_string()` result in the
+     * non-LaTeX dialect is accepted verbatim by that parser. */
+    if (!expr || !str) return -1;
+    if (cas_parse(expr, str, NULL) != 0 || expr->root == NULL) {
+        if (expr->error_msg[0] == '\0') {
+            snprintf(expr->error_msg, sizeof(expr->error_msg),
+                     "from_string: cannot parse expression");
+        }
+        return -1;
+    }
+    return 0;
 }
 
 /* ========================================================================
@@ -608,10 +619,34 @@ int cas_node_child_count(const cas_node_t *node)
     return node->child_count;
 }
 
+/** True when (x, y) lies inside a node's laid-out rectangle. Layout boxes
+ *  are absolute tree coordinates; a 0-wide/0-high box is "not laid out". */
+static bool cas_node_contains_point(const cas_node_t *node, int x, int y)
+{
+    if (!node || node->layout.w == 0 || node->layout.h == 0) return false;
+    return x >= node->layout.x &&
+           x <  (int)node->layout.x + (int)node->layout.w &&
+           y >= node->layout.y &&
+           y <  (int)node->layout.y + (int)node->layout.h;
+}
+
+/** Depth-first hit test: children are visited before their parent so the
+ *  deepest (smallest) node under the point wins. Uses only the layout stored
+ *  on the single node pool; no geometry is duplicated here. */
+static cas_node_t *cas_find_node_at_rec(cas_node_t *node, int x, int y)
+{
+    if (!node) return NULL;
+    for (int i = 0; i < node->child_count && i < (int)(sizeof(node->children) / sizeof(node->children[0])); i++) {
+        cas_node_t *hit = cas_find_node_at_rec(node->children[i], x, y);
+        if (hit) return hit;
+    }
+    return cas_node_contains_point(node, x, y) ? node : NULL;
+}
+
 cas_node_t *cas_find_node_at(cas_expr_t *expr, int x, int y)
 {
-    (void)expr; (void)x; (void)y;
-    return NULL;  /* Not implemented */
+    if (!expr) return NULL;
+    return cas_find_node_at_rec(expr->root, x, y);
 }
 
 cas_node_t *cas_get_node_at_cursor(const cas_expr_t *expr)

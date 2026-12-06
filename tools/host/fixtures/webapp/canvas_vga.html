@@ -1,0 +1,58 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Stoian Alexandru -->
+<!-- SPDX-License-Identifier: MIT -->
+<!--
+  Deterministic, project-authored synthetic common-webpage fixture. No third
+  party text is copied: every string below is original and offline. It is
+  rendered through the firmware's ONE dom_parse / CSS cascade / dom_render_tree
+  path by tools/host/main/host_webapp_render.c. No network, clock, randomness
+  or second renderer is involved.
+
+  Indexed-mode case: a <canvas> snapshot plus a background image and a plain
+  <img> all feed the same image sink. In VGA mode all three go through the
+  one gfx_vga_blit_rgb565 quantiser; the 80x25 text grid is untouched.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VGA</title>
+<style>
+  body { color: #cccccc; background-color: #0c0c0c; background-image: url(pixel.bmp); }
+  .bar { color: #f9f1a5; }
+  .dim { color: #767676; }
+  .ink { color: #f2f2f2; }
+  .cyan { color: #61d6d6; }
+  .tile { color: #61d6d6; background-image: url(pixel.bmp); }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); }
+</style>
+</head>
+<body>
+<header><nav><a href="portal.html">Home</a> | <a href="dashboard.html">Dash</a></nav></header>
+<main>
+<div class="screen">
+<span class="bar">┌─[P4.NET/VGA.80COL]────────────────────────────────────────────────────────────┐<br></span>
+<span class="bar">├─Address:http://p4.local/canvas_vga.html───────────────────────────────────────┤<br></span>
+<span class="bar">│ INDEXED CANVAS / 256 COLOURS                                                  │<br></span>
+<div class="grid"><span class="tile">┌INDEX 320x200─┐</span><span class="tile">┌CELLS 80x25──┐</span></div>
+<span class="bar">│ ┌─  CANVAS  ────────────────────────────────────────────────────────────────┐ │<br></span>
+<canvas id="vga" width="64" height="8">CANVAS OFFLINE</canvas>
+<span class="dim"><br></span>
+<img src="pixel.bmp" alt="indexed badge">
+<span class="bar">│ └──────────────────────────────────────────────────────────────────────────┘ │<br></span>
+<span class="bar">│ STATUS Offline | one quantiser | text stays 80x25                             │<br></span>
+<button id="paint" onclick="act()">Paint</button> <a href="picture_card.html">Card</a><br>
+<span class="bar">├─READY | indexed | 1 handler | F1 help───────────────────────────────────────┤<br></span>
+<span class="bar">└──────────────────────────────────────────────────────────────────────────────┘<br></span>
+</div>
+</main>
+<footer>P4 NET - synthetic common-webpage fixture - host proof only</footer>
+<script>
+function act() {
+  var r = document.getElementById('result');
+  if (r) r.textContent = 'RESULT: OK';
+}
+setTimeout(function () { document.title = 'ready'; }, 0);
+Promise.resolve().then(function () { document.title += ':micro'; });
+</script>
+</body>
+</html>

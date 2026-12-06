@@ -9,7 +9,7 @@
 > rules live in [`ai-context.md`](ai-context.md); open bugs in
 > [`bugs.md`](bugs.md).
 
-- **Version:** v1.6.0 · **Targets:** ESP32-P4 + ESP32-C6
+- **Version:** v1.7.0 · **Targets:** ESP32-P4 + ESP32-C6
 - **Boards:** `jc1060p470c` (reference, e.g. COM3) and `m5stack_tab5` (COM6)
 
 ---
@@ -38,8 +38,8 @@ backend, and none requires or replaces a board.
 ## 1. Prerequisites and environment
 
 ```powershell
-# 1. Source the matching ESP-IDF in every new shell (v5.5.5)
-$env:IDF_PATH = "C:\esp\v5.5.5\esp-idf"      # adjust to your install
+# 1. Source the matching ESP-IDF in every new shell (v5.5.6)
+$env:IDF_PATH = "C:\esp\v5.5.6\esp-idf"      # adjust to your install
 . $env:IDF_PATH\export.ps1
 
 # 2. Keep a fresh configure warning-free: the reference board BSP is vendored
@@ -56,7 +56,7 @@ python -m pip install pyserial cryptography opencv-python Pillow
 ```
 
 - **Do not** use a different IDF major for the build (the vendored
-  `managed_components/` and `sdkconfig` are pinned to 5.5.5).
+  `managed_components/` and `sdkconfig` are pinned to 5.5.6).
 - The unit-test app has its own partition table (`test/partitions.csv`, 2 MB);
   it is built and flashed separately from the firmware.
 
@@ -95,10 +95,10 @@ python tools/harness/verify.py         # on-disk invariants + harness markers
 python tools/host_tui_gate.py --check      # v1.6: one cell renderer + dirty rects
 python tools/host_modal_gate.py --check    # v1.6: focus/progress/session transitions
 python tools/gfx_toolkit_test.py --host    # v1.6: gfx wiring/RGB565 contract
-python tools/host_batch_run.py --check     # v1.6: real .bat fixtures
-python tools/host_webapp_gate.py --check   # v1.6: shared DOM/CSS render path
-python tools/host_browser_gate.py --check  # real renderer: wiki + 4 DOS pages, 271 assertions
-python tools/host_apps_gate.py --check     # 34 apps, 679 host assertions, 45 honest SKIPs
+python tools/host_batch_run.py --check     # v1.7: real .bat fixtures
+python tools/host_webapp_gate.py --check   # v1.7: shared DOM/CSS render path
+python tools/host_browser_gate.py --check  # real renderer: wiki + 4 DOS + 10 common pages, 836 assertions
+python tools/host_apps_gate.py --check     # 37 apps, 1060 host assertions, 58 honest SKIPs
 python tools/make_web_screenshots.py --check  # DOS web proof PNGs (host render)
 python tools/visual_proof_gate.py --check     # palette, box borders, ink bands, signatures
 python tools/visual_proof_gate.py --self-test # red canaries (no board)
@@ -126,14 +126,14 @@ the real `components/modal/modal_args.c`; `gfx_toolkit_test.py --host` checks
 the RGB565 constants shared with `test/main/test_gfx.c` against
 `tools/host/fixtures/gfx/expected.json`; `host_apps_gate.py` loads
 `host_batch_run.py` as a library and checks the 34 `[M-RICH-*]` app fixtures
-(including the flagship showcase), reporting the 45 hardware-only surfaces as
+(including the flagship showcase), reporting the 58 hardware-only surfaces as
 honest SKIPs (never simulated). `host_browser_gate.py --check` discovers the
 shipped `host_webapp_render.elf` and **executes** the real DOM renderer on five
-fixtures (the ESP32 wiki proof plus the four DOS pages): 271 assertions against
+fixtures (the ESP32 wiki proof, four DOS pages and ten common-webpage pages): 836 assertions against
 exact baselines captured from that renderer, plus 11 labelled STATIC wiring
-checks; `--self-test` runs 9 red canaries. It proves no device behaviour:
+checks; `--self-test` runs 105 red canaries. It proves no device behaviour:
 live HTTPS, the full 2000-row page, real LVGL input and glass taps remain
-DEVICE-ONLY. `host_all_gates.py` now runs **49 gates / 22 canaries** (the new gate ids are
+DEVICE-ONLY. `host_all_gates.py` now runs **71 gates / 33 canaries** (the new gate ids are
 `os`, `power`, `audio`, `video` and `engine3d` plus their `*_canary` ids,
 alongside `batch`, `browser`, `visual` and `p4sync`/`p4sync_canary`). A pass is
 a board-free pre-gate only, never hardware sign-off (§0).
@@ -194,7 +194,7 @@ honest "unavailable" for board-only calls; it lives exclusively in `test/host`
 and is never part of a firmware image.
 
 ```powershell
-# Linux or WSL2 (the "linux" target is a POSIX host target), IDF 5.5.5 sourced:
+# Linux or WSL2 (the "linux" target is a POSIX host target), IDF 5.5.6 sourced:
 cd test/host
 idf.py build
 ./build/p4minishell_host_tests.elf
@@ -207,7 +207,7 @@ python tools/host_webapp_gate.py --check  # webapp render pre-gate (separate; no
 python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate; no board)
 ```
 
-- **Coverage today: 375 generated cases** (manifest count for v1.6; refresh
+- **Coverage today: 382 generated cases** (manifest count for v1.6; refresh
   the last-run count with `tools/host_unit_run.py --build`) - the leaf components with no board
   dependency (`ansi`, `json`, `markdown`/`html`, `gfx`, `filetype`, plus the
   `strutil`/`p4heap` helpers they use), the hardware-free halves of the shell
@@ -259,7 +259,7 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   (no hardcoded path: `--renderer` overrides) and a POSIX ELF is routed through
   WSL on Windows. `--check` is the default, `--update` rebaselines after an
   intentional render change, `--self-test` is the red canary, and `--no-png` is
-  text-only. Current result: 8 fixtures / 432 assertions OK. It opens no serial port and
+  text-only. Current result: 19 fixtures / 1040 assertions OK. It opens no serial port and
   touches no board: a pass only says the shared render path is stable on the
   host, never that hardware is signed off (§0 still governs).
   `apps/webapp/WEBAPP.BAT` is the board-facing reference shim for the same
@@ -270,8 +270,8 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   uses the same ELF but asserts what the renderer actually emitted for five
   fixtures: the ESP32 wiki page (H1, infobox, bright-cyan `Espressif Systems`
   link, `240 MHz`, both image outcomes) and the four DOS showcase pages.
-  `--check` reports 271 assertions plus 11 labelled STATIC wiring checks;
-  `--self-test` runs 9 red canaries. The wiki PNG is a first-25-rows host proof,
+  `--check` reports 836 assertions plus 11 labelled STATIC wiring checks;
+  `--self-test` runs 105 red canaries. The wiki PNG is a first-25-rows host proof,
   not live HTTPS or the full 2000-row device page; touch/mouse/keyboard-on-glass
   is device-only. Board-free pre-gate only, never hardware sign-off.
 - **Batch app pre-gate (also separate from Unity):** `tools/host_batch_run.py`
@@ -290,7 +290,7 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   discovered under the repo build dirs and POSIX ELFs run through WSL on Windows.
   Verified: now **3 fixtures / 42 assertions** (the added `REGISTRY.BAT`
   fixture covers `reg`/`lib`/`try`/`finally`) plus 10 red canaries; the Unity
-  host lane is 375/0/0. This is a pre-gate only — never hardware sign-off; the
+  host lane is 382/0/0. This is a pre-gate only — never hardware sign-off; the
   on-device suites remain authoritative (§0).
 - **TUI render pre-gate (v1.6):** `tools/host_tui_gate.py` compiles the **one**
   cell renderer (`components/tui/tui_frame.h`), the one DOS palette and the one
@@ -312,9 +312,9 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
 - **Reference-app host proof (v1.6):** `python tools/host_apps_gate.py --check`
   drives every enriched `.bat` app through the same real interpreter ELF used
   by `host_batch_run.py` (fixtures under `tools/host/fixtures/apps/`, baselines
-  under `baseline/`). Current result: **34 apps (33 plus the flagship showcase),
-  679 host assertions PASS, 45 hardware surfaces SKIP (gfx/TUI/modal/webapp/
-  native, each with a named reason) and 7 red-canary checks**. A SKIP is honest — the fixture contains no
+  under `baseline/`). Current result: **37 apps,
+  1060 host assertions PASS, 58 hardware surfaces SKIP (gfx/TUI/modal/webapp/
+  native, each with a named reason) and 13 red-canary checks**. A SKIP is honest — the fixture contains no
   unsupported verb and the gate rejects the host-lane "unsupported command"
   string. `--update` rebaselines only after an intentional transcript change;
   `--self-test` proves the gate can fail. This is a host proof, not hardware
@@ -328,10 +328,10 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   verifies a signed test envelope in `tools/host/fixtures/native/` with a
   throwaway key; it never maps or runs the bytes. The keys are test-only and
   never installed on a board (`SECURITY.md`).
-- **App proofs:** `tools/host_apps_gate.py` drives all **34 reference apps** (33
+- **App proofs:** `tools/host_apps_gate.py` drives all **36 reference apps** (33
   updated ones plus the flagship showcase) through the real interpreter (679
-  host assertions PASS, 45 hardware-dependent surfaces honestly SKIP with a
-  named reason, 7 self-test canaries); hardware surfaces are never faked. The app identity/uniqueness
+  host assertions PASS, 58 hardware-dependent surfaces honestly SKIP with a
+  named reason, 13 self-test canaries); hardware surfaces are never faked. The app identity/uniqueness
   gates (`gallery_audit.py` + `gallery_audit_selftest.py`) remain static
   pre-gates; a host-generated app proof is labelled as such in `docs/apps.md`
   and `docs/assets/proof-index.html`. **The v1.6 `[M-RICH-*]` transcript lines

@@ -4,6 +4,8 @@
  */
 /**
  * @file webapp_commands.c
+ * @status experimental
+ * @test test/main/test_browser.c
  * @brief Batch-facing webapp facade over the ONE browser/HTML/CSS/JS engine.
  *
  * A `.bat` app can present a page with `webapp open`, read the rendered cell
@@ -26,6 +28,8 @@
  * prints them, exactly as `webapp dump` prints the browser's cell grid. */
 extern int browser_image_report_count(void);
 extern const char *browser_image_report_line(int index);
+/* Explicit form submit, never auto-submitted on page load. */
+extern int browser_submit_form(const char *id);
 
 static int webapp_call_html(int argc, char **argv, int from)
 {
@@ -86,7 +90,11 @@ int shell_command_webapp(int argc, char **argv)
             "       webapp js <code>                evaluate JS in the page engine\n"
             "       webapp event <id> <type>        dispatch click/input/change/submit\n"
             "       webapp tick                     run due JS timers, repaint\n"
-            "       webapp images                   report image outcomes on the page");
+            "       webapp images                   report image outcomes on the page\n"
+            "       webapp form <id>                explicit POST of a form on the page\n"
+            "       webapp vga full <id>            paint a canvas as one 320x200x256 frame\n"
+            "       webapp gamepad <index>          read the one HID-decoded gamepad slot\n"
+            "       webapp snapshot save|load <n>   bounded versioned page state slot");
         batch_set_errorlevel(2);
         return 2;
     }
@@ -124,6 +132,48 @@ int shell_command_webapp(int argc, char **argv)
         shell_transcript_appendf("webapp: %d timer(s) fired\n", fired);
         batch_set_errorlevel(0);
         return 0;
+    }
+    if (strcmp(argv[1], "form") == 0) {
+        int rc;
+
+        if (argc < 3) {
+            shell_print_usage("webapp form <form-id>");
+            batch_set_errorlevel(2);
+            return 2;
+        }
+        rc = browser_submit_form(argv[2]);
+        batch_set_errorlevel((uint8_t)rc);
+        return rc;
+    }
+    if (strcmp(argv[1], "vga") == 0 && argc >= 4 && strcmp(argv[2], "full") == 0) {
+        char *args[4];
+
+        args[0] = "browser"; args[1] = "canvas";
+        args[2] = "vga"; args[3] = argv[3];
+        return shell_command_browser(4, args);
+    }
+    if (strcmp(argv[1], "gamepad") == 0) {
+        char *args[3];
+
+        if (argc < 3) {
+            shell_print_usage("webapp gamepad <index>");
+            batch_set_errorlevel(2);
+            return 2;
+        }
+        args[0] = "browser"; args[1] = "gamepad"; args[2] = argv[2];
+        return shell_command_browser(3, args);
+    }
+    if (strcmp(argv[1], "snapshot") == 0) {
+        char *args[4];
+
+        if (argc < 4) {
+            shell_print_usage("webapp snapshot save|load <slot>");
+            batch_set_errorlevel(2);
+            return 2;
+        }
+        args[0] = "browser"; args[1] = "snapshot";
+        args[2] = argv[2]; args[3] = argv[3];
+        return shell_command_browser(4, args);
     }
     if (strcmp(argv[1], "images") == 0) {
         int count = browser_image_report_count();

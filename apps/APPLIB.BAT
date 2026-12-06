@@ -42,6 +42,15 @@ rem   :table    <x> <y> <heads> <r1> <r2> <r3>   bordered data table
 rem   :sparkline <x> <y> <w> v1..v6     six-cell ASCII sparkline
 rem   :pager    <title> <y> <h> <file>  scrollable panel over a real file
 rem   :themebox <x> <y> <w>             palette swatch panel
+rem
+rem ---- opt-in 320x200 256-colour VGA surface (one canvas, batch verbs only) --
+rem `gfx vga init|close|palette|pixel|fill|image|present|scale|stats` is a
+rem foreground-only surface. Both helpers are NO-OPS unless `P4_VGA=1`, so an
+rem app's 80x25 DOS identity, panels, theme and head are never changed by
+rem default. They emit the stable `[M-VGA-<TAG>]` / `[M-VGA-<TAG>-SCENE]` /
+rem `[M-VGA-<TAG>-DONE]` markers used by the host marker contract.
+rem   :vga-panel <TAG>   boxed DOS frame first, then present a VGA scene inside
+rem   :vga-scene <TAG>   bare VGA scene for apps that already closed their TUI
 rem =====================================================================
 
 rem ---- feature probe ---------------------------------------------------
@@ -55,6 +64,11 @@ call :html_demo
 call :js_demo
 call :browser_demo
 call :cookie_show
+call :audio_demo
+call :timer_demo
+call :vga_demo
+call :gamepad_demo
+call :save_demo
 echo [M-FEAT-DONE]
 goto :eof
 
@@ -273,6 +287,48 @@ draw run %TBX% %TBY% "AMBER  GREEN  ICE  MONO" /fg %PACC% /bg %PBG%
 draw run %TBX% %TBY2% "%DOS_THEME% / %PSTYLE%" /fg %PFG% /bg %PBG%
 goto :eof
 
+rem ---- opt-in VGA surface -----------------------------------------------
+rem ONE 320x200 256-colour canvas, driven only by shipped `gfx vga` batch
+rem verbs. The DOS frame is drawn with the SAME :palette/:draw path as every
+rem other panel; the VGA scene is presented after the TUI is released. When
+%%1 names an app tag the three markers below become [M-VGA-<TAG>*].
+:vga-panel
+if not "%P4_VGA%"=="1" goto :eof
+if "%TUICOLS%"=="" set TUICOLS=80
+call :palette
+draw box 2 6 76 14 %PSTYLE% %PFG% %PBG% VGA / %1
+draw run 4 8 "VGA 320x200 / 256 colours / %1" /fg %PACC% /bg %PBG%
+draw refresh
+draw close
+gosub :vga-scene %1
+goto :eof
+
+rem Bare scene: no TUI frame, for gfx-first apps that already called gfx close.
+:vga-scene
+if not "%P4_VGA%"=="1" goto :eof
+echo [M-VGA-%1] mode=320x200 colors=256
+gfx vga init
+if errorlevel 1 goto vgascene_fail
+gfx vga palette 0 0x000000
+gfx vga palette 1 0x00FFFF
+gfx vga palette 2 0x101820
+gfx vga palette 3 0x3A6EA5
+gfx vga fill 2 2 316 196 2
+gfx vga pixel 8 8 1
+gfx vga pixel 312 192 1
+gfx vga image %APPDRIVE%/BALL.BMP 144 92
+gfx vga scale 1
+gfx vga present
+gfx vga stats
+gfx vga close
+echo [M-VGA-%1-SCENE] frame+fill+pixel+image+present+scale+stats
+echo [M-VGA-%1-DONE]
+goto :eof
+:vgascene_fail
+echo [M-VGA-%1-SCENE] unavailable
+echo [M-VGA-%1-DONE]
+goto :eof
+
 rem ---- emoji -----------------------------------------------------------
 rem `emoji status` reports the retro DOS fallback and any EMOJI/ pack and
 rem proves the core is reachable from an app.
@@ -312,6 +368,39 @@ rem ---- HTTP cookie jar -------------------------------------------------
 :cookie_show
 httpget /cookie
 echo [M-FEAT-COOKIE]
+goto :eof
+
+rem ---- audio (one mixer, one PCM path) --------------------------------
+:audio_demo
+audio sfx 440 100
+echo [M-FEAT-AUDIO]
+goto :eof
+
+rem ---- microsecond timing (one timer core) -----------------------------
+:timer_demo
+timer
+echo [M-FEAT-TIMER]
+goto :eof
+
+rem ---- 320x200x256 indexed canvas -------------------------------------
+:vga_demo
+gfx vga init
+gfx vga fill 0 0 320 200 1
+gfx vga present
+gfx vga close
+echo [M-FEAT-VGA]
+goto :eof
+
+rem ---- gamepad input (one HID decoder) ---------------------------------
+:gamepad_demo
+browser gamepad 0
+echo [M-FEAT-GAMEPAD]
+goto :eof
+
+rem ---- versioned save slots (one storage core) -------------------------
+:save_demo
+browser snapshot save 0
+echo [M-FEAT-SAVE]
 goto :eof
 
 rem ---- shared-library facade ------------------------------------------

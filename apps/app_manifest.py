@@ -67,6 +67,14 @@ APP_PAYLOADS = [
     ("gfxdemo", "GFXTOOL.APPINFO", "apps"),
     ("gfxdemo", "PLOT.BAT", "root"),
     ("gfxdemo", "PLOT.APPINFO", "apps"),
+    ("gfxdemo", "RICH.BAT", "root"),
+    ("gfxdemo", "RICH.APPINFO", "apps"),
+
+    ("spreadsheet", "SHEET.BAT", "root"),
+    ("spreadsheet", "SHEET.APPINFO", "apps"),
+    ("spreadsheet", "CALC.BAT", "root"),
+    ("spreadsheet", "CALC.APPINFO", "apps"),
+    ("spreadsheet", "DEMO.CSV", "root"),
 
     ("snake", "SNAKE.BAT", "root"),
     ("snake", "SNAKE.APPINFO", "apps"),
@@ -116,6 +124,8 @@ COMPANION_PAYLOADS = [
         "AGENDA.BAT", "README.TXT", "COMPANION.APPINFO",
         "SYS.APPINFO", "FILES.APPINFO", "NET.APPINFO", "FUN.APPINFO",
         "SET.APPINFO", "AGENDA.APPINFO",
+        "CONTACTS.BAT", "TASKS.BAT", "TODAY.BAT",
+        "CONTACTS.APPINFO", "TASKS.APPINFO", "TODAY.APPINFO",
     )
 ] + [
     ("companion", "SYS.HTML", "docs"),

@@ -1,0 +1,54 @@
+{
+  "tag": "v17-stubs-archive-1",
+  "min_checks": 12,
+  "note": "Real archive_create_zip + the one zip_writer, read back with an independent ZIP oracle. No board claims.",
+  "cases": [
+    {
+      "name": "zip.roundtrip",
+      "archive": "roundtrip.zip",
+      "sources": ["hello.txt", "sub/note.txt"],
+      "files": {
+        "hello.txt": "hello from p4minishell\n",
+        "sub/note.txt": "second member"
+      },
+      "expect_rc": "ESP_OK",
+      "expect_entries": [
+        {"path": "hello.txt", "size": 23},
+        {"path": "note.txt", "size": 13}
+      ],
+      "expect_stats": {"files": 2, "dirs": 0, "skipped": 0}
+    },
+    {
+      "name": "zip.directory",
+      "archive": "tree.zip",
+      "sources": ["docs"],
+      "files": {
+        "docs/a.txt": "aaa",
+        "docs/deep/b.txt": "bbbb"
+      },
+      "expect_rc": "ESP_OK",
+      "expect_entries": [
+        {"path": "docs/", "size": 0},
+        {"path": "docs/a.txt", "size": 3},
+        {"path": "docs/deep/", "size": 0},
+        {"path": "docs/deep/b.txt", "size": 4}
+      ],
+      "expect_stats": {"files": 2, "dirs": 2, "skipped": 0}
+    },
+    {
+      "name": "zip.entry_cap",
+      "archive": "too_many.zip",
+      "sources": ["f00.txt", "f01.txt", "f02.txt", "f03.txt", "f04.txt", "f05.txt", "f06.txt", "f07.txt", "f08.txt", "f09.txt", "f10.txt", "f11.txt", "f12.txt", "f13.txt", "f14.txt", "f15.txt", "f16.txt", "f17.txt", "f18.txt", "f19.txt", "f20.txt", "f21.txt", "f22.txt", "f23.txt", "f24.txt"],
+      "files": {
+        "f00.txt": "x", "f01.txt": "x", "f02.txt": "x", "f03.txt": "x", "f04.txt": "x",
+        "f05.txt": "x", "f06.txt": "x", "f07.txt": "x", "f08.txt": "x", "f09.txt": "x",
+        "f10.txt": "x", "f11.txt": "x", "f12.txt": "x", "f13.txt": "x", "f14.txt": "x",
+        "f15.txt": "x", "f16.txt": "x", "f17.txt": "x", "f18.txt": "x", "f19.txt": "x",
+        "f20.txt": "x", "f21.txt": "x", "f22.txt": "x", "f23.txt": "x", "f24.txt": "x"
+      },
+      "expect_rc": "ESP_ERR_NO_MEM",
+      "expect_stats": {"files": 24, "dirs": 0, "skipped": 0},
+      "expect_no_archive": true
+    }
+  ]
+}

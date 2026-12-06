@@ -8,6 +8,9 @@ W=companion
 [M-RICH-LIB-COMPANION-F] result=42
 [M-RICH-LIB-COMPANION-S] rev=noinapmoc count=1 pad=companion- vals=p4,80
 [M-RICH-LIB-COMPANION-T] code=4 msg=errorlevel 4
+[M-VGA-LIB-COMPANION] mode=320x200 colors=256
+[M-VGA-LIB-COMPANION-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-LIB-COMPANION-DONE]
 [M-HOST-BATCH-DONE]
 exit: leaving this batch file (errorlevel 0)
 ERRORLEVEL 0

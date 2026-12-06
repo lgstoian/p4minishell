@@ -21,10 +21,59 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
+#include "esp_err.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* ========================================================================
+ * BINARY SAVE SLOTS (for external games; no game-specific paths or names)
+ * ========================================================================
+ * A fixed number of bounded, versioned binary slots. Each slot is one file
+ * under `sd:/P4SAVE/` with a small binary header (magic, version, length,
+ * CRC-32 of the payload) and is committed atomically through the existing
+ * storage temp-file + rename core. CRC-32 comes from the firmware's ONE CRC
+ * core via storage_crc32_update(). No new save component and no duplicate
+ * filesystem layer.
+ */
+
+/** Bounded slot count. Slot indexes are 0 .. APP_SAVE_SLOT_COUNT-1. */
+#define APP_SAVE_SLOT_COUNT 8u
+
+/** Largest payload one slot may hold. */
+#define APP_SAVE_SLOT_MAX_BYTES (64u * 1024u)
+
+/**
+ * Write a binary save slot atomically.
+ *
+ * @param slot     0 .. APP_SAVE_SLOT_COUNT-1.
+ * @param data     Payload (may be NULL only when @p n is 0).
+ * @param n        Payload byte count, at most APP_SAVE_SLOT_MAX_BYTES.
+ * @param version  Caller version; must be non-zero (0 is reserved as a
+ *                 corruption marker for the format).
+ * @return ESP_OK, ESP_ERR_INVALID_ARG (bad slot / NULL data / zero version),
+ *         ESP_ERR_INVALID_SIZE (payload too large), ESP_ERR_NO_MEM (free-space
+ *         guardrail), or the mount / write error.
+ */
+esp_err_t app_save_slot_put(unsigned slot, const void *data, size_t n, uint32_t version);
+
+/**
+ * Read a binary save slot, reporting its payload size and version.
+ *
+ * @param slot     0 .. APP_SAVE_SLOT_COUNT-1.
+ * @param dst      Destination buffer (may be NULL only when @p cap is 0).
+ * @param cap      Capacity of @p dst in bytes.
+ * @param out_n    Optional receiver for the payload byte count.
+ * @param version  Optional receiver for the stored caller version.
+ * @return ESP_OK, ESP_ERR_NOT_FOUND for an empty slot, ESP_ERR_INVALID_SIZE
+ *         when @p cap is too small, ESP_ERR_INVALID_CRC for any corruption
+ *         (bad magic, impossible length, truncated data, CRC mismatch or a
+ *         zero version), or ESP_ERR_INVALID_ARG for a bad slot / buffer.
+ */
+esp_err_t app_save_slot_get(unsigned slot, void *dst, size_t cap,
+                            size_t *out_n, uint32_t *version);
 
 /**
  * Read the value of @p key from an INI file on the SD card.

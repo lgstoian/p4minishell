@@ -113,6 +113,18 @@ int modal_image_run(const char *title, const char *file_path,
                     uint32_t timeout_ms, bool fit);
 
 /**
+ * @brief Image viewer with an opt-in indexed (256-colour) canvas backdrop.
+ *
+ * Same shared modal runtime and one decoder/one quantiser: when @p vga is
+ * true the image is decoded through imagefile and quantised through
+ * gfx_vga_blit_rgb565() into a private indexed canvas, which is presented as
+ * a backdrop behind the DOS boxed frame. With @p vga false this is exactly
+ * modal_image_run(), so every existing caller stays byte-identical.
+ */
+int modal_image_run_vga(const char *title, const char *file_path,
+                        uint32_t timeout_ms, bool fit, bool vga);
+
+/**
  * @brief Set the transparency of every modal panel and its backdrop scrim.
  *
  * Opt-in and per app: the shell applies an app's APPINFO `alpha=`/`scrim=`

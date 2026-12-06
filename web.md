@@ -91,7 +91,129 @@ and the richer example page is [`apps/webapp/RICH.HTML`](apps/webapp/RICH.HTML).
 | `browser js <element-id>` | Run an element's `onclick` handler and repaint. |
 | `browser css` | Inspect rules, specificity, `!important` and order, plus computed `h1`/`th` colours. |
 | `browser cache [clear]` | Report image/page cache usage, or clear both. |
+| `browser vga [on\|off]` | Opt the decoded bitmaps into the optional 320x200 / 256-colour canvas. With no argument, prints the mode, blit count and canvas geometry. Text cells, links and the address/status bars are unchanged. |
+| `browser live <url>` | Explicit opt-in for a real fetch on a `P4_WIFI_LIVE` board. Refuses with a named reason when the board has no live Wi-Fi path or Wi-Fi is not connected, bypasses the page cache so the verdict reflects the network, and reuses the ONE transport's verdict lines. |
 | `browser bookmark [list]` / `add <name> <url>` / `del <name>` | Persisted bookmarks. |
+| `browser canvas vga <id>` | Paint the page's `<canvas id>` as ONE 320x200 / 256-colour indexed frame (see §1b). Refuses honestly when no indexed canvas is open. |
+| `browser audio pcm <rate> <samples...>` | Feed decoded PCM through the ONE mixer via `audio.pcm()` (see §1c). |
+| `browser gamepad <index>` | Read the ONE HID-decoded gamepad slot (see §1e). |
+| `browser snapshot save\|load <slot>` | Bounded, versioned page-state snapshot (see §1f). |
+| `browser live stream <url> [cap]` | Stream a fetched body into the ONE storage chunk cache with a bytes/cap verdict (see §1d). |
+
+`webapp vga on|off` is the batch-facing spelling: `apps/webapp/WEBAPP.BAT`
+routes it to the same `browser vga` verb, so there is no second canvas or a
+second quantiser. The facade still renders through the ONE DOM/CSS/JS engine.
+The v1.7.0 additions delegate the same way: `webapp vga full <id>` → `browser
+canvas vga`, `webapp gamepad <index>` → `browser gamepad`, and `webapp snapshot
+save|load <slot>` → `browser snapshot`. The facade adds no surface of its own.
+
+---
+
+### 1b. Full-frame indexed canvas (`browser canvas vga`)
+
+`browser vga on` keeps the additive tiled *image* presentation. `browser canvas
+vga <id>` is the full-frame path: it takes the `<canvas>` registered under the
+DOM id on the current page and paints it as one 320x200 frame of palette
+indices on the ONE shared gfx canvas. It uses only the blessed gfx contract —
+`gfx_vga_vram_mut()` is the mutable-index accessor and the honest "indexed
+canvas is open" probe, `gfx_vga_column()` is the only index writer,
+`gfx_vga_dirty()` declares the rectangle, and `gfx_present_vsync_subscribe()`
+hooks the ONE panel vsync owner for vsync-paced presents. Per-pixel colour uses
+the ONE `ansi_cga_nearest()` DOS/CGA palette; there is no second quantiser,
+palette, surface, framebuffer stage or task. Transparent/stale pixels are
+cleared through the one indexed fill path first.
+
+With no indexed canvas (`gfx vga init` has not run, or the canvas was closed),
+the verb prints `browser.canvas.vga=fail:reason=no_indexed_canvas` and returns a
+non-zero ERRORLEVEL — it never allocates a private canvas or fakes a frame.
+Text, links and CSS colours stay on the one 80x25 DOS cell path; the indexed
+frame is an additive presentation. `browser vga off` unsubscribes the vsync
+hook without touching anyone else's hook (the owner matches callback + context).
+
+### 1c. Audio in pages (`audio.pcm` / `browser audio pcm`)
+
+`audio.pcm(rate, samples)` takes a JS array of signed 16-bit samples and feeds
+it through `audio_mix_stream_pcm(audio_mix_stream_handle(), ...)` — the SAME
+mixer, codec and single playback task used by `audio.play()` and `audio mix`.
+There is no second audio path, decoder or playback task. Supported rates and
+the bounded ring are those of the one stream mixer (8000..48000 Hz); an
+unsupported rate or an over-long array returns `false` explicitly. The feed is
+bounded to `JS_AUDIO_PCM_MAX` samples so a page cannot allocate an unbounded
+buffer. Local/WAV playback stays on the existing `audio.play()` front door,
+which already uses the one decoder; the JS binding is the small PCM surface
+for synthesized page audio. `browser audio pcm <rate> <samples...>` is the
+batch spelling and delegates to the same binding. Silence is never reported as
+a success: the binding returns the mixer's honest verdict.
+
+### 1d. Large pages, live fetch and chunked streaming
+
+Offline pages larger than the old whole-file cap are read through the ONE
+storage chunk handle — `storage_chunk_open()` / `storage_chunk_read_at()` /
+`storage_chunk_close()` — into a heap buffer that goes straight to the ONE HTML
+parser; an over-cap file is refused with `browser.chunk=fail:reason=over_cap
+bytes=... cap=...`, never truncated into a false success. Small settings files
+(history/bookmarks) keep the original whole-file reader.
+
+`browser live <url>` keeps its `P4_WIFI_LIVE` opt-in and named refusal reasons.
+`browser live stream <url> [cap]` fetches through the ONE HTTP client
+(`networking_http_get_bounded`) and streams the body into a bounded chunk cache
+via `storage_chunk_write_at()`, emitting an explicit `bytes/cap` verdict. There
+is no second HTTP client and no second filesystem, and WAD/game-specific paths
+are forbidden.
+
+### 1e. Raw input and gamepads in pages
+
+The browser subscribes to the ONE TUI raw-input multiplexer
+(`tui_raw_input_subscribe`) — no second event loop or HID decoder. Keyboard and
+mouse still go through the existing modal path. `webapp gamepad <index>` /
+`browser gamepad <index>` read the ONE HID-decoded slot via `app_gamepad_state()`
+(shared by USB and Bluetooth). JS `gamepad(index)` returns a minimal
+Web-Gamepad-like object with `axis`/`axes`, `buttons`, `connected` and `index`.
+A disconnected, fake or out-of-range controller is `connected: false` (or
+`null`), never a fabricated connect.
+
+### 1f. Bounded webapp snapshots (`webapp snapshot`)
+
+Small settings stay in `app_ini_*`. A whole page/viewport snapshot is bigger,
+so `webapp snapshot save|load <slot>` uses the bounded versioned slots
+`app_save_slot_put()` / `app_save_slot_get()` (up to `APP_SAVE_SLOT_MAX_BYTES`,
+`APP_SAVE_SLOT_COUNT` slots). Each payload carries a format version, a magic and
+a CRC-32 from the ONE CRC core (`storage_crc32_update`), committed atomically
+through the existing storage path. A stale version, bad magic, short read or
+CRC mismatch prints an explicit `webapp.snapshot=fail:reason=...` verdict and
+never loads corrupt state.
+
+### 1g. Microsecond timing and the frame driver
+
+`performance.now()` now reads the ONE clock core at microsecond precision
+(`app_now_us()` is installed as the jsengine clock provider in firmware; the
+host gate may install a deterministic provider). The returned value is still a
+monotonic millisecond count — the fractional part is the microsecond remainder —
+so existing `ms` comparisons keep working. `frame(cb)` is a bounded
+requestAnimationFrame-style driver that reuses the ONE timer queue as a 16 ms
+repeating callback; `frame.cancel(id)` uses the existing cancel path.
+`timers.run()` semantics are unchanged.
+
+---
+
+### Responsive images and the one quantiser
+
+`dom_image_best_src()` (the pure selector over the parsed DOM) runs in the
+browser's flat image prefetch. It chooses a `<picture><source>` candidate first
+(only decodable types), then the node's `srcset`/`sizes`, then a `loading="lazy"`
+`data-src`, then `src`. The chosen URL is aliased to the written source before
+the ONE loader/cache lookup, so a page with dozens of references makes ONE
+fetch and holds ONE decoded entry per reference. Intrinsic width/height from the
+decoder are fitted to the 80x40 cell budget; a larger candidate is admitted only
+after a real PSRAM allocation probe, never by raising a hardcoded cap blindly.
+Every image still produces exactly one `webapp.image kind=/src=/state=` outcome
+line (see §2), so a failed decode is never silently dropped.
+
+With `browser vga on`, the decoded RGB565 surface — from `<img>`, CSS
+`background-image` and `<canvas>` snapshots alike — is handed to
+`gfx_vga_blit_rgb565()` into a deterministic 3-3-2 (256-entry) palette. That is
+the ONE quantiser; the cell sampler, the DOS 16-colour palette and all 80x25
+text/link geometry stay byte-identical to the default path.
 
 ---
 
@@ -150,7 +272,11 @@ One embedded QuickJS engine with `document.*` access, `addEventListener`,
 `onload`/`onclick`, timers, `console.log`, `fetch` and DOM mutation from
 scripts. Scripts and handlers run on the one timer pump; JS-created nodes are
 rendered through the same DOM tree. The JS heap is capped at 512 KB and a page's
-inline script budget is bounded.
+inline script budget is bounded. v1.7.0 adds microsecond `performance.now()`,
+the bounded `frame(cb)` / `frame.cancel(id)` animation driver (§1g),
+`audio.pcm(rate, samples)` (§1c) and `gamepad(index)` (§1e). All four reuse the
+existing runtime, timer queue, mixer and HID path — no second engine, clock,
+codec or input loop.
 
 ### Canvas 2D
 
@@ -254,17 +380,30 @@ shipped in vendored LVGL; it adds no new third-party source. See
 
 ### Offline Wikipedia host proof (no board)
 
-Linux/WSL2 with ESP-IDF v5.5.5 sourced. These commands open no serial port and
+Linux/WSL2 with ESP-IDF v5.5.6 sourced. These commands open no serial port and
 are **pre-gates only**:
 
 ```powershell
-python tools/host_browser_gate.py --check      # real DOM renderer on 5 fixtures, 271 assertions
-python tools/host_browser_gate.py --self-test  # 9 red canaries; proves the gate can fail
+python tools/host_browser_gate.py --check      # real DOM renderer, 15 fixtures
+python tools/host_browser_gate.py --self-test  # red canaries; proves the gate can fail
 python tools/host_webapp_gate.py --check       # text/colour-run baselines
 python tools/make_webapp_proof.py --update     # DOS feature + form proofs (--check / --self-test too)
 python tools/visual_proof_gate.py --check      # palette, CP437 borders, ink bands, signatures
 python tools/make_web_screenshots.py --check   # committed DOS web proof PNGs
 ```
+
+Three further common-page fixtures exercise the responsive/indexed path without
+changing the 12 existing baselines: `responsive_gallery.html` (srcset + sizes +
+lazy), `picture_card.html` (`<picture>` + CSS background) and `canvas_vga.html`
+(`<canvas>` + background + img). Their cell-path output is captured as exact
+baselines. The gates also check an optional `webapp.vga mode=indexed` line
+(320x200 canvas, 256 palette entries, the one `gfx_vga_blit_rgb565` quantiser)
+with red canaries for a missing image, a wrong outcome and a duplicate
+signature; a renderer that does not emit the line is an explicit **SKIP**, never
+a fabricated PASS. A developer can capture a real board run with
+[`live_capture.py`](tools/host/fixtures/webapp/live_capture.py); it is opt-in,
+needs a serial port and a URL, and can never write into `baseline/` or
+`docs/assets/proof/`.
 
 The fixture is [`wiki_esp32.html`](tools/host/fixtures/webapp/wiki_esp32.html);
 the rendered proof is [`docs/assets/web/wiki_esp32.png`](docs/assets/web/wiki_esp32.png)

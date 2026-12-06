@@ -13,7 +13,7 @@ For the concepts and the full command list, see [`readme.md`](readme.md) and
 
 - **Hardware:** the ESP32-P4 board with its C6 co-processor and a FAT32
   microSD card (any size; class 10 recommended).
-- **Software:** [ESP-IDF v5.5.5](https://docs.espressif.com/projects/esp-idf/)
+- **Software:** [ESP-IDF v5.5.6](https://docs.espressif.com/projects/esp-idf/)
   and Python 3 with `pyserial` (the host tools use it).
 - **Ports:** the shell console is the native USB-Serial-JTAG port. Note your
   serial port (e.g. `COM3` on Windows, `/dev/ttyACM0` on Linux). Host tools
@@ -23,7 +23,7 @@ For the concepts and the full command list, see [`readme.md`](readme.md) and
 
 ```powershell
 # Source ESP-IDF (adjust the path to your install)
-$env:IDF_PATH = "<path-to-esp-idf-v5.5.5>"
+$env:IDF_PATH = "<path-to-esp-idf-v5.5.6>"
 . $env:IDF_PATH\export.ps1
 
 # From the repository root (replace <COM_PORT> with your port)
@@ -147,8 +147,8 @@ launch TCMD                   (translucent-by-default demo: APPINFO alpha=96%)
 focus/layout/scroll, modal `mpick`/`mprog`/`mformx`/`mstack`, and `webapp
 event`/`tick`). Every updated reference app prints an `[M-RICH-*]` marker block;
 the pre-existing `[M-*]` markers are unchanged. Without a board you can prove
-all 34 apps (including the flagship `SHOWCASE`) with
-`python tools/host_apps_gate.py --check` (679 host assertions, 45 hardware
+all 37 apps (including the flagship `SHOWCASE`) with
+`python tools/host_apps_gate.py --check` (1060 host assertions, 58 hardware
 surfaces honestly SKIP). The marker lines change app
 transcripts, so `tools/appdiff/baseline/*.transcript.txt` awaits a board
 rebaseline. See `readme.md` for the shipped HTML examples and screenshot proofs.

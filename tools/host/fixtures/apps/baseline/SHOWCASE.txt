@@ -7,6 +7,9 @@ SCW=showcase
 [M-RICH-SHOWCASE-K] tui=2
 [M-RICH-SHOWCASE-F] total=14
 [M-RICH-SHOWCASE-S] rev=esacwohs count=1 pad=showcase--
+[M-VGA-SHOWCASE] mode=320x200 colors=256
+[M-VGA-SHOWCASE-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-SHOWCASE-DONE]
 [M-HOST-BATCH-DONE]
 exit: leaving this batch file (errorlevel 0)
 ERRORLEVEL 0

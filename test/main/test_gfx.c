@@ -32,7 +32,7 @@ void test_gfx_rgb_to_565(void)
 
 void test_gfx_alloc_bounds(void)
 {
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
 
     TEST_ASSERT_FALSE(gfx_surface_alloc(NULL, 10, 10));
     TEST_ASSERT_FALSE(gfx_surface_alloc(&s, 0, 10));
@@ -51,7 +51,7 @@ void test_gfx_alloc_bounds(void)
 
 void test_gfx_pixel_clip(void)
 {
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 4, 4));
     gfx_surface_clear(&s, 0x0000);
@@ -73,7 +73,7 @@ void test_gfx_pixel_clip(void)
 
 void test_gfx_line_endpoints(void)
 {
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 8, 8));
     gfx_surface_clear(&s, 0x0000);
@@ -96,7 +96,7 @@ void test_gfx_line_endpoints(void)
 
 void test_gfx_rect_fill_and_border(void)
 {
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 8, 8));
     /* Outline: corners set, interior untouched. */
@@ -119,7 +119,7 @@ void test_gfx_rect_fill_and_border(void)
 
 void test_gfx_circle_outline_and_fill(void)
 {
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 16, 16));
     /* Outline r=3: cardinal points land, center stays clear. */
@@ -242,7 +242,7 @@ void test_gfx_bmp_decode_565(void)
     uint8_t px[2 * 3] = {0, 0, 255, 255, 0, 0};
     uint8_t buf[54 + 8];
     gfx_bmp_info_t info;
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
     size_t n;
 
     n = test_bmp_build(buf, 2, 1, px);
@@ -306,7 +306,7 @@ void test_gfx_bmp_ex_32bit_top_down(void)
     };
     uint8_t buf[54 + 2 * 8];
     gfx_bmp_info_t info;
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
     size_t n;
 
     n = test_bmp_build_ex(buf, 2, 2, 32, true, px);
@@ -336,7 +336,7 @@ void test_gfx_bmp_ex_large_and_scaled(void)
     uint8_t px[70 * 2 * 3];
     uint8_t buf[54 + 2 * 212];
     gfx_bmp_info_t info;
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
     size_t n;
 
     memset(px, 0, sizeof(px));
@@ -385,8 +385,8 @@ void test_gfx_bmp_fit(void)
 
 void test_gfx_blit_scaled(void)
 {
-    gfx_surface_t dst = {NULL, 0, 0};
-    gfx_surface_t src = {NULL, 0, 0};
+    gfx_surface_t dst = {0};
+    gfx_surface_t src = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&dst, 4, 4));
     TEST_ASSERT_TRUE(gfx_surface_alloc(&src, 2, 2));
@@ -409,8 +409,8 @@ void test_gfx_blit_scaled(void)
 
 void test_gfx_rotate_cw(void)
 {
-    gfx_surface_t src = {NULL, 0, 0};
-    gfx_surface_t out = {NULL, 0, 0};
+    gfx_surface_t src = {0};
+    gfx_surface_t out = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&src, 2, 2));
     gfx_surface_pixel(&src, 0, 0, 0xF800);
@@ -447,8 +447,8 @@ void test_gfx_rotate_cw(void)
 
 void test_gfx_blit_clip_transparent(void)
 {
-    gfx_surface_t dst = {NULL, 0, 0};
-    gfx_surface_t src = {NULL, 0, 0};
+    gfx_surface_t dst = {0};
+    gfx_surface_t src = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&dst, 4, 4));
     TEST_ASSERT_TRUE(gfx_surface_alloc(&src, 2, 2));
@@ -503,7 +503,7 @@ void test_gfx_565_to_888_row(void)
 
 void test_gfx_hline_vline_clip(void)
 {
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 8, 4));
     gfx_surface_clear(&s, 0x0000);
@@ -537,7 +537,7 @@ void test_gfx_hline_vline_clip(void)
 
 void test_gfx_triangle_fill_outline(void)
 {
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 16, 16));
     /* Right triangle (0,0)-(15,0)-(0,15): hypotenuse is x+y=15. */
@@ -563,7 +563,7 @@ void test_gfx_triangle_fill_outline(void)
 
 void test_gfx_polygon_fill_outline(void)
 {
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
     /* Concave "U": the notch center (5,6) must stay empty. */
     const int u[16] = {0, 0, 10, 0, 10, 10, 7, 10, 7, 3, 3, 3, 3, 10, 0, 10};
 
@@ -588,7 +588,7 @@ void test_gfx_polygon_fill_outline(void)
 
 void test_gfx_ellipse(void)
 {
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 21, 21));
     gfx_surface_clear(&s, 0x0000);
@@ -620,7 +620,7 @@ void test_gfx_ellipse(void)
 
 void test_gfx_flood_fill(void)
 {
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
     int n;
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 8, 8));
@@ -718,7 +718,7 @@ void test_gfx_font_extended(void)
 
 void test_gfx_text_render(void)
 {
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 32, 16));
     /* Width helper. */
@@ -831,7 +831,7 @@ void test_gfx_view_clip_line(void)
 
 void test_gfx_view_line_draws(void)
 {
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
     gfx_view_t v;
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 20, 20));
@@ -925,7 +925,7 @@ void test_gfx_blend_565(void)
 
 void test_gfx_line_aa(void)
 {
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 8, 8));
     /* Horizontal: gradient zero, so only the sampled row is covered. */
@@ -955,7 +955,7 @@ void test_gfx_line_aa(void)
 
 void test_gfx_circle_aa(void)
 {
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 16, 16));
     gfx_surface_clear(&s, 0x0000);
@@ -978,7 +978,7 @@ void test_gfx_circle_aa(void)
 
 void test_gfx_rect_aa(void)
 {
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 8, 8));
     gfx_surface_clear(&s, 0x0000);
@@ -1000,7 +1000,7 @@ void test_gfx_rect_aa(void)
 
 void test_gfx_gradient(void)
 {
-    gfx_surface_t s = {NULL, 0, 0};
+    gfx_surface_t s = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 4, 4));
     /* Horizontal: endpoints exact, one-third sample blended. */
@@ -1030,8 +1030,8 @@ void test_gfx_gradient(void)
 
 void test_gfx_blit_atlas(void)
 {
-    gfx_surface_t sheet = {NULL, 0, 0};
-    gfx_surface_t dst = {NULL, 0, 0};
+    gfx_surface_t sheet = {0};
+    gfx_surface_t dst = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&sheet, 4, 4));
     TEST_ASSERT_TRUE(gfx_surface_alloc(&dst, 4, 4));
@@ -1066,8 +1066,8 @@ void test_gfx_blit_atlas(void)
 
 void test_gfx_composite(void)
 {
-    gfx_surface_t dst = {NULL, 0, 0};
-    gfx_surface_t src = {NULL, 0, 0};
+    gfx_surface_t dst = {0};
+    gfx_surface_t src = {0};
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&dst, 2, 2));
     TEST_ASSERT_TRUE(gfx_surface_alloc(&src, 2, 2));
@@ -1113,9 +1113,9 @@ void test_gfx_composite(void)
  *  Every stamp must match the one atlas blit core's pixel-exact output. */
 static void gfx_case_tilemap(void)
 {
-    gfx_surface_t sheet = {NULL, 0, 0};
-    gfx_surface_t top = {NULL, 0, 0};
-    gfx_surface_t dst = {NULL, 0, 0};
+    gfx_surface_t sheet = {0};
+    gfx_surface_t top = {0};
+    gfx_surface_t dst = {0};
     gfx_tilemap_t map;
 
     TEST_ASSERT_TRUE(gfx_surface_alloc(&sheet, 4, 4));
@@ -1187,7 +1187,7 @@ static void gfx_case_tilemap(void)
 /** Particles: fixed-seed replay, 8.8 step math and a bounded pool. */
 static void gfx_case_particles(void)
 {
-    gfx_surface_t dst = {NULL, 0, 0};
+    gfx_surface_t dst = {0};
     gfx_emitter_t a;
     gfx_emitter_t b;
 
@@ -1224,8 +1224,8 @@ static void gfx_case_particles(void)
 /** Layers: dirty-rect clipping, alpha through the one composite, z order. */
 static void gfx_case_layers(void)
 {
-    gfx_surface_t src = {NULL, 0, 0};
-    gfx_surface_t dst = {NULL, 0, 0};
+    gfx_surface_t src = {0};
+    gfx_surface_t dst = {0};
     gfx_layer_t layer;
     int x, y, w, h;
 
@@ -1272,4 +1272,209 @@ static void gfx_case_layers(void)
     TEST_ASSERT_FALSE(gfx_layer_mark_dirty(&layer, 99, 99, 1, 1));
     gfx_surface_free(&src);
     gfx_surface_free(&dst);
+}
+
+/* ---- Rich-gfx pure core (v1.7): high-colour art with a DOS-cell feel ---- */
+
+/* The ONE 16-colour CGA palette, supplied by the caller. The pure dither core
+ * never owns a palette of its own. */
+static const uint32_t s_test_cga[16] = {
+    0x000000, 0x0000AA, 0x00AA00, 0x00AAAA,
+    0xAA0000, 0xAA00AA, 0xAA5500, 0xAAAAAA,
+    0x555555, 0x5555FF, 0x55FF55, 0x55FFFF,
+    0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF
+};
+
+void test_gfx_dither_to_dos(void)
+{
+    uint16_t mid = gfx_rgb_to_565(0x777777);
+    uint8_t a = gfx_dither_to_dos(mid, 0, 0, s_test_cga);
+    uint8_t b = gfx_dither_to_dos(mid, 1, 0, s_test_cga);
+
+    TEST_ASSERT_TRUE(a < 16);
+    TEST_ASSERT_TRUE(b < 16);
+    /* The 4x4 Bayer phase repeats exactly. */
+    TEST_ASSERT_EQUAL_UINT8(a, gfx_dither_to_dos(mid, 4, 0, s_test_cga));
+    TEST_ASSERT_EQUAL_UINT8(b, gfx_dither_to_dos(mid, 5, 0, s_test_cga));
+}
+
+void test_gfx_surface_to_dos_cells(void)
+{
+    gfx_surface_t s = {0};
+    uint8_t cells[4];
+    size_t i;
+
+    TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 2, 2));
+    gfx_surface_clear(&s, 0x0000);
+    gfx_surface_to_dos_cells(&s, 0, 0, 2, 2, s_test_cga, cells);
+    for (i = 0; i < 4; i++) {
+        TEST_ASSERT_TRUE(cells[i] < 16);
+    }
+    TEST_ASSERT_EQUAL_UINT8(gfx_dither_to_dos(0x0000, 0, 0, s_test_cga), cells[0]);
+    gfx_surface_free(&s);
+}
+
+void test_gfx_blend_565_q10(void)
+{
+    uint16_t mid;
+
+    TEST_ASSERT_EQUAL_UINT16(0x1234, gfx_blend_565_q10(0x1234, 0xFFFF, 0));
+    TEST_ASSERT_EQUAL_UINT16(0xFFFF, gfx_blend_565_q10(0x1234, 0xFFFF, 1024));
+    mid = gfx_blend_565_q10(0xF800, 0x001F, 512);
+    TEST_ASSERT_TRUE(mid != 0xF800);
+    TEST_ASSERT_TRUE(mid != 0x001F);
+}
+
+void test_gfx_surface_composite_q10(void)
+{
+    gfx_surface_t dst = {0};
+    gfx_surface_t src = {0};
+
+    TEST_ASSERT_TRUE(gfx_surface_alloc(&dst, 2, 2));
+    TEST_ASSERT_TRUE(gfx_surface_alloc(&src, 2, 2));
+    gfx_surface_clear(&dst, 0x0000);
+    gfx_surface_clear(&src, 0xFFFF);
+
+    gfx_surface_composite_q10(&dst, &src, 0, 0, 0);
+    TEST_ASSERT_EQUAL_UINT16(0x0000, gfx_surface_get(&dst, 0, 0));
+    gfx_surface_composite_q10(&dst, &src, 0, 0, 1024);
+    TEST_ASSERT_EQUAL_UINT16(0xFFFF, gfx_surface_get(&dst, 0, 0));
+    gfx_surface_composite_q10(&dst, &src, 99, 99, 512); /* clipped, no crash */
+
+    gfx_surface_free(&src);
+    gfx_surface_free(&dst);
+}
+
+void test_gfx_surface_gradient_stops(void)
+{
+    gfx_surface_t s = {0};
+    uint32_t colors[2] = {0xFF0000, 0x0000FF};
+    uint16_t stops[2] = {0, 256};
+
+    TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 4, 1));
+    gfx_surface_clear(&s, 0x0000);
+    gfx_surface_gradient_stops(&s, 0, 0, 4, 1, colors, stops, 2, false);
+    TEST_ASSERT_EQUAL_UINT16(0xF800, gfx_surface_get(&s, 0, 0));
+    TEST_ASSERT_TRUE(gfx_surface_get(&s, 3, 0) != 0xF800);
+    gfx_surface_free(&s);
+}
+
+void test_gfx_surface_sample_bilinear(void)
+{
+    gfx_surface_t s = {0};
+    uint16_t mid;
+
+    TEST_ASSERT_TRUE(gfx_surface_alloc(&s, 2, 1));
+    gfx_surface_pixel(&s, 0, 0, 0xF800);
+    gfx_surface_pixel(&s, 1, 0, 0x001F);
+    TEST_ASSERT_EQUAL_UINT16(0xF800, gfx_surface_sample_bilinear(&s, 0, 0));
+    TEST_ASSERT_EQUAL_UINT16(0x001F, gfx_surface_sample_bilinear(&s, 256, 0));
+    mid = gfx_surface_sample_bilinear(&s, 128, 0);
+    TEST_ASSERT_TRUE(mid != 0xF800);
+    TEST_ASSERT_TRUE(mid != 0x001F);
+    gfx_surface_free(&s);
+}
+
+void test_gfx_surface_blit_scaled_smooth(void)
+{
+    gfx_surface_t src = {0};
+    gfx_surface_t dst = {0};
+
+    TEST_ASSERT_TRUE(gfx_surface_alloc(&src, 2, 2));
+    TEST_ASSERT_TRUE(gfx_surface_alloc(&dst, 4, 4));
+    gfx_surface_pixel(&src, 0, 0, 0xF800);
+    gfx_surface_pixel(&src, 1, 1, 0x001F);
+    gfx_surface_clear(&dst, 0x0000);
+
+    gfx_surface_blit_scaled_smooth(&dst, &src, 0, 0, 4, 4, false, 0);
+    TEST_ASSERT_TRUE(gfx_surface_get(&dst, 2, 2) != 0x0000);
+
+    gfx_surface_clear(&dst, 0x0000);
+    gfx_surface_blit_scaled_smooth(&dst, &src, 0, 0, GFX_MAX_W + 1, 4, false, 0);
+    TEST_ASSERT_EQUAL_UINT16(0x0000, gfx_surface_get(&dst, 0, 0));
+
+    gfx_surface_free(&src);
+    gfx_surface_free(&dst);
+}
+
+/* --- indexed canvas: bounded game capabilities on the ONE surface -------- */
+void test_gfx_vga_capability(void)
+{
+    gfx_surface_t s = {0};
+    gfx_surface_t rgb = {0};
+    uint8_t cmap[4] = {3, 2, 1, 0};
+    uint8_t src[8] = {0, 0, 2, 0, 2, 0, 2, 0};
+    uint16_t out[4];
+    uint8_t before;
+    uint8_t after;
+    int x;
+    int y;
+    int w;
+    int h;
+    bool full;
+
+    /* The mutable accessor is blessed only on an active indexed canvas. */
+    TEST_ASSERT_NULL(gfx_vga_vram_mut(NULL));
+    TEST_ASSERT_TRUE(gfx_surface_alloc(&rgb, 2, 2));
+    TEST_ASSERT_NULL(gfx_vga_vram_mut(&rgb));
+    gfx_surface_free(&rgb);
+    TEST_ASSERT_TRUE(gfx_vga_init(&s));
+    TEST_ASSERT_NOT_NULL(gfx_vga_vram_mut(&s));
+    TEST_ASSERT_TRUE(gfx_vga_vram(&s) == gfx_vga_vram_mut(&s));
+    gfx_vga_dirty_clear(&s); /* init seeds the first full frame; start clean */
+
+    /* Dirty union: clipped rects accumulate; a whole-frame edit latches full. */
+    TEST_ASSERT_FALSE(gfx_vga_dirty_rect(&s, &x, &y, &w, &h, &full));
+    gfx_vga_dirty(&s, 5, 5, 4, 4);
+    gfx_vga_dirty(&s, 7, 3, 4, 4);
+    TEST_ASSERT_TRUE(gfx_vga_dirty_rect(&s, &x, &y, &w, &h, &full));
+    TEST_ASSERT_EQUAL_INT(5, x);
+    TEST_ASSERT_EQUAL_INT(3, y);
+    TEST_ASSERT_EQUAL_INT(6, w);
+    TEST_ASSERT_EQUAL_INT(6, h);
+    TEST_ASSERT_FALSE(full);
+    gfx_vga_dirty(&s, -5, -5, 2, 2); /* fully out of bounds: ignored */
+    TEST_ASSERT_EQUAL_INT(6, w);
+    gfx_vga_dirty_clear(&s);
+    TEST_ASSERT_FALSE(gfx_vga_dirty_rect(&s, &x, &y, &w, &h, &full));
+
+    /* Column write: colormap translates source bytes, src_step strides rows,
+     * and clipping shifts the source by the same number of rows. */
+    gfx_vga_fill(&s, 0, 0, s.w, s.h, 0);
+    gfx_vga_dirty_clear(&s);
+    gfx_vga_column(&s, 10, 4, 4, cmap, src, 2);
+    TEST_ASSERT_TRUE(gfx_vga_dirty_rect(&s, &x, &y, &w, &h, &full));
+    TEST_ASSERT_EQUAL_INT(10, x);
+    TEST_ASSERT_EQUAL_INT(4, y);
+    TEST_ASSERT_EQUAL_INT(1, w);
+    TEST_ASSERT_EQUAL_INT(4, h);
+    TEST_ASSERT_EQUAL_UINT8(cmap[0], gfx_vga_vram(&s)[4 * s.w + 10]);
+    TEST_ASSERT_EQUAL_UINT8(cmap[2], gfx_vga_vram(&s)[6 * s.w + 10]);
+    /* Clipped top: source is advanced by the two skipped rows. */
+    gfx_vga_column(&s, 12, -2, 4, cmap, src, 1);
+    TEST_ASSERT_EQUAL_UINT8(cmap[2], gfx_vga_vram(&s)[0 * s.w + 12]);
+
+    /* Palette-only edit: VRAM bytes stay put, ONE full dirty frame is marked. */
+    gfx_vga_dirty_clear(&s);
+    before = gfx_vga_vram(&s)[77];
+    gfx_vga_palette_set(&s, 7, 0x00123456);
+    after = gfx_vga_vram(&s)[77];
+    TEST_ASSERT_EQUAL_UINT8(before, after);
+    TEST_ASSERT_TRUE(gfx_vga_dirty_rect(&s, &x, &y, &w, &h, &full));
+    TEST_ASSERT_TRUE(full);
+    TEST_ASSERT_EQUAL_INT(0, x);
+    TEST_ASSERT_EQUAL_INT(0, y);
+    TEST_ASSERT_EQUAL_INT(s.w, w);
+    TEST_ASSERT_EQUAL_INT(s.h, h);
+
+    /* The one row expander is the same conversion the refresh path uses. */
+    gfx_vga_expand_row(out, gfx_vga_vram(&s) + 4 * s.w,
+                       gfx_vga_palette(&s), 4);
+    for (int i = 0; i < 4; i++) {
+        TEST_ASSERT_EQUAL_UINT16(
+            gfx_rgb_to_565(gfx_vga_palette(&s)[gfx_vga_vram(&s)[4 * s.w + i]]),
+            out[i]);
+    }
+    gfx_vga_close(&s);
+    TEST_ASSERT_NULL(gfx_vga_vram_mut(&s));
 }

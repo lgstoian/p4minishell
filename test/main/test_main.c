@@ -638,6 +638,14 @@ extern void test_gfx_rect_aa(void);
 extern void test_gfx_gradient(void);
 extern void test_gfx_blit_atlas(void);
 extern void test_gfx_composite(void);
+extern void test_gfx_dither_to_dos(void);
+extern void test_gfx_surface_to_dos_cells(void);
+extern void test_gfx_blend_565_q10(void);
+extern void test_gfx_surface_composite_q10(void);
+extern void test_gfx_surface_gradient_stops(void);
+extern void test_gfx_surface_sample_bilinear(void);
+extern void test_gfx_surface_blit_scaled_smooth(void);
+extern void test_gfx_vga_capability(void);
 extern void test_asset_crc32_vectors(void);
 extern void test_csv_split_simple(void);
 extern void test_csv_split_quoted(void);
@@ -1636,6 +1644,14 @@ void app_main(void)
     RUN_TEST(test_gfx_gradient);
     RUN_TEST(test_gfx_blit_atlas);
     RUN_TEST(test_gfx_composite);
+    RUN_TEST(test_gfx_dither_to_dos);
+    RUN_TEST(test_gfx_surface_to_dos_cells);
+    RUN_TEST(test_gfx_blend_565_q10);
+    RUN_TEST(test_gfx_surface_composite_q10);
+    RUN_TEST(test_gfx_surface_gradient_stops);
+    RUN_TEST(test_gfx_surface_sample_bilinear);
+    RUN_TEST(test_gfx_surface_blit_scaled_smooth);
+    RUN_TEST(test_gfx_vga_capability);
     UNITY_END();
 
     /* Asset manifest core (command component). */

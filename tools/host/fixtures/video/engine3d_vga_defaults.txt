@@ -1,0 +1,2 @@
+gfx3d: default shade=dos/palette16
+gfx3d: default raster=one-gfx-surface

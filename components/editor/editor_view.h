@@ -39,6 +39,18 @@ bool editor_view_open(editor_doc_t *doc, editor_control_t *control);
 /** Close the modal editor view and release its widgets. LVGL task. */
 void editor_view_close(void);
 
+/**
+ * Opt-in 256-colour preview strip: decode @p bytes through the ONE imagefile
+ * decoder, quantise through gfx_vga_blit_rgb565(), and pin the resulting
+ * indexed canvas to the bottom of the editor surface. No-op (false) when the
+ * view is closed or the image cannot be decoded. Text editing, spans and
+ * modal geometry are unchanged; the strip is removed on close.
+ */
+bool editor_view_set_vga_preview(const uint8_t *bytes, size_t len);
+
+/** Remove and release the opt-in preview strip (idempotent). */
+void editor_view_clear_vga_preview(void);
+
 /** Whether the editor view is currently open. */
 bool editor_view_is_open(void);
 

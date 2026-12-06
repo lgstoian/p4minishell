@@ -20,6 +20,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* The raw event type is owned by the shell's one input path. */
+#include "shell.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -70,6 +73,27 @@ bool app_read_password(char *buf, size_t size, uint32_t timeout_ms);
  *         an invalid entry.
  */
 int app_menu(const char *title, const char **items, int count, uint32_t timeout_ms);
+
+/**
+ * Non-blocking key poll for native apps (the `key_poll` ABI wrapper).
+ * Consumes one key from the same raw input path that feeds waits and TUI
+ * subscribers. Returns false when no key is pending.
+ */
+bool app_key_poll(char *key_out);
+
+/**
+ * Non-blocking raw event poll for native apps (the `event_poll` ABI wrapper).
+ * Returns the next key/mouse/touch/gamepad event from the ONE event path, or
+ * false when none is pending. The event is a value copy.
+ */
+bool app_event_poll(tui_raw_input_event_t *out);
+
+/**
+ * Publish a key/mouse/touch/raw HID event on the ONE raw input path. Input
+ * drivers that sit below this layer call this instead of opening a second
+ * event loop; subscribers receive the event through the TUI multiplexer.
+ */
+void app_raw_input_publish(const tui_raw_input_event_t *event);
 
 #ifdef __cplusplus
 }

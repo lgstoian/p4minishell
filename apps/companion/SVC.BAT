@@ -16,6 +16,8 @@ rem  Markers: [M-SVC] / [M-SVC-TICK] / [M-SVC] stopped.
 rem =====================================================================
 echo [M-SVC]  service started
 echo [M-DOS-SVC] screen=SVC-HEADLESS panels=0 head="NONE" theme=mono bars=0 table=N spark=0 status=N
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel SVC
 title "Companion Service"
 notify /t:3 "background service running"
 rem ---- v1.6 richer-language showcase -----------------------------------

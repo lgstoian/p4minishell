@@ -12,9 +12,9 @@
 # boards/<name>/board_config.yaml remains the hardware-pin source of truth.
 # sdkconfig remains the ESP-IDF build-configuration source of truth.
 #
-# Version: 1.5.0
-# Last updated: 2026-10-01 (1.3.1: Tab5 white-noise fix - amp gating, mic diagnostics)
-config_version: "1.6.0"  # LED2 follows CPU usage on two-LED boards (v1.4.4)  # LED2 follows CPU usage on two-LED boards (v1.4.4)
+# Version: 1.7.0
+# Last updated: 2026-11-28 (v1.7.0: IDF 5.5.6, browser and graphics expansion)
+config_version: "1.7.0"
 
 # ---- Shell Identity ----
 shell_identity:
@@ -34,7 +34,7 @@ shell_identity:
     type: string
     description: "Copyright/license notice surfaced by the `about` command and its license section"
   boot_message:
-    value: "P4MiniShell v1.2.0 ready | <BOARD_CFG_NAME> | type help"
+    value: "P4MiniShell v1.7.0 ready | <BOARD_CFG_NAME> | type help"
     type: string
     description: "Startup banner shown in transcript (assembled from P4_CONFIG_VERSION_STRING and the active board profile's BOARD_CFG_NAME in the C header)"
   shell_prompt:
@@ -983,16 +983,16 @@ image:
     type: int
     description: "Show the image viewer fit-to-screen (1) or at native size only (0)"
     range: "0..1"
-blitmany_max:
-      value: 64
-      type: int
-      description: "Maximum sprite stamps one `gfx blitmany` command draws"
-      range: "8..256"
-    font_extended:
-      value: 1
-      type: int
-      description: "Enable full CP437 extended font (0x00-0xFF, 256 glyphs) instead of printable ASCII only (0x20-0x7E, 96 glyphs). The extended font adds box-drawing, accented letters, and symbols for hexview, editor, and gfx text. When disabled (0), the font array is still 256 entries but 0x00-0x1F and 0x80-0xFF are empty placeholders."
-      range: "0..1"
+  blitmany_max:
+    value: 64
+    type: int
+    description: "Maximum sprite stamps one `gfx blitmany` command draws"
+    range: "8..256"
+  font_extended:
+    value: 1
+    type: int
+    description: "Enable full CP437 extended font (0x00-0xFF, 256 glyphs) instead of printable ASCII only (0x20-0x7E, 96 glyphs). The extended font adds box-drawing, accented letters, and symbols for hexview, editor, and gfx text. When disabled (0), the font array is still 256 entries but 0x00-0x1F and 0x80-0xFF are empty placeholders."
+    range: "0..1"
   
   # ---- Wi-Fi ----
 wifi:
@@ -1257,7 +1257,7 @@ http_client:
     type: bool
     description: "Follow HTTP redirects (1) or treat a 3xx status as an error (0)"
   user_agent:
-    value: "P4MiniShell/v0.31.0 httpget"
+    value: "P4MiniShell/v1.7.0 httpget"
     type: string
     description: "User-Agent string sent by httpget; the C header assembles it from P4_CONFIG_VERSION_STRING so it tracks the firmware version"
   print_body_bytes:
@@ -1584,75 +1584,10 @@ chat:
     range: "0..1"
 
 
-host_defer_peer:
-    value: 1
-    type: int
-    description: "Allow chat host to start without explicit peer IP; peer joins later via chat peer <host-ip>"
-    range: "0..1"
-
-
-# ---- EPUB Reader (epub) ----
-epub:
-  enable:
-    value: 1
-    type: int
-    description: "Enable the EPUB reader verb family and transport (0 compiles it out)"
-    range: "0..1"
-  ap_ssid:
-    value: "P4MiniShell-EPUB"
-    type: string
-    description: "SSID broadcast by the EPUB host AP"
-  ap_channel:
-    value: 1
-    type: int
-    description: "Wi-Fi channel for the EPUB AP"
-    range: "1..13"
-  ap_max_conn:
-    value: 4
-    type: int
-    description: "Maximum simultaneous SoftAP client connections for EPUB"
-    range: "1..10"
-  ap_tx_power_qdbm:
-    value: 52
-    type: int
-    description: "RF TX power cap while the EPUB AP runs, quarter-dBm (52 = 13 dBm); mirrors portal to avoid USB brownout"
-    range: "8..84"
-  http_port:
-    value: 80
-    type: int
-    description: "HTTP port the EPUB server listens on"
-    range: "80..65535"
-  msg_max_bytes:
-    value: 256
-    type: size_t
-    description: "Maximum message bytes a single epub send may transmit"
-    range: "64..1024"
-  inbox_max:
-    value: 32
-    type: int
-    description: "Maximum messages retained in the local inbox (per peer)"
-    range: "8..256"
-  log_max:
-    value: 128
-    type: int
-    description: "Maximum messages retained in the local log (all peers)"
-    range: "32..1024"
-  onmsg_bytes:
-    value: 256
-    type: size_t
-    description: "Maximum bytes for the /onmsg hook command line"
-    range: "64..1024"
-  timeout_secs:
-    value: 0
-    type: int
-    description: "Maximum inactivity seconds before the EPUB host auto-stops (0 = no timeout)"
-    range: "0..3600"
-  host_defer_peer:
-    value: 1
-    type: int
-    description: "Allow EPUB host to start without explicit peer IP; peer joins later via epub peer <host-ip>"
-    range: "0..1"
-
+# NOTE: the former top-level `host_defer_peer` duplicate and the phantom `epub:`
+# AP section were removed in v1.7.0. Neither has a matching P4_CONFIG_* macro;
+# the real chat setting lives under `chat:` and EPUB capacities live in the C
+# header. Do not reintroduce them.
 
 # ---- RSS / Atom / JSON Feed reader ----
 # Compile-time CAPACITIES only. Every behavioural tunable (poll interval,
@@ -2341,10 +2276,15 @@ batch_env:
     description: "Maximum exported entries in one signed .P4X payload; bounds the single loader's export table (P4_CONFIG_NATIVE_MAX_EXPORTS)"
     range: "1..64"
   native_api_supported_mask:
-    value: 135
+    value: 16015
     type: uint32
-    description: "Bitmask of applib API groups the single native payload loader may supply (console|env initially); unsupported bits refuse launch (P4_CONFIG_NATIVE_API_SUPPORTED_MASK)"
-    range: "0..511"
+    description: "v2 supported API groups: console|env|state|input|time|gfx|audio|fs|mem|time_us (0x3E8F); TUI/MODAL/DB/WEBAPP remain unsupported. One loader, no relocations (P4_CONFIG_NATIVE_API_SUPPORTED_MASK)"
+    range: "0..16383"
+  native_map_chunk_bytes:
+    value: 4096
+    type: size_t
+    description: "Bounded chunk copy for the ONE signed payload map hook (P4_CONFIG_NATIVE_MAP_CHUNK_BYTES)"
+    range: "512..65536"
   pkg_require_sign:
     value: 0
     type: int

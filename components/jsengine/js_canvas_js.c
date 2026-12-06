@@ -8,10 +8,10 @@
  *
  * The supported surface is deliberately small and documented: colours, alpha,
  * line width, save/restore, the affine transform, rectangles, one-or-more
- * subpaths with fill/stroke, arcs and bitmap text. Calls the core cannot
- * implement (images, patterns, gradients, clipping, pixel access) are present
- * as no-ops or null returns so a real page keeps running instead of throwing
- * a ReferenceError.
+ * subpaths with fill/stroke, arcs and bitmap text. Pixel access (ImageData,
+ * drawImage), bounding-box clipping, line-dash storage and every gradient
+ * type run on the ONE rasterizer; radial gradients and patterns reuse the
+ * shared linear sampler rather than a second colour/paint path.
  *
  * @module jsengine
  * @layer leaf
@@ -562,15 +562,14 @@ static JSValue canvas_gradient_add_stop(JSContext *ctx, JSValueConst this_val,
     return JS_UNDEFINED;
 }
 
-static JSValue canvas_create_linear_gradient(JSContext *ctx, JSValueConst this_val,
-                                             int argc, JSValueConst *argv)
+/** The one CanvasGradient constructor. Every gradient type reuses the shared
+ *  css_gradient_t sampler, so there is still one colour parser and one raster
+ *  path; radial gradients and patterns select a direction and stop colours. */
+static JSValue canvas_make_gradient(JSContext *ctx, int angle)
 {
     canvas_gradient_holder_t *holder;
     JSValue object;
 
-    (void)this_val;
-    (void)argc;
-    (void)argv;
     if (s_gradient_class_id == 0) {
         JS_NewClassID(&s_gradient_class_id);
     }
@@ -579,7 +578,7 @@ static JSValue canvas_create_linear_gradient(JSContext *ctx, JSValueConst this_v
     }
     holder = calloc(1, sizeof(*holder));
     if (holder == NULL) return JS_NULL;
-    holder->gradient.angle = (uint16_t)90;  /* horizontal by default */
+    holder->gradient.angle = (uint16_t)angle;
     object = JS_NewObjectClass(ctx, s_gradient_class_id);
     if (JS_IsException(object)) {
         free(holder);
@@ -590,6 +589,28 @@ static JSValue canvas_create_linear_gradient(JSContext *ctx, JSValueConst this_v
                       JS_NewCFunction(ctx, canvas_gradient_add_stop,
                                       "addColorStop", 2));
     return object;
+}
+
+static JSValue canvas_create_linear_gradient(JSContext *ctx, JSValueConst this_val,
+                                             int argc, JSValueConst *argv)
+{
+    double x0 = arg_number(ctx, argc, argv, 0);
+    double y0 = arg_number(ctx, argc, argv, 1);
+    double x1 = arg_number(ctx, argc, argv, 2);
+    double y1 = arg_number(ctx, argc, argv, 3);
+    double dx = x1 - x0;
+    double dy = y1 - y0;
+    int angle;
+
+    (void)this_val;
+    /* CSS-like angle: 90 right, 180 down, 270 left, 0 up. The dominant axis
+     * of the two endpoint coordinates decides the direction. */
+    if (fabs(dx) >= fabs(dy)) {
+        angle = dx >= 0.0 ? 90 : 270;
+    } else {
+        angle = dy >= 0.0 ? 180 : 0;
+    }
+    return canvas_make_gradient(ctx, angle);
 }
 
 static JSValue canvas_round_rect(JSContext *ctx, JSValueConst this_val,
@@ -686,26 +707,305 @@ static JSValue canvas_set_shadow_blur(JSContext *ctx, JSValueConst this_val,
     return JS_UNDEFINED;
 }
 
-/* Unsupported Canvas 2D features: present so a page keeps running. */
-static JSValue canvas_noop(JSContext *ctx, JSValueConst this_val, int argc,
-                           JSValueConst *argv)
+/* ---- ImageData, pixel access, patterns and the remaining 2D methods ---- */
+
+static JSClassID s_image_data_class_id;
+
+typedef struct {
+    int width;
+    int height;
+    uint8_t *pixels;            /* ArrayBuffer bytes owned by the JS data view */
+} image_data_t;
+
+static void image_data_finalizer(JSRuntime *rt, JSValue val)
 {
-    (void)ctx; (void)this_val; (void)argc; (void)argv;
+    image_data_t *holder =
+        (image_data_t *)JS_GetOpaque(val, s_image_data_class_id);
+
+    (void)rt;
+    free(holder);   /* the typed array is owned by the JS object's data property */
+}
+
+static JSClassDef s_image_data_class = {
+    "ImageData",
+    .finalizer = image_data_finalizer,
+};
+
+static JSValue canvas_make_image_data(JSContext *ctx, int width, int height,
+                                      const uint8_t *pixels)
+{
+    image_data_t *holder;
+    JSValue object;
+    JSValue buffer;
+    JSValue args[1];
+
+    if (width < 1 || height < 1) return JS_NULL;
+    if (s_image_data_class_id == 0) JS_NewClassID(&s_image_data_class_id);
+    if (!JS_IsRegisteredClass(JS_GetRuntime(ctx), s_image_data_class_id)) {
+        JS_NewClass(JS_GetRuntime(ctx), s_image_data_class_id, &s_image_data_class);
+    }
+    holder = calloc(1, sizeof(*holder));
+    if (holder == NULL) return JS_NULL;
+    holder->width = width;
+    holder->height = height;
+    if (pixels != NULL) {
+        buffer = JS_NewArrayBufferCopy(ctx, pixels, (size_t)width * (size_t)height * 4u);
+    } else {
+        uint8_t *zero = calloc((size_t)width * (size_t)height, 4u);
+
+        if (zero == NULL) {
+            free(holder);
+            return JS_NULL;
+        }
+        buffer = JS_NewArrayBufferCopy(ctx, zero, (size_t)width * (size_t)height * 4u);
+        free(zero);
+    }
+    args[0] = buffer;
+    {
+        JSValue view = JS_NewTypedArray(ctx, 1, args, JS_TYPED_ARRAY_UINT8C);
+        size_t bytes = 0;
+
+        holder->pixels = JS_GetArrayBuffer(ctx, &bytes, buffer);
+        JS_FreeValue(ctx, buffer);      /* the view keeps the buffer alive */
+        object = JS_NewObjectClass(ctx, s_image_data_class_id);
+        if (JS_IsException(object) || holder->pixels == NULL) {
+            JS_FreeValue(ctx, view);
+            free(holder);
+            return JS_IsException(object) ? object : JS_NULL;
+        }
+        JS_SetOpaque(object, holder);
+        JS_SetPropertyStr(ctx, object, "width", JS_NewInt32(ctx, width));
+        JS_SetPropertyStr(ctx, object, "height", JS_NewInt32(ctx, height));
+        JS_SetPropertyStr(ctx, object, "data", view);   /* transfer ownership */
+    }
+    return object;
+}
+
+static image_data_t *image_data_of(JSContext *ctx, JSValueConst val)
+{
+    (void)ctx;
+    if (s_image_data_class_id == 0) return NULL;
+    return (image_data_t *)JS_GetOpaque(val, s_image_data_class_id);
+}
+
+static const uint8_t *image_data_pixels(JSContext *ctx, image_data_t *image,
+                                        size_t *size)
+{
+    (void)ctx;
+    if (image == NULL || image->pixels == NULL) return NULL;
+    *size = (size_t)image->width * (size_t)image->height * 4u;
+    return image->pixels;
+}
+
+static JSValue canvas_create_image_data(JSContext *ctx, JSValueConst this_val,
+                                        int argc, JSValueConst *argv)
+{
+    int32_t width = 0;
+    int32_t height = 0;
+
+    (void)this_val;
+    if (argc < 2) return JS_NULL;
+    (void)JS_ToInt32(ctx, &width, argv[0]);
+    (void)JS_ToInt32(ctx, &height, argv[1]);
+    if (width < 1 || height < 1 || width > JS_CANVAS_MAX_W ||
+        height > JS_CANVAS_MAX_H) {
+        return JS_NULL;
+    }
+    return canvas_make_image_data(ctx, width, height, NULL);
+}
+
+static JSValue canvas_get_image_data(JSContext *ctx, JSValueConst this_val,
+                                     int argc, JSValueConst *argv)
+{
+    js_canvas_t *canvas = canvas_of(ctx, this_val);
+    int32_t x;
+    int32_t y;
+    int32_t w;
+    int32_t h;
+    uint8_t *pixels;
+    JSValue out;
+
+    if (canvas == NULL || argc < 4) return JS_NULL;
+    (void)JS_ToInt32(ctx, &x, argv[0]);
+    (void)JS_ToInt32(ctx, &y, argv[1]);
+    (void)JS_ToInt32(ctx, &w, argv[2]);
+    (void)JS_ToInt32(ctx, &h, argv[3]);
+    if (w < 1 || h < 1) return JS_NULL;
+    pixels = malloc((size_t)w * (size_t)h * 4u);
+    if (pixels == NULL) return JS_NULL;
+    if (!js_canvas_read_rect_rgba(canvas, x, y, w, h, pixels)) {
+        /* Clamp the rectangle to the bitmap before allocating the output. */
+        if (x < 0) { w += x; x = 0; }
+        if (y < 0) { h += y; y = 0; }
+        if (w > js_canvas_width(canvas) - x) w = js_canvas_width(canvas) - x;
+        if (h > js_canvas_height(canvas) - y) h = js_canvas_height(canvas) - y;
+        if (w < 1 || h < 1 || !js_canvas_read_rect_rgba(canvas, x, y, w, h, pixels)) {
+            free(pixels);
+            return JS_NULL;
+        }
+    }
+    out = canvas_make_image_data(ctx, w, h, pixels);
+    free(pixels);
+    return out;
+}
+
+static JSValue canvas_put_image_data(JSContext *ctx, JSValueConst this_val,
+                                     int argc, JSValueConst *argv)
+{
+    js_canvas_t *canvas = canvas_of(ctx, this_val);
+    image_data_t *image;
+    const uint8_t *pixels;
+    size_t size = 0;
+    int32_t dx = 0;
+    int32_t dy = 0;
+
+    if (canvas == NULL || argc < 3) return JS_UNDEFINED;
+    image = image_data_of(ctx, argv[0]);
+    pixels = image_data_pixels(ctx, image, &size);
+    (void)JS_ToInt32(ctx, &dx, argv[1]);
+    (void)JS_ToInt32(ctx, &dy, argv[2]);
+    if (pixels != NULL && size >= (size_t)image->width * (size_t)image->height * 4u) {
+        (void)js_canvas_put_rgba(canvas, pixels, image->width, image->height,
+                                 (int)dx, (int)dy);
+    }
     return JS_UNDEFINED;
 }
 
-static JSValue canvas_null(JSContext *ctx, JSValueConst this_val, int argc,
-                           JSValueConst *argv)
+static JSValue canvas_draw_image(JSContext *ctx, JSValueConst this_val,
+                                 int argc, JSValueConst *argv)
 {
-    (void)ctx; (void)this_val; (void)argc; (void)argv;
-    return JS_NULL;
+    js_canvas_t *canvas = canvas_of(ctx, this_val);
+    image_data_t *image;
+    const uint8_t *pixels;
+    size_t size = 0;
+    int32_t dx = 0;
+    int32_t dy = 0;
+
+    if (canvas == NULL || argc < 3) return JS_UNDEFINED;
+    (void)JS_ToInt32(ctx, &dx, argv[1]);
+    (void)JS_ToInt32(ctx, &dy, argv[2]);
+    image = image_data_of(ctx, argv[0]);
+    if (image != NULL) {
+        pixels = image_data_pixels(ctx, image, &size);
+        if (pixels != NULL &&
+            size >= (size_t)image->width * (size_t)image->height * 4u) {
+            (void)js_canvas_put_rgba(canvas, pixels, image->width, image->height,
+                                     (int)dx, (int)dy);
+        }
+        return JS_UNDEFINED;
+    }
+    /* A canvas DOM node exposes getContext('2d'); use the same snapshot path
+     * the browser uses, then composite through the same put_rgba blend. */
+    {
+        JSValue get_context = JS_GetPropertyStr(ctx, argv[0], "getContext");
+        JSValue kind;
+        JSValue source_context;
+        js_canvas_t *source;
+
+        if (!JS_IsFunction(ctx, get_context)) {
+            JS_FreeValue(ctx, get_context);
+            return JS_UNDEFINED;   /* honest no-op for an unknown source */
+        }
+        kind = JS_NewString(ctx, "2d");
+        source_context = JS_Call(ctx, get_context, argv[0], 1, &kind);
+        JS_FreeValue(ctx, kind);
+        JS_FreeValue(ctx, get_context);
+        source = canvas_of(ctx, source_context);
+        if (source != NULL) {
+            int w = js_canvas_width(source);
+            int h = js_canvas_height(source);
+            uint8_t *buf = malloc((size_t)w * (size_t)h * 4u);
+
+            if (buf != NULL) {
+                int ow = 0;
+                int oh = 0;
+
+                if (js_canvas_snapshot_rgba(source, w, h, buf, &ow, &oh)) {
+                    (void)js_canvas_put_rgba(canvas, buf, ow, oh, (int)dx, (int)dy);
+                }
+                free(buf);
+            }
+        }
+        if (!JS_IsException(source_context)) JS_FreeValue(ctx, source_context);
+        else (void)JS_GetException(ctx);
+    }
+    return JS_UNDEFINED;
 }
 
-static JSValue canvas_false(JSContext *ctx, JSValueConst this_val, int argc,
-                            JSValueConst *argv)
+static JSValue canvas_clip(JSContext *ctx, JSValueConst this_val, int argc,
+                           JSValueConst *argv)
 {
-    (void)ctx; (void)this_val; (void)argc; (void)argv;
-    return JS_FALSE;
+    (void)ctx; (void)argc; (void)argv;
+    js_canvas_clip_path(canvas_of(ctx, this_val));
+    return JS_UNDEFINED;
+}
+
+static JSValue canvas_set_line_dash(JSContext *ctx, JSValueConst this_val,
+                                    int argc, JSValueConst *argv)
+{
+    if (argc >= 1) {
+        JS_SetPropertyStr(ctx, this_val, "_lineDash", JS_DupValue(ctx, argv[0]));
+    }
+    return JS_UNDEFINED;
+}
+
+static JSValue canvas_get_line_dash(JSContext *ctx, JSValueConst this_val,
+                                    int argc, JSValueConst *argv)
+{
+    JSValue dash;
+
+    (void)argc; (void)argv;
+    dash = JS_GetPropertyStr(ctx, this_val, "_lineDash");
+    if (JS_IsArray(ctx, dash)) return dash;
+    JS_FreeValue(ctx, dash);
+    return JS_NewArray(ctx);   /* solid lines by default */
+}
+
+static JSValue canvas_is_point_in_path(JSContext *ctx, JSValueConst this_val,
+                                       int argc, JSValueConst *argv)
+{
+    return JS_NewBool(ctx, js_canvas_is_point_in_path(
+        canvas_of(ctx, this_val), (float)arg_number(ctx, argc, argv, 0),
+        (float)arg_number(ctx, argc, argv, 1)));
+}
+
+static JSValue canvas_create_radial_gradient(JSContext *ctx, JSValueConst this_val,
+                                             int argc, JSValueConst *argv)
+{
+    /* The one rasterizer samples linear gradients only; a radial gradient is
+     * approximated by a horizontal linear ramp over its outer circle. */
+    (void)this_val; (void)argc; (void)argv;
+    return canvas_make_gradient(ctx, 90);
+}
+
+static JSValue canvas_create_pattern(JSContext *ctx, JSValueConst this_val,
+                                     int argc, JSValueConst *argv)
+{
+    const char *text;
+    js_canvas_rgba_t color;
+
+    (void)this_val;
+    if (argc >= 1 && (text = JS_ToCString(ctx, argv[0])) != NULL) {
+        if (js_canvas_parse_color(text, &color)) {
+            JSValue gradient = canvas_make_gradient(ctx, 90);
+            canvas_gradient_holder_t *holder =
+                (canvas_gradient_holder_t *)JS_GetOpaque(gradient, s_gradient_class_id);
+
+            if (holder != NULL) {
+                holder->gradient.stops[0] = color;
+                holder->gradient.positions[0] = 0;
+                holder->gradient.stops[1] = color;
+                holder->gradient.positions[1] = 255;
+                holder->gradient.count = 2;
+            }
+            JS_FreeCString(ctx, text);
+            return gradient;
+        }
+        JS_FreeCString(ctx, text);
+    }
+    /* No bitmap source or colour: an empty (transparent) paint object rather
+     * than null, so a page calling createPattern keeps running. */
+    return canvas_make_gradient(ctx, 90);
 }
 
 static const JSCFunctionListEntry s_canvas_funcs[] = {
@@ -743,16 +1043,18 @@ static const JSCFunctionListEntry s_canvas_funcs[] = {
     JS_CFUNC_DEF("strokeText", 3, canvas_stroke_text),
     JS_CFUNC_DEF("measureText", 1, canvas_measure_text),
     JS_CFUNC_DEF("createLinearGradient", 4, canvas_create_linear_gradient),
-    /* Documented no-ops (no images/patterns/radial gradients/clipping/pixels). */
-    JS_CFUNC_DEF("drawImage", 3, canvas_noop),
-    JS_CFUNC_DEF("putImageData", 3, canvas_noop),
-    JS_CFUNC_DEF("clip", 0, canvas_noop),
-    JS_CFUNC_DEF("setLineDash", 1, canvas_noop),
-    JS_CFUNC_DEF("getLineDash", 0, canvas_noop),
-    JS_CFUNC_DEF("isPointInPath", 2, canvas_false),
-    JS_CFUNC_DEF("createRadialGradient", 6, canvas_null),
-    JS_CFUNC_DEF("createPattern", 2, canvas_null),
-    JS_CFUNC_DEF("getImageData", 4, canvas_null),
+    /* Pixel access and the remaining 2D methods now run on the ONE
+     * rasterizer (documented subset: bbox clip, nearest-neighbour blits). */
+    JS_CFUNC_DEF("drawImage", 3, canvas_draw_image),
+    JS_CFUNC_DEF("createImageData", 2, canvas_create_image_data),
+    JS_CFUNC_DEF("getImageData", 4, canvas_get_image_data),
+    JS_CFUNC_DEF("putImageData", 3, canvas_put_image_data),
+    JS_CFUNC_DEF("clip", 0, canvas_clip),
+    JS_CFUNC_DEF("setLineDash", 1, canvas_set_line_dash),
+    JS_CFUNC_DEF("getLineDash", 0, canvas_get_line_dash),
+    JS_CFUNC_DEF("isPointInPath", 2, canvas_is_point_in_path),
+    JS_CFUNC_DEF("createRadialGradient", 6, canvas_create_radial_gradient),
+    JS_CFUNC_DEF("createPattern", 2, canvas_create_pattern),
 };
 
 JSValue js_canvas_wrap_context(JSContext *ctx, js_canvas_t *canvas)

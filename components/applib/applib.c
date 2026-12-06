@@ -430,10 +430,7 @@ uint32_t app_uptime_sec(void)
     return time_get_uptime_sec();
 }
 
-int64_t app_now_ms(void)
-{
-    return esp_timer_get_time() / 1000;
-}
+/* app_now_ms() and app_now_us() share the one esp_timer core in applib_time.c. */
 
 void app_delay_ms(uint32_t ms)
 {
@@ -942,4 +939,19 @@ bool app_get(int index, char *name_out, size_t name_size,
         snprintf(desc_out, desc_size, "%s", s_apps[index].description);
     }
     return true;
+}
+
+bool app_key_poll(char *key_out)
+{
+    return shell_key_poll(key_out);
+}
+
+bool app_event_poll(tui_raw_input_event_t *out)
+{
+    return shell_event_poll(out);
+}
+
+void app_raw_input_publish(const tui_raw_input_event_t *event)
+{
+    shell_raw_input_publish(event);
 }

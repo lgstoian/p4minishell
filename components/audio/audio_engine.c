@@ -327,6 +327,20 @@ int audio_engine_add_event(audio_engine_t *engine,
                                  event->gain_pct, bus, env);
 }
 
+void audio_engine_drop_channel(audio_engine_t *engine, int index)
+{
+    audio_engine_channel_t *ch;
+
+    if (engine == NULL || index < 0 ||
+        (size_t)index >= AUDIO_ENGINE_MAX_CHANNELS) {
+        return;
+    }
+    ch = &engine->channel[index];
+    memset(ch, 0, sizeof(*ch));
+    ch->gain_q16 = AUDIO_ENGINE_ONE_Q16;
+    ch->env = engine->default_env;
+}
+
 size_t audio_engine_count(const audio_engine_t *engine)
 {
     size_t i;
@@ -571,4 +585,278 @@ int audio_engine_meter_finish(int64_t sum_sq, uint64_t sample_count)
         }
     }
     return (int)root;
+}
+
+/* ------------------------------------------------------------------------
+ * Continuous stream: bounded ring + carried-phase linear resampler, feeding
+ * the SAME engine through audio_engine_add_pcm()/audio_engine_render().
+ * No codec handle, task or heap growth lives here (host-compilable).
+ * ---------------------------------------------------------------------- */
+
+static const audio_engine_env_t s_stream_flat_env = { 0u, 0u, 100, 0u };
+static audio_mix_t *s_default_stream;
+
+esp_err_t audio_mix_stream_set_default(audio_mix_t *mix)
+{
+    s_default_stream = mix;
+    return ESP_OK;
+}
+
+/** Opaque/native callers may pass NULL; resolve to the one board stream. */
+static audio_mix_t *stream_resolve(audio_mix_t *mix)
+{
+    return (mix != NULL) ? mix : s_default_stream;
+}
+
+/** Optional board lock; the pure host build has no callbacks (NULL no-ops). */
+static void stream_lock(audio_mix_t *mix)
+{
+    if (mix != NULL && mix->lock_cb != NULL) {
+        mix->lock_cb(mix->cb_ctx);
+    }
+}
+
+static void stream_unlock(audio_mix_t *mix)
+{
+    if (mix != NULL && mix->unlock_cb != NULL) {
+        mix->unlock_cb(mix->cb_ctx);
+    }
+}
+
+static bool stream_rate_supported(unsigned rate_hz)
+{
+    switch (rate_hz) {
+    case 8000u:
+    case 11025u:
+    case 16000u:
+    case 22050u:
+    case 24000u:
+    case 32000u:
+    case 44100u:
+    case 48000u:
+        return true;
+    default:
+        return false;
+    }
+}
+
+esp_err_t audio_mix_stream_init(audio_mix_t *mix, audio_engine_t *engine)
+{
+    if (mix == NULL || engine == NULL || engine->sample_rate == 0u) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    memset(mix, 0, sizeof(*mix));
+    mix->engine = engine;
+    return ESP_OK;
+}
+
+/** Push one mixer-rate frame; returns false on an honest ring overflow. */
+static bool stream_ring_push(audio_mix_t *mix, int16_t sample)
+{
+    uint32_t next = (mix->tail + 1u) % AUDIO_STREAM_RING_FRAMES;
+
+    if (next == mix->head) {
+        mix->status.overflows++;
+        mix->status.last_reason = AUDIO_STREAM_REASON_RING_FULL;
+        return false;
+    }
+    mix->ring[mix->tail] = sample;
+    mix->tail = next;
+    mix->written++;
+    mix->status.frames_produced++;
+    return true;
+}
+
+esp_err_t audio_mix_stream_pcm(audio_mix_t *mix, const int16_t *pcm,
+                               size_t frames, unsigned rate_hz)
+{
+    size_t i;
+    bool overflowed = false;
+    bool kick = false;
+
+    mix = stream_resolve(mix);
+    if (mix == NULL || mix->engine == NULL ||
+        (pcm == NULL && frames != 0u)) {
+        if (mix != NULL) {
+            mix->status.last_reason = AUDIO_STREAM_REASON_BAD_ARG;
+        }
+        return ESP_ERR_INVALID_ARG;
+    }
+    stream_lock(mix);
+    if (!stream_rate_supported(rate_hz) ||
+        (mix->have_prev && (unsigned)mix->source_rate_hz != rate_hz)) {
+        mix->status.rate_rejects++;
+        mix->status.last_reason = AUDIO_STREAM_REASON_RATE_UNSUPPORTED;
+        stream_unlock(mix);
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (frames == 0u) {
+        stream_unlock(mix);
+        return ESP_OK;
+    }
+    mix->source_rate_hz = (uint16_t)rate_hz;
+    mix->step_q32 = ((uint64_t)rate_hz << 32) /
+                    (uint64_t)mix->engine->sample_rate;
+    if (mix->step_q32 == 0u) {
+        mix->status.rate_rejects++;
+        mix->status.last_reason = AUDIO_STREAM_REASON_RATE_UNSUPPORTED;
+        stream_unlock(mix);
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    if (!mix->have_prev) {
+        /* First source sample seeds the interpolator; outputs start at time 0. */
+        mix->prev = pcm[0];
+        mix->have_prev = true;
+        mix->src_frames = 1u;
+        i = 1u;
+    } else {
+        i = 0u;
+    }
+
+    for (; i < frames; i++) {
+        int16_t cur = pcm[i];
+        uint64_t limit = mix->src_frames << 32;
+        uint64_t base = limit - (1ULL << 32);
+
+        while (mix->pos_q32 < limit) {
+            uint32_t frac = (uint32_t)((mix->pos_q32 - base) >> 16);
+            int64_t interp = ((int64_t)((int32_t)cur - (int32_t)mix->prev) *
+                              (int64_t)frac + 32768) / 65536;
+            int32_t value = (int32_t)mix->prev + (int32_t)interp;
+
+            if (value > 32767) {
+                value = 32767;
+            } else if (value < -32768) {
+                value = -32768;
+            }
+            if (!stream_ring_push(mix, (int16_t)value)) {
+                overflowed = true;
+            }
+            mix->gen_frames++;
+            mix->pos_q32 += mix->step_q32;
+        }
+        mix->prev = cur;
+        mix->src_frames++;
+    }
+    mix->status.frames_accepted += (uint64_t)frames;
+    mix->status.last_reason = overflowed ?
+                              AUDIO_STREAM_REASON_RING_FULL :
+                              AUDIO_STREAM_REASON_NONE;
+    if (!mix->kick_sent) {
+        mix->kick_sent = true;
+        kick = true;
+    }
+    stream_unlock(mix);
+    /* Arm the ONE board playback task after releasing the mixer lock. */
+    if (kick && mix->kick_cb != NULL) {
+        mix->kick_cb(mix->cb_ctx);
+    }
+    return overflowed ? ESP_ERR_NO_MEM : ESP_OK;
+}
+
+esp_err_t audio_mix_stream_flush(audio_mix_t *mix)
+{
+    uint64_t expected;
+
+    mix = stream_resolve(mix);
+    if (mix == NULL || mix->engine == NULL || mix->source_rate_hz == 0u) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    stream_lock(mix);
+    expected = (mix->src_frames * (uint64_t)mix->engine->sample_rate +
+                (uint64_t)mix->source_rate_hz / 2u) /
+               (uint64_t)mix->source_rate_hz;
+    while (mix->gen_frames < expected) {
+        if (!stream_ring_push(mix, mix->prev)) {
+            mix->status.last_reason = AUDIO_STREAM_REASON_RING_FULL;
+            stream_unlock(mix);
+            return ESP_ERR_NO_MEM;
+        }
+        mix->gen_frames++;
+        mix->pos_q32 += mix->step_q32;
+    }
+    mix->flushed = true;
+    mix->status.last_reason = AUDIO_STREAM_REASON_NONE;
+    stream_unlock(mix);
+    return ESP_OK;
+}
+
+esp_err_t audio_mix_stream_stop(audio_mix_t *mix)
+{
+    mix = stream_resolve(mix);
+    if (mix == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    stream_lock(mix);
+    mix->status.active = false;
+    mix->kick_sent = false;   /* a later stream may arm the task again */
+    stream_unlock(mix);
+    return ESP_OK;
+}
+
+esp_err_t audio_mix_stream_render(audio_mix_t *mix, int16_t *stereo_out,
+                                  size_t frames)
+{
+    size_t done = 0u;
+
+    mix = stream_resolve(mix);
+    if (mix == NULL || mix->engine == NULL || stereo_out == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    while (done < frames) {
+        size_t n = frames - done;
+        size_t avail;
+        uint32_t cursor = (uint32_t)mix->status.frames_rendered;
+        size_t j;
+        int index;
+
+        if (n > AUDIO_STREAM_STAGE_FRAMES) {
+            n = AUDIO_STREAM_STAGE_FRAMES;
+        }
+        avail = (mix->tail + AUDIO_STREAM_RING_FRAMES - mix->head) %
+                AUDIO_STREAM_RING_FRAMES;
+        if (avail > n) {
+            avail = n;
+        }
+        for (j = 0u; j < n; j++) {
+            if (j < avail) {
+                mix->stage[j] = mix->ring[mix->head];
+                mix->head = (mix->head + 1u) % AUDIO_STREAM_RING_FRAMES;
+                mix->read++;
+                mix->status.frames_rendered++;
+            } else {
+                mix->stage[j] = 0;
+                mix->status.underruns++;
+            }
+        }
+        /* Stage through the one mixer and render with it: gain/duck/ADSR all
+         * apply. A missing slot is audible silence, never a mixer bypass. */
+        index = audio_engine_add_pcm(mix->engine, cursor, mix->stage,
+                                     (uint32_t)n, 1u, 100,
+                                     AUDIO_ENGINE_BUS_MUSIC,
+                                     &s_stream_flat_env);
+        if (index >= 0) {
+            audio_engine_render(mix->engine, stereo_out + 2u * done, n, cursor);
+            audio_engine_drop_channel(mix->engine, index);
+        } else {
+            memset(stereo_out + 2u * done, 0, 2u * n * sizeof(int16_t));
+        }
+        done += n;
+    }
+    return ESP_OK;
+}
+
+esp_err_t audio_mix_stream_status(const audio_mix_t *mix,
+                                  audio_stream_status_t *out)
+{
+    audio_mix_t *resolved = stream_resolve((audio_mix_t *)mix);
+
+    if (resolved == NULL || out == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    stream_lock(resolved);
+    *out = resolved->status;
+    stream_unlock(resolved);
+    return ESP_OK;
 }

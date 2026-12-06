@@ -34,6 +34,7 @@
 #include "html.h"
 #include "shell.h"
 #include "modal.h"
+#include "vga_adapter.h"
 #include "lvgl.h"
 #include "esp_lvgl_port.h"
 #include "esp_log.h"
@@ -113,6 +114,13 @@ static struct {
      * or cursor jump shifts the window. */
     size_t render_first;
     bool render_busy;           /* Reentrancy guard for the scroll handler */
+
+    /* Opt-in 256-colour preview strip. Nothing is allocated and no canvas is
+     * created until a caller supplies image bytes; text editing and modal
+     * spans are untouched. */
+    lv_obj_t *vga_strip;
+    gfx_surface_t vga_surface;
+    bool vga_active;
 } s_editor_view = {
     .open = false,
     .doc = NULL,
@@ -146,6 +154,8 @@ static struct {
     .width_count = 0,
     .render_first = 0,
     .render_busy = false,
+    .vga_strip = NULL,
+    .vga_active = false,
 };
 
 /* Forward declarations (mutual recursion between rendering and editing). */
@@ -2726,6 +2736,71 @@ bool editor_view_handle_osk(const char *label)
 }
 
 /* ========================================================================
+ * OPT-IN 256-COLOUR PREVIEW STRIP
+ * ========================================================================
+ * A caller that already has image bytes can ask the editor to show a small
+ * indexed canvas pinned to the bottom of the surface. The bytes go through
+ * the ONE imagefile decoder and the ONE gfx_vga_blit_rgb565() quantiser via
+ * vga_adapter_decode(); the editor owns no decoder, palette or raster of its
+ * own. Without an explicit call nothing is allocated and the text view,
+ * spans, cursor and modal geometry stay byte-identical.
+ */
+
+void editor_view_clear_vga_preview(void)
+{
+    if (s_editor_view.vga_strip != NULL) {
+        lv_obj_delete(s_editor_view.vga_strip);
+        s_editor_view.vga_strip = NULL;
+    }
+    if (s_editor_view.vga_active) {
+        vga_adapter_free(&s_editor_view.vga_surface);
+        s_editor_view.vga_active = false;
+    }
+}
+
+bool editor_view_set_vga_preview(const uint8_t *bytes, size_t len)
+{
+    gfx_surface_t preview;
+    lv_coord_t surface_h;
+
+    if (!s_editor_view.open || s_editor_view.surface == NULL ||
+        bytes == NULL || len < 4) {
+        return false;
+    }
+    preview.px = NULL;
+    preview.w = 0;
+    preview.h = 0;
+    if (!vga_adapter_decode(bytes, len, P4_CONFIG_VGA_W, P4_CONFIG_VGA_H,
+                            &preview)) {
+        return false;
+    }
+    if (!lvgl_port_lock(0)) {
+        vga_adapter_free(&preview);
+        return false;
+    }
+    editor_view_clear_vga_preview();
+    s_editor_view.vga_strip = lv_canvas_create(s_editor_view.surface);
+    if (s_editor_view.vga_strip != NULL) {
+        lv_canvas_set_buffer(s_editor_view.vga_strip, preview.px,
+                             preview.w, preview.h, LV_COLOR_FORMAT_RGB565);
+        surface_h = lv_obj_get_content_height(s_editor_view.surface);
+        lv_obj_set_pos(s_editor_view.vga_strip, 0,
+                       surface_h > preview.h ? surface_h - preview.h : 0);
+        lv_obj_set_size(s_editor_view.vga_strip, preview.w, preview.h);
+        lv_obj_set_ignore_layout(s_editor_view.vga_strip, true);
+        lv_obj_set_scrollable(s_editor_view.vga_strip, false);
+        lv_obj_set_clickable(s_editor_view.vga_strip, false);
+        lv_obj_set_style_border_width(s_editor_view.vga_strip, 1, 0);
+        lv_obj_set_style_border_color(s_editor_view.vga_strip,
+                                      lv_color_white(), 0);
+    }
+    s_editor_view.vga_surface = preview;
+    s_editor_view.vga_active = true;
+    lvgl_port_unlock();
+    return s_editor_view.vga_strip != NULL;
+}
+
+/* ========================================================================
  * LIFECYCLE
  * ======================================================================== */
 
@@ -2932,6 +3007,7 @@ void editor_view_close(void)
     if (!s_editor_view.open) {
         return;
     }
+    editor_view_clear_vga_preview();
 
     /* Pause, never delete: the persistent timer stays in LVGL's list and the
      * callback no-ops while the view is closed. */

@@ -38,6 +38,7 @@
 #include <stdint.h>
 #include <sys/stat.h>
 #include "esp_err.h"
+#include "p4minishell_config.h"
 /* A caller that only needs the guarded-session and service prototypes (the
  * batch verbs, the host lane) defines P4_STORAGE_NO_FATFS_TYPES so this header
  * does not pull the SDMMC/FATFS include chain. The single FATFS-typed
@@ -871,6 +872,68 @@ esp_err_t storage_temp_cleanup(void);
  *  (`<tmp>/P4_CONFIG_EDITOR_RECOVERY_DIR`), created on demand. Crash files
  *  there survive storage_temp_cleanup() and are listed by `recover`. */
 esp_err_t storage_recovery_dir(char *buf, size_t size);
+
+/* ========================================================================
+ * GENERIC CHUNKED FILE ACCESS (binary assets for external consumers)
+ * ========================================================================
+ * A bounded, heap-free handle over one file. Every call opens its own
+ * guarded SD session and delegates to the ONE storage core (resolved paths,
+ * fopen/fread/fwrite, free-space guardrails). There is no second FATFS/VFS
+ * layer and no hidden file pointer or heap allocation inside the handle, so a
+ * handle is safe to copy by value and to abandon without a destructor.
+ *
+ * Errors are explicit, never silent success:
+ *   ESP_ERR_INVALID_STATE  handle was closed (or the SD card is unmounted),
+ *   ESP_ERR_INVALID_ARG    out-of-range offset, NULL buffer with n > 0,
+ *   ESP_ERR_INVALID_SIZE   write would exceed STORAGE_CHUNK_MAX_BYTES,
+ *   ESP_ERR_NOT_FOUND      path missing / not a regular file,
+ *   ESP_ERR_NO_MEM         free-space guardrail refused the write.
+ */
+
+/** Opaque bounded chunk handle. Callers treat it as a token. */
+typedef struct {
+    uint32_t magic;                      /**< Chunk magic when the handle is open. */
+    uint32_t size;                       /**< File size captured at open time. */
+    char path[P4_CONFIG_SD_PATH_BYTES];  /**< Resolved absolute VFS path. */
+} storage_chunk_t;
+
+/** Largest file a single chunk handle may address (over-cap refusal). */
+#define STORAGE_CHUNK_MAX_BYTES (16u * 1024u * 1024u)
+
+/**
+ * Open a bounded chunk handle on @p path. Resolves the path through
+ * shell_fs_resolve_path() like every other storage service and captures the
+ * file size. Opens and ends one guarded SD session.
+ *
+ * @param path  VFS path (relative, `sd:/...`, or absolute; `sd:/` is preferred).
+ * @param out   Receives the handle; zeroed on every failure.
+ * @return ESP_OK, ESP_ERR_INVALID_ARG, ESP_ERR_NOT_FOUND for a missing/non-
+ *         regular file, or the mount error.
+ */
+esp_err_t storage_chunk_open(const char *path, storage_chunk_t *out);
+
+/**
+ * Read @p n bytes at absolute byte offset @p off into @p dst.
+ * Bounded by the file size captured at open (out-of-range is an error).
+ */
+esp_err_t storage_chunk_read_at(storage_chunk_t *chunk, uint32_t off, void *dst, size_t n);
+
+/**
+ * Write @p n bytes at absolute byte offset @p off from @p src.
+ * Bounded by the file size captured at open (out-of-range) and by
+ * STORAGE_CHUNK_MAX_BYTES (over-cap), and gated on free space first.
+ */
+esp_err_t storage_chunk_write_at(storage_chunk_t *chunk, uint32_t off, const void *src, size_t n);
+
+/** Close a chunk handle (zero it). Safe on NULL or an already-closed handle. */
+void storage_chunk_close(storage_chunk_t *chunk);
+
+/**
+ * Incremental CRC-32 delegate: the firmware has exactly one CRC core
+ * (`strutil_crc32_update`); this alias lets applib use it without a second
+ * implementation or an upward dependency on the command layer.
+ */
+uint32_t storage_crc32_update(uint32_t crc, const uint8_t *data, size_t len);
 
 /* ========================================================================
  * LIFECYCLE

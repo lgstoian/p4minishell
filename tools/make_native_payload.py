@@ -37,12 +37,14 @@ HEADER_BYTES = 148
 MAGIC = b"P4NATPAY"
 ARCH = b"esp32p4"
 ABI = b"applib-1"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 1          # envelope format stays 1; API version is a table field
 MAX_PAYLOAD = 2097152
+SHA_BYTES = 32
 SIG_BYTES = 64
 PUB_BYTES = 64
-SIG_OFF = 76
-TAIL_OFF = 140
+SHA_OFF = 44                # self-referential: omitted from canonical bytes
+SIG_OFF = 76                # self-referential: omitted from canonical bytes
+TAIL_OFF = 140              # entry + reserved + api set: included in canonical bytes
 
 EX_MAGIC = b"P4EX"
 EX_VERSION = 1
@@ -54,16 +56,24 @@ API_BITS = {
     "console": 1 << 0,
     "env": 1 << 1,
     "state": 1 << 2,
-    "input": 1 << 3,
+    "input": 1 << 3,        # now supported
     "tui": 1 << 4,
     "modal": 1 << 5,
     "db": 1 << 6,
     "time": 1 << 7,
     "webapp": 1 << 8,
+    "gfx": 1 << 9,
+    "audio": 1 << 10,
+    "fs": 1 << 11,
+    "mem": 1 << 12,
+    "time_us": 1 << 13,
 }
-KNOWN_MASK = sum(API_BITS.values())
+KNOWN_MASK = sum(API_BITS.values())  # 0x3FFF, matches NATIVE_PAY_API_KNOWN_MASK
 SUPPORTED_MASK = (API_BITS["console"] | API_BITS["env"] |
-                  API_BITS["state"] | API_BITS["time"])
+                  API_BITS["state"] | API_BITS["input"] |
+                  API_BITS["time"] | API_BITS["gfx"] |
+                  API_BITS["audio"] | API_BITS["fs"] |
+                  API_BITS["mem"] | API_BITS["time_us"])
 
 
 def _crypto():
@@ -86,8 +96,11 @@ def _err(text: str) -> int:
 def canonical(header: bytes, payload: bytes) -> bytes:
     """Header without the self-referential SHA-256 and signature fields, then
     payload. Binding magic..crc + entry/reserved/api + payload leaves no
-    circular dependency on the digest itself."""
-    return header[:44] + header[TAIL_OFF:HEADER_BYTES] + payload
+    circular dependency on the digest itself. Offsets are named protocol
+    constants; the envelope format version is not part of this function."""
+    if len(header) < HEADER_BYTES:
+        raise ValueError("canonical header is shorter than %d bytes" % HEADER_BYTES)
+    return header[:SHA_OFF] + header[TAIL_OFF:HEADER_BYTES] + payload
 
 
 def api_mask(names: str) -> int:
@@ -112,9 +125,9 @@ def build_header(payload: bytes, entry: int, api: int, digest: bytes,
     head[20:20 + len(ABI)] = ABI
     struct.pack_into("<I", head, 36, len(payload))
     struct.pack_into("<I", head, 40, zlib.crc32(payload) & 0xFFFFFFFF)
-    head[44:76] = digest
+    head[SHA_OFF:SHA_OFF + SHA_BYTES] = digest
     if signature is not None:
-        head[76:140] = signature
+        head[SIG_OFF:SIG_OFF + SIG_BYTES] = signature
     struct.pack_into("<H", head, 140, entry)
     struct.pack_into("<H", head, 142, 0)
     struct.pack_into("<I", head, 144, api)
@@ -133,7 +146,7 @@ def sign_blob(payload: bytes, entry: int, api: int, key_path: str) -> bytes | No
         print("FAIL: key is not an ECDSA P-256 private key")
         return None
 
-    placeholder = build_header(payload, entry, api, bytes(32), None)
+    placeholder = build_header(payload, entry, api, bytes(SHA_BYTES), None)
     digest = hashlib.sha256(canonical(placeholder, payload)).digest()
     der = priv.sign(digest, ec.ECDSA(Prehashed(hashes.SHA256())))
     r, s = decode_dss(der)
@@ -168,7 +181,7 @@ def check_blob(blob: bytes, pub: bytes | None = None,
     if api & ~KNOWN_MASK:
         return _err("unknown required api bits"), info
     if api & ~SUPPORTED_MASK:
-        return _err("unsupported required api bits (loader supports console,env,state,time)"), info
+        return _err("unsupported required api bits (loader supports console,env,state,input,time,gfx,audio,fs,mem,time_us)"), info
     payload = blob[HEADER_BYTES:]
     info.update(size=size, api=api, entry=entry)
 
@@ -176,7 +189,7 @@ def check_blob(blob: bytes, pub: bytes | None = None,
         return _err("payload crc mismatch"), info
 
     digest = hashlib.sha256(canonical(head, payload)).digest()
-    if head[44:76] != digest:
+    if head[SHA_OFF:SHA_OFF + SHA_BYTES] != digest:
         return _err("payload sha256 mismatch"), info
 
     # Fixed ABI: no ELF, no relocation table, one export array at offset 0.
@@ -211,7 +224,7 @@ def check_blob(blob: bytes, pub: bytes | None = None,
     point = ec.EllipticCurvePublicNumbers(
         int.from_bytes(pub[:32], "big"), int.from_bytes(pub[32:], "big"),
         ec.SECP256R1()).public_key()
-    sig = head[76:140]
+    sig = head[SIG_OFF:SIG_OFF + SIG_BYTES]
     try:
         point.verify(encode_dss(int.from_bytes(sig[:32], "big"),
                                 int.from_bytes(sig[32:], "big")),
@@ -392,13 +405,16 @@ def cmd_selftest() -> int:
         struct.pack_into("<H", payload, 6, 2)
         struct.pack_into("<I", payload, 8, 16)
         struct.pack_into("<I", payload, 12, 20)
-        clean = sign_blob(bytes(payload), 0, API_BITS["console"] | API_BITS["env"],
+        expanded = (API_BITS["input"] | API_BITS["gfx"] | API_BITS["audio"] |
+                    API_BITS["fs"] | API_BITS["mem"] | API_BITS["time_us"])
+        clean = sign_blob(bytes(payload), 0, API_BITS["console"] |
+                           API_BITS["env"] | expanded,
                           key)
         if clean is None:
             return 1
         rc, _ = check_blob(clean, pub, require_signature=True)
         if rc != 0:
-            return _err("canary: clean signed payload was refused")
+            return _err("canary: clean signed payload with v2 api bits was refused")
 
         bad_cases = {
             "magic": lambda b: b.__setitem__(slice(0, 8), b"BADMAGIC"),
@@ -446,7 +462,8 @@ def main(argv: list[str]) -> int:
     build.add_argument("--pub", help="public key for --check (optional)")
     build.add_argument("--entry", type=int, default=0)
     build.add_argument("--api", default="console",
-                       help="comma-separated api groups (console,env,state,time)")
+                       help="comma-separated api groups (console,env,state,input,time,gfx,audio,fs,mem,time_us; "
+                            "tui/modal/db/webapp are known but unsupported)")
     build.add_argument("--cc", default="", help="C compiler for --source")
     build.add_argument("--check", action="store_true", help="check the output")
     build.set_defaults(func=cmd_build)

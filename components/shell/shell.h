@@ -1307,6 +1307,64 @@ const char *shell_title_get(void);
 /** Clear the session title. */
 void shell_title_reset(void);
 
+/* ========================================================================
+ * RAW INPUT: ONE EVENT PATH
+ * ========================================================================
+ * Every input source (UART/USB/BLE keyboard, LVGL touch, gamepad report)
+ * publishes into this single bounded sink. The TUI workspace installs the
+ * sink once on its existing event multiplexer; there is no second event loop
+ * and no per-source queue. Bounded rings also serve the non-blocking
+ * `key_poll`/`event_poll` native-app wrappers.
+ */
+
+/** Raw event kinds delivered to subscribers. */
+typedef enum {
+    TUI_RAW_KEY = 0,        /**< key: code, modifiers, pressed */
+    TUI_RAW_MOUSE,          /**< mouse: code/buttons, x/y, dx/dy */
+    TUI_RAW_TOUCH,          /**< touch: x/y, pressed */
+    TUI_RAW_HID,            /**< raw HID: gamepad slot in code, buttons in modifiers */
+    TUI_RAW_KIND_COUNT
+} tui_raw_input_kind_t;
+
+/** Source tags, so a subscriber can tell real hardware from synthetic input. */
+enum {
+    TUI_RAW_SRC_UART = 0,
+    TUI_RAW_SRC_USB,
+    TUI_RAW_SRC_BLE,
+    TUI_RAW_SRC_TOUCH,
+    TUI_RAW_SRC_GAMEPAD,
+    TUI_RAW_SRC_SYNTHETIC,
+};
+
+/** One raw input event. Coordinates are in panel pixels; `code` is a HID
+ *  usage / key code, or the gamepad slot index for TUI_RAW_HID. */
+typedef struct {
+    uint8_t kind;            /**< tui_raw_input_kind_t */
+    uint8_t source;          /**< TUI_RAW_SRC_* */
+    uint16_t code;           /**< HID usage / key code / gamepad slot */
+    uint8_t modifiers;       /**< HID modifier or gamepad button low byte */
+    bool pressed;            /**< true on press, false on release */
+    int16_t x;
+    int16_t y;
+    int16_t dx;
+    int16_t dy;
+} tui_raw_input_event_t;
+
+/** Subscriber signature. Events are value copies; never retain the pointer. */
+typedef void (*tui_raw_input_cb_t)(const tui_raw_input_event_t *event, void *ctx);
+
+/** Install/clear the single sink owned by the TUI event multiplexer. */
+void shell_raw_input_set_sink(tui_raw_input_cb_t sink, void *ctx);
+
+/** Publish one raw event. Never blocks; drops silently when a ring is full. */
+void shell_raw_input_publish(const tui_raw_input_event_t *event);
+
+/** Non-blocking poll of the raw key ring (used by app_key_poll). */
+bool shell_key_poll(char *key_out);
+
+/** Non-blocking poll of the raw event ring (used by app_event_poll). */
+bool shell_event_poll(tui_raw_input_event_t *out);
+
 #ifdef __cplusplus
 }
 #endif

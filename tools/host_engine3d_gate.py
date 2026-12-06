@@ -365,6 +365,51 @@ def check_batch_fixture(text: str) -> int:
     return assertions
 
 
+ENGINE3D_VGA_BASELINE = (
+    "gfx3d: default shade=dos/palette16\n"
+    "gfx3d: default raster=one-gfx-surface\n"
+)
+
+
+def engine3d_vga_sources(sources=None):
+    """Sources for the opt-in 256-colour shaded-model path."""
+    if sources is not None:
+        return dict(sources)
+    return {
+        "commands_c": (ROOT / "components" / "command" /
+                       "engine3d_commands.c").read_text(encoding="utf-8",
+                                                        errors="replace"),
+        "core_c": (ROOT / "components" / "gfx3d" /
+                   "gfx3d_core.c").read_text(encoding="utf-8",
+                                             errors="replace"),
+        "baseline": (TOOLS / "host" / "fixtures" / "video" /
+                     "engine3d_vga_defaults.txt").read_text(encoding="utf-8"),
+    }
+
+
+def check_engine3d_vga(sources=None):
+    """Injected palette ops on the ONE raster; RGB565 default unchanged."""
+    src = engine3d_vga_sources(sources)
+    problems = []
+    c = src["commands_c"]
+    for needle in ("gfx3d vga", "s_e3d_vga_ops", "gfx_vga_default_palette(",
+                   "gfx_vga_blit_rgb565(canvas, canvas, 0, 0)",
+                   "gfx3d_render(s_e3d, gfx_canvas_surface(), mesh)"):
+        if needle not in c:
+            problems.append("gfx3d VGA path lost %s" % needle)
+    if "s_e3d_vga ? &s_e3d_vga_ops : &s_e3d_ops" not in c:
+        problems.append("gfx3d does not inject palette ops at init")
+    # No second rasterizer: shade math stays in the one gfx3d core.
+    if "gfx_surface_triangle(" not in src["core_c"]:
+        problems.append("one raster core no longer draws gfx3d triangles")
+    for forbidden in ("gfx_vga_pixel(", "gfx_vga_fill("):
+        if forbidden in c:
+            problems.append("second renderer in gfx3d adapter: %s" % forbidden)
+    if src["baseline"] != ENGINE3D_VGA_BASELINE:
+        problems.append("default-path baseline drifted (RGB565 shade must not change)")
+    return problems
+
+
 def load_expected() -> dict:
     if not EXPECTED.is_file():
         raise GateError("missing baseline %s (run --update)" % EXPECTED)
@@ -376,6 +421,9 @@ def load_expected() -> dict:
 
 def run_gate(update: bool) -> int:
     expected = load_expected()
+    vga_problems = check_engine3d_vga()
+    if vga_problems:
+        raise GateError("gfx3d VGA contract failed: " + "; ".join(vga_problems))
     batch_assertions = check_batch_fixture(
         (FIXTURES / "ENGINE3D.BAT").read_text(encoding="utf-8", errors="replace"))
     fixtures = sorted(FIXTURES.glob("*.e3d"))
@@ -577,6 +625,25 @@ def self_test() -> int:
             checks.append(("missing batch verb rejected", False))
         except GateError:
             checks.append(("missing batch verb rejected", True))
+
+        good_vga = engine3d_vga_sources()
+        checks.append(("clean gfx3d VGA contract accepted",
+                       not check_engine3d_vga(good_vga)))
+        fake = dict(good_vga)
+        fake["commands_c"] = good_vga["commands_c"].replace(
+            "gfx_vga_blit_rgb565(canvas, canvas, 0, 0)", "/* no quantiser */")
+        checks.append(("fake success without VGA surface rejected",
+                       bool(check_engine3d_vga(fake))))
+        second = dict(good_vga)
+        second["commands_c"] = good_vga["commands_c"].replace(
+            "gfx3d_render(s_e3d, gfx_canvas_surface(), mesh)",
+            "my_second_raster(s_e3d, mesh)")
+        checks.append(("second renderer rejected",
+                       bool(check_engine3d_vga(second))))
+        drift = dict(good_vga)
+        drift["baseline"] = ENGINE3D_VGA_BASELINE + "extra default line\n"
+        checks.append(("default-path drift rejected",
+                       bool(check_engine3d_vga(drift))))
 
     for name, ok in checks:
         print("  [%s] %s" % ("PASS" if ok else "FAIL", name))

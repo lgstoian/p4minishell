@@ -82,7 +82,7 @@ Regenerate the committed manifests after changing tags or components:
 
 ## 1. Project snapshot
 
-**v1.6.0 additive expansion (board-free release candidate).** An opt-in,
+**v1.7.0 additive expansion (board-free release candidate).** An opt-in,
 signed native payload now has ONE loader path (`components/nativeexec`, launched
 only by a `.bat` shim through `natrun`); the gfx toolkit gained AA/gradient/
 atlas/composite; batch gained `func`/`return <expr>`/`%RESULT%`, `for /K`,
@@ -94,16 +94,16 @@ in-progress visual redesign gives those apps distinct DOS dashboards and
 renders the HTML fixtures to labelled DOS-style host proof screenshots
 (`changelog.md` `[Unreleased]`). Everything is host/static
 verified only — the on-board suites remain the authority (`harness.md` §0/§2.2).
-See [`changelog.md`](changelog.md) §1.6.0 and [`architecture.md`](architecture.md)
+See [`changelog.md`](changelog.md) §v1.7.0 and [`architecture.md`](architecture.md)
 ADR-15..17.
 
 | Field | Value |
 |-------|-------|
 | Name | P4MiniShell |
-| Version | **v1.6.0** (`p4minishell_config.h` version macros; config header/yaml are updated by the build owner, not the docs pass) |
+| Version | **v1.7.0** (`p4minishell_config.h` version macros; config header/yaml are updated by the build owner, not the docs pass) |
 | Type | Embedded shell + application framework (palmtop / PDA / writerdeck) |
 | Target | ESP32-P4 (host) + ESP32-C6 (co-processor over ESP-Hosted SDIO) |
-| Framework | ESP-IDF v5.5.5 |
+| Framework | ESP-IDF v5.5.6 |
 | UI | LVGL 9.6.0~1 / esp_lvgl_port 2.9.0; reference: JD9165 1024x600 + GT911; Tab5: ILI9881C/ST7123 720x1280 + integrated touch |
 | License | MIT (Copyright (c) 2026 Stoian Alexandru); vendored Tab5 BSP and `tools/font_subset.py` are Apache-2.0 (see `licence.md`) |
 | Boards | `boards/jc1060p470c/` (reference, ESP32-P4 Function EV Board) and `boards/m5stack_tab5/` (M5Stack Tab5); serial port `<COM_PORT>` (e.g. `COM3`/`COM6` during development) |
@@ -500,7 +500,7 @@ The only upward dependencies are inverted through registration tables
 
 ```powershell
 # One-time per shell: source ESP-IDF (adjust the path to your install)
-$env:IDF_PATH = "<path-to-esp-idf-v5.5.5>"
+$env:IDF_PATH = "<path-to-esp-idf-v5.5.6>"
 . $env:IDF_PATH\export.ps1
 
 # Keep the build warning-free on a fresh configure: the reference board BSP is

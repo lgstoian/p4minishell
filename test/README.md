@@ -1,4 +1,4 @@
-# P4MiniShell Unit Tests (firmware v1.6.0)
+# P4MiniShell Unit Tests (firmware v1.7.0)
 
 This directory contains the unit tests for the P4MiniShell components. They use
 the Unity framework (included in ESP-IDF) and run in two places:
@@ -10,9 +10,9 @@ the Unity framework (included in ESP-IDF) and run in two places:
 
 Last recorded hardware baseline (v1.4.3): **699 tests, 0 failures, 2 ignored**
 on COM3 and COM6 (before the new trap/native-payload cases). The host lane has
-**375 generated cases** awaiting its next green run; the previously recorded
+**382 generated cases** awaiting its next green run; the previously recorded
 285/285 run predates the interpreter-in-host expansion. The current static
-case count is **843** (what `tools/green_guard.py` sees in
+case count is **850** (what `tools/green_guard.py` sees in
 `test/main/test_*.c`: `RUN_TEST` registrations + self-registering `TEST_CASE`s,
 including the v1.6 native-payload/loader, gfx toolkit, TUI frame/widget, modal
 and HTML/JS cases), and the generated host runner expects **375** cases
@@ -124,7 +124,7 @@ test/
 From the project root:
 
 ```powershell
-$env:IDF_PATH = "<path-to-esp-idf-v5.5.5>"
+$env:IDF_PATH = "<path-to-esp-idf-v5.5.6>"
 . $env:IDF_PATH\export.ps1
 cd test
 idf.py build flash
@@ -143,7 +143,7 @@ python ..\tools\unit_run.py COM3 COM6
 
 The same sources also build natively with ESP-IDF's preview `linux` target
 (`test/host/`), so the pure-logic cases run on the host and in CI without a
-board. Coverage today is **375 generated cases** (manifest count; refresh with
+board. Coverage today is **382 generated cases** (manifest count; refresh with
 `tools/host_unit_run.py`) - the leaf components with no
 board dependency (`ansi`, `json`, `markdown`/`html`, `gfx`, `filetype`), the
 hardware-free halves of the shell (`shell_core.c` for text/scanning/history/
@@ -193,10 +193,10 @@ serial port:
   `components/modal/modal_args.c` for focus/progress/session transitions.
 - `tools/gfx_toolkit_test.py --host` checks the exact RGB565 constants shared
   with `test/main/test_gfx.c` and the verb coverage of `GFXAA.BAT`.
-- `tools/host_apps_gate.py --check` drives all **34 reference apps** (33 updated
+- `tools/host_apps_gate.py --check` drives all **36 reference apps** (33 updated
   ones plus the flagship showcase) through the same real interpreter ELF as the
-  batch gate: **679 host assertions PASS, 45 hardware surfaces honestly SKIP
-  (gfx/TUI/modal/webapp/native, reason named) and 7 red-canary checks**. The `[M-RICH-*]` markers are additive;
+  batch gate: **1060 host assertions PASS, 58 hardware surfaces honestly SKIP
+  (gfx/TUI/modal/webapp/native, reason named) and 13 red-canary checks**. The `[M-RICH-*]` markers are additive;
   pre-existing `[M-*]` markers are unchanged. The new transcript lines mean
   `tools/appdiff/baseline/*.transcript.txt` goldens need a board rebaseline.
 - `tools/make_native_payload.py check|selftest` verifies the signed test
@@ -213,13 +213,13 @@ serial port:
   hardware sign-off (`harness.md` §0/§2.2). See
   [`tools/p4sync/README.md`](../tools/p4sync/README.md) and
   [`apps/p4sync_gui/README.md`](../apps/p4sync_gui/README.md).
-- `tools/make_web_screenshots.py --check` regenerates/verifies the four
+- `tools/make_web_screenshots.py --check` regenerates/verifies the twelve
   functional DOS-style web proofs (`portal`, `dashboard`, `article`, `form`)
   in `screenshots/web/` and `docs/assets/web/`; `--update` rebuilds them and
   `--self-test` runs the red canaries. `python tools/visual_proof_gate.py
   --check` then validates the committed PNGs (1024x600 frame, DOS-palette
   pixels, CP437 box borders, ink bands, no default-theme blue/empty-box runs,
-  and a distinct signature per screen). Its seven `--self-test` canaries cover
+  and a distinct signature per screen). Its nine `--self-test` canaries cover
   blank, default-blue/shell-chrome, wrong palette, broken border, tofu glyphs
   and a duplicate page, with a clean frame that must be accepted. The
   `host_webapp_gate.py` and `host_apps_gate.py` suites above also gained DOS
@@ -229,7 +229,7 @@ serial port:
   assertions and 11 labelled STATIC wiring checks; `--self-test` runs 9 red
   canaries. The wiki PNG is the first 25 rows of a saved fixture, not live HTTPS
   or the 2000-row device page. Live input and glass taps remain DEVICE-ONLY.
-  `python tools/host_all_gates.py` now reports **49/49 gates, 22 canaries**
+  `python tools/host_all_gates.py` now reports **71 gates, 33 canaries**
   (`browser`/`browser_canary`, `visual`/`visual_canary`,
   `p4sync`/`p4sync_canary` and the new `os`/`power`/`audio`/`video`/
   `engine3d` gates plus their canaries included).

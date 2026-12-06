@@ -1,0 +1,30 @@
+{
+  "tag": "pim-host-gate-v1",
+  "description": "Real db/pim C core over a temp SD fixture. The alarm store is represented by deterministic fixture events; the db store, records and renderer are the shipped C sources.",
+  "min_checks": 12,
+  "alarms": [
+    { "id": 101, "title": "Standup", "when": 1764320400 },
+    { "id": 102, "title": "Review", "when": 1764324000 }
+  ],
+  "contacts": [
+    { "name": "Alice", "phone": "555-1000", "email": "alice@example.test", "org": "Lab", "note": "first" },
+    { "name": "Bob", "phone": "555-2000", "email": "bob@example.test", "org": "Lab", "note": "second" },
+    { "name": "Carol", "phone": "555-3000", "email": "carol@example.test", "org": "Ops", "note": "third" }
+  ],
+  "contacts_update": { "index": 1, "name": "Bobby", "phone": "555-2222" },
+  "contacts_delete_index": 0,
+  "tasks": [
+    { "title": "Write report", "due": "2026-11-28", "priority": 2 },
+    { "title": "Call Bob", "due": "2026-11-29", "priority": 1 },
+    { "title": "Pay bills", "due": "2026-11-28", "priority": 9 }
+  ],
+  "notes": [ "Project ideas" ],
+  "expect_rows": [
+    { "kind": "alarm", "text": "Standup" },
+    { "kind": "alarm", "text": "Review" },
+    { "kind": "task", "text": "Pay bills" },
+    { "kind": "task", "text": "Write report" },
+    { "kind": "task", "text": "Call Bob" },
+    { "kind": "note", "text": "Project ideas" }
+  ]
+}

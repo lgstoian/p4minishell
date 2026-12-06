@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>P4MiniShell v1.6.0 — checked screenshot proofs</title>
+<title>P4MiniShell v1.7.0 — checked screenshot proofs</title>
 <style>
   body { background:#111; color:#eee; font:14px/1.4 system-ui, sans-serif; margin:24px; }
   h1 { font-size:22px; margin:0 0 6px; }
@@ -19,7 +19,7 @@
 </style>
 </head>
 <body>
-<h1>P4MiniShell v1.6.0 — checked screenshot proofs</h1>
+<h1>P4MiniShell v1.7.0 — checked screenshot proofs</h1>
 <p class="intro">
   Only the latest visually inspected, identity-checked screenshots are listed
   here. These are <strong>board-free release-candidate evidence</strong>, not
@@ -111,11 +111,15 @@
 
 <h2>Functional web pages — DOS browser host proofs from <code>screenshots/web/</code></h2>
 <p class="note">
-  These four images are the checked browser proofs. They are rendered by
+  These twelve images are the checked browser proofs. They are rendered by
   <code>tools/make_web_screenshots.py</code> from real HTML/CSS/JS fixtures
   (<code>portal.html</code>, <code>dashboard.html</code>, <code>article.html</code>,
-  <code>form.html</code>) through the shipped DOM/CSS/entities/JS kernels, then
-  presented in a CP437 DOS-browser frame. Each image says “HOST PROOF — NOT A
+  <code>form.html</code>, plus seven project-authored synthetic common-webpage
+  fixtures: <code>docs_article.html</code>, <code>news_list.html</code>,
+  <code>search_results.html</code>, <code>product_detail.html</code>,
+  <code>login_form.html</code>, <code>status_dashboard.html</code> and
+  <code>blog_thread.html</code>) through the shipped DOM/CSS/entities/JS kernels,
+  then presented in a CP437 DOS-browser frame. Each image says “HOST PROOF — NOT A
   DEVICE CAPTURE”. Originals are under <code>screenshots/web/</code>, with copies
   here for display. Live HTTPS still needs a board.
 </p>
@@ -125,6 +129,13 @@
   <figure><img src="web/article.png" alt="DOS browser article proof"><figcaption><span class="host">Article — host-generated DOS browser proof</span> (reading view, typography, columns)</figcaption></figure>
   <figure><img src="web/form.png" alt="DOS browser form proof"><figcaption><span class="host">Form — host-generated DOS browser proof</span> (inputs, select, checkboxes, JS submit)</figcaption></figure>
   <figure><img src="web/wiki_esp32.png" alt="DOS rendered ESP32 Wikipedia first screen"><figcaption><span class="host">Wikipedia ESP32 — host-generated DOS browser proof</span> (first 25 rows only; H1, infobox, `Espressif Systems` link in bright cyan, `240 MHz`, image/alt outcomes; no tap links on host. Live HTTPS and the full ~2000-row page need a board.)</figcaption></figure>
+  <figure><img src="web/docs_article.png" alt="DOS browser documentation article proof"><figcaption><span class="host">Documentation article — synthetic common-webpage proof</span> (overview panel, fg=11 link run, missing-diagram alt)</figcaption></figure>
+  <figure><img src="web/news_list.png" alt="DOS browser news listing proof"><figcaption><span class="host">News listing — synthetic common-webpage proof</span> (dated headlines, two cyan links, photo alt)</figcaption></figure>
+  <figure><img src="web/search_results.png" alt="DOS browser search results proof"><figcaption><span class="host">Search results — synthetic common-webpage proof</span> (match panel, result links, thumbnail alt)</figcaption></figure>
+  <figure><img src="web/product_detail.png" alt="DOS browser product detail proof"><figcaption><span class="host">Product detail — synthetic common-webpage proof</span> (spec panel, decoded badge image, order link)</figcaption></figure>
+  <figure><img src="web/login_form.png" alt="DOS browser login form proof"><figcaption><span class="host">Login form — synthetic common-webpage proof</span> (credentials, submit handler, reset link)</figcaption></figure>
+  <figure><img src="web/status_dashboard.png" alt="DOS browser status dashboard proof"><figcaption><span class="host">Status dashboard — synthetic common-webpage proof</span> (canvas gauge, node table, refresh handler)</figcaption></figure>
+  <figure><img src="web/blog_thread.png" alt="DOS browser blog thread proof"><figcaption><span class="host">Blog thread — synthetic common-webpage proof</span> (three posts, reply links, avatar alt)</figcaption></figure>
 </div>
 
 <p class="excluded">

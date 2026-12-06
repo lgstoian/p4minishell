@@ -1,9 +1,22 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Stoian Alexandru
+ * SPDX-License-Identifier: MIT
+ */
+/**
+ * @file browser_commands.c
+ * @status experimental
+ * @test test/main/test_browser.c, test/main/test_browser_cache.c
+ * @brief One browser verb over the one HTTP/DOM/CSS/JS/render path. The
+ *        transport verdict lines are formatted by browser_verdict.h.
+ */
+
 #include "p4minishell_config.h"
 #include "shell.h"
 #include "jsengine.h"
 #include "js_canvas.h"
 #include "dom.h"
 #include "dom_render.h"
+#include "dom_image.h"
 #include "css.h"
 #include "html.h"
 #include "networking.h"
@@ -11,6 +24,13 @@
 #include "storage.h"
 #include "p4heap.h"
 #include "gfx.h"
+#include "ansi.h"          /* ansi_cga_nearest: the ONE DOS/CGA nearest-colour */
+#include "applib_time.h"   /* app_now_us: the one microsecond clock */
+#include "applib_state.h"  /* app_save_slot_put/get: bounded webapp snapshots */
+#include "applib_gamepad.h"/* app_gamepad_state: the ONE HID-decoded gamepad slot */
+#include "tui_pane.h"      /* tui_raw_input_subscribe: the ONE raw event path */
+#include "audio.h"         /* audio_mix_stream_handle: the one mixer */
+#include "audio_engine.h"  /* audio_mix_stream_pcm: the one PCM feed */
 #include "imgdec.h"
 #include "emoji_core.h"
 #include "emoji.h"
@@ -18,10 +38,13 @@
 #include "modal.h"
 #include "modal_surf.h"   /* MODAL_KEY_PAGE_UP / MODAL_KEY_PAGE_DOWN */
 #include "browser.h"
+#include "browser_verdict.h"
 #include "clock.h"
 #include "command.h"
 #include "batch.h"
+#include <ctype.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -148,6 +171,114 @@ static char *browser_read_text_file(const char *path, size_t max_bytes)
     fclose(f);
     shell_sd_end(&session, "browser");
     return buf;
+}
+
+/* ---- Chunked large page / live-body streaming ----
+ *
+ * Whole-file reads (browser_read_text_file above) stay for small history and
+ * bookmark files. Large HTML and image files are streamed through the ONE
+ * storage core's chunk handle instead: storage_chunk_open/read_at/close never
+ * allocates a hidden buffer, opens one guarded SD session per call and refuses
+ * an over-cap file with an explicit verdict. There is no second filesystem,
+ * no fopen() on `sd:/` and no silent truncation. */
+#define BROWSER_CHUNK_STEP 4096u
+
+/** Stream a page from @p path through chunked reads into a heap buffer.
+ *  @p cap is the caller's byte cap (over cap returns NULL with a transcript
+ *  verdict); @p out_n receives the size on success. The buffer is NUL-terminated
+ *  so it can go straight to the ONE HTML parser. */
+static char *browser_chunked_read(const char *path, size_t cap, size_t *out_n)
+{
+    storage_chunk_t chunk;
+    char *buf;
+    size_t len = 0;
+    size_t used = 0;
+
+    if (out_n != NULL) *out_n = 0;
+    if (cap < 2 || path == NULL) return NULL;
+    if (storage_chunk_open(path, &chunk) != ESP_OK) return NULL;
+    if ((size_t)chunk.size > cap) {
+        shell_transcript_appendf(
+            "browser.chunk=fail:reason=over_cap path=%s bytes=%u cap=%u\n",
+            path, (unsigned)chunk.size, (unsigned)cap);
+        storage_chunk_close(&chunk);
+        return NULL;
+    }
+    used = (size_t)chunk.size + 1u;
+    buf = malloc(used);
+    if (buf == NULL) {
+        storage_chunk_close(&chunk);
+        return NULL;
+    }
+    while (len < (size_t)chunk.size) {
+        size_t want = (size_t)chunk.size - len;
+
+        if (want > BROWSER_CHUNK_STEP) want = BROWSER_CHUNK_STEP;
+        if (storage_chunk_read_at(&chunk, (uint32_t)len, buf + len, want) != ESP_OK) {
+            free(buf);
+            storage_chunk_close(&chunk);
+            return NULL;
+        }
+        len += want;
+    }
+    buf[len] = '\0';
+    storage_chunk_close(&chunk);
+    if (out_n != NULL) *out_n = len;
+    return buf;
+}
+
+/** Stream a fetched live body into a bounded cache file through the ONE
+ *  storage core's chunk writer. Returns the bytes written or 0 on refusal;
+ *  every refusal is a verdict line, never a silent success. */
+static size_t browser_live_cache_body(const char *path, const uint8_t *body,
+                                      size_t bytes)
+{
+    storage_chunk_t chunk;
+    char *text;
+    size_t written = 0;
+
+    if (body == NULL || bytes == 0) return 0;
+    if (bytes > STORAGE_CHUNK_MAX_BYTES) {
+        shell_transcript_appendf(
+            "browser.live.cache=fail:reason=over_cap bytes=%u cap=%u\n",
+            (unsigned)bytes, (unsigned)STORAGE_CHUNK_MAX_BYTES);
+        return 0;
+    }
+    /* A chunk handle captures the file size at open and never grows a file.
+     * Seed the cache at its final size through storage's ONE atomic text write
+     * core first, then stream the bytes through the chunk writer. */
+    text = malloc(bytes + 1u);
+    if (text == NULL) return 0;
+    memcpy(text, body, bytes);
+    text[bytes] = '\0';
+    if (storage_write_text_file(path, text) != ESP_OK) {
+        free(text);
+        shell_transcript_appendf(
+            "browser.live.cache=fail:reason=write_error path=%s\n", path);
+        return 0;
+    }
+    free(text);
+    if (storage_chunk_open(path, &chunk) != ESP_OK) {
+        shell_transcript_appendf(
+            "browser.live.cache=fail:reason=open_error path=%s\n", path);
+        return 0;
+    }
+    while (written < bytes) {
+        size_t want = bytes - written;
+
+        if (want > BROWSER_CHUNK_STEP) want = BROWSER_CHUNK_STEP;
+        if (storage_chunk_write_at(&chunk, (uint32_t)written,
+                                   body + written, want) != ESP_OK) {
+            break;
+        }
+        written += want;
+    }
+    storage_chunk_close(&chunk);
+    shell_transcript_appendf(
+        "browser.live.cache=%s path=%s bytes=%u cap=%u\n",
+        written == bytes ? "ok" : "fail:reason=short_write", path,
+        (unsigned)written, (unsigned)STORAGE_CHUNK_MAX_BYTES);
+    return written;
 }
 
 static void browser_history_load(void) {
@@ -327,10 +458,300 @@ static int browser_bookmark_del(const char *name) {
 }
 
 /* ---- Page state (kept alive for in-page JS event dispatch) ---- */
+typedef struct browser_html_hints_s browser_html_hints_t;
 static dom_tree_t *s_page_tree = NULL;
 static css_ruleset_t *s_page_rules = NULL;
+static browser_html_hints_t *s_page_hints = NULL;
 static char s_page_base[BROWSER_URL_LEN];
 static size_t s_js_budget = 0;
+
+/* Verdict state for the current open. All of it is transient, derived from the
+ * one renderer / one transport, and never a second copy of page state. */
+static int s_renderable_cells = 0;
+static uint8_t s_open_caps = 0;
+/* Set while rendering a synthesized error page so it never enters the page
+ * cache: a later open of the same URL must retry the network. */
+static bool s_suppress_cache = false;
+static int s_images_total = 0;
+static int s_images_ok = 0;
+static int s_images_resized = 0;
+static int s_images_missing = 0;
+static int s_images_fallback = 0;
+static int s_last_status = 0;
+static char s_last_mime[32] = "-";
+static char s_last_charset[32] = "-";
+
+/* ---- Optional 320x200 / 256-colour image presentation ----
+ *
+ * The text grid is unchanged: every cell, link region and status line still
+ * comes from the ONE DOM/CSS/TUI renderer. VGA mode only adds a second
+ * *presentation* of decoded bitmaps into the core track's 256-colour canvas.
+ * There is no second quantiser: images, CSS backgrounds and <canvas> snapshots
+ * all hand their decoded RGB565 surface to gfx_vga_blit_rgb565(), which owns the
+ * one RGB565 -> palette-index mapping. The default cell path never calls any of
+ * this, so all existing host baselines stay byte-identical. */
+#define BROWSER_VGA_W P4_CONFIG_VGA_W
+#define BROWSER_VGA_H P4_CONFIG_VGA_H
+
+static bool s_vga_enabled = false;
+static bool s_vga_ready = false;
+static uint32_t s_vga_blits = 0;
+
+/** The browser never owns a second canvas: it borrows the ONE shared gfx
+ *  surface the `gfx` verbs allocate. Without an open canvas there is no indexed
+ *  presentation and the command says so instead of inventing one. */
+static gfx_surface_t *browser_vga_canvas(void)
+{
+    if (!gfx_canvas_is_open()) return NULL;
+    return gfx_canvas_surface();
+}
+
+/** Idempotently convert the shared canvas to indexed mode. gfx_vga_init()
+ *  seeds the ONE 256-entry palette (CGA slots + xterm cube), so there is no
+ *  browser-local quantiser and no browser-local palette. */
+static void browser_vga_ensure(void)
+{
+    gfx_surface_t *s = browser_vga_canvas();
+
+    if (s == NULL) {
+        s_vga_ready = false;   /* the shared canvas was closed or detached */
+        return;
+    }
+    if (s->vga_mode) {
+        s_vga_ready = true;
+        return;
+    }
+    if (gfx_vga_init(s)) {
+        s_vga_ready = true;
+        gfx_vga_refresh(s);
+    }
+}
+
+/** The ONE VGA blit entry point: every decoded bitmap — <img>, CSS background
+ *  and <canvas> snapshot — is quantised by gfx_vga_blit_rgb565 over the same
+ *  surface/palette. Images are tiled deterministically into the 320x200 canvas.
+ */
+static void browser_vga_blit_surface(const gfx_surface_t *src)
+{
+    gfx_surface_t *dst;
+    int tile;
+
+    if (!s_vga_enabled || src == NULL || src->px == NULL ||
+        src->w < 1 || src->h < 1) {
+        return;
+    }
+    browser_vga_ensure();
+    dst = browser_vga_canvas();
+    if (!s_vga_ready || dst == NULL) return;
+    tile = (int)(s_vga_blits % 16u);
+    gfx_vga_blit_rgb565(dst, src, (tile % 4) * 80, (tile / 4) * 50);
+    s_vga_blits++;
+}
+
+/** Wrap an already-quantised RGB565 buffer (the canvas snapshot path) in a
+ *  borrowed surface so it takes the exact same blit path as a decoded <img>. */
+static void browser_vga_blit_pixels(const uint16_t *px, int w, int h)
+{
+    gfx_surface_t borrowed;
+
+    if (px == NULL || w < 1 || h < 1) return;
+    memset(&borrowed, 0, sizeof(borrowed));
+    borrowed.px = (uint16_t *)px;
+    borrowed.w = w;
+    borrowed.h = h;
+    browser_vga_blit_surface(&borrowed);
+}
+
+static void browser_vga_set(bool on)
+{
+    s_vga_enabled = on;
+    if (on) {
+        browser_vga_ensure();
+    }
+    if (s_vga_ready) {
+        gfx_surface_t *s = browser_vga_canvas();
+
+        if (s != NULL) gfx_vga_refresh(s);
+    }
+}
+
+/* ---- Full-frame indexed canvas presentation (320x200 x 256) ----
+ *
+ * The cell path above is untouched: text, links, CSS colours and the address/
+ * status bars still render into the ONE 80x25 TUI frame. This additive path
+ * paints an opened <canvas> as a single 320x200 palette-index frame on the ONE
+ * shared gfx canvas. It reuses the blessed gfx contract: gfx_vga_vram_mut() is
+ * the only mutable index accessor (and the honest "indexed canvas is open"
+ * probe), gfx_vga_column() is the only index writer, gfx_vga_dirty() declares
+ * the rectangle, and gfx_present_vsync_subscribe() hooks the ONE panel vsync
+ * owner. Per-pixel colour uses the ONE DOS/CGA nearest-colour core
+ * (ansi_cga_nearest); there is no second quantiser, palette, surface or task.
+ */
+static bool s_vga_full_subscribed = false;
+static gfx_surface_t *s_vga_full_surface = NULL;
+static uint32_t s_vga_full_presents = 0;
+
+/** Vsync callback on the ONE panel vsync owner. The owner expands VRAM through
+ *  the one palette into the panel framebuffer; we only expand the shadow px and
+ *  close the dirty rectangle after each presented frame. */
+static void browser_vga_full_vsync(void *ctx)
+{
+    gfx_surface_t *s = (gfx_surface_t *)ctx;
+
+    if (s == NULL || !s->vga_mode) return;
+    gfx_vga_refresh(s);
+    gfx_vga_dirty_clear(s);
+    s_vga_full_presents++;
+}
+
+/** Paint the canvas registered under DOM id @p id as one indexed frame.
+ *  @return 0 on success, 1 on an honest refusal, 2 on a usage error. */
+static int browser_canvas_vga_full(const char *id)
+{
+    dom_node_t *node;
+    js_canvas_t *canvas;
+    gfx_surface_t *s;
+    const uint8_t *rgba;
+    uint8_t *vram;
+    uint8_t col[BROWSER_VGA_H];
+    int w;
+    int h;
+    int x;
+    int y;
+    size_t stride;
+
+    if (id == NULL || id[0] == '\0') {
+        shell_print_usage("Usage: browser canvas vga <canvas-id>");
+        return 2;
+    }
+    if (!gfx_canvas_is_open() || (s = gfx_canvas_surface()) == NULL) {
+        shell_print_error(
+            "browser canvas vga: no indexed canvas; run 'gfx vga init' first");
+        shell_transcript_appendf(
+            "browser.canvas.vga=fail:reason=no_indexed_canvas id=%s\n", id);
+        return 1;
+    }
+    node = (s_page_tree != NULL) ? dom_find_by_id(s_page_tree, id) : NULL;
+    canvas = (node != NULL) ? js_canvas_find_node(node) : NULL;
+    if (canvas == NULL) {
+        shell_print_error("browser canvas vga: no canvas '%s' on the loaded page", id);
+        shell_transcript_appendf(
+            "browser.canvas.vga=fail:reason=no_canvas_with_id id=%s\n", id);
+        return 1;
+    }
+    /* The blessed accessor is the probe: NULL means the shared canvas is not
+     * in indexed mode, so refuse instead of inventing a second VRAM buffer. */
+    vram = gfx_vga_vram_mut(s);
+    if (vram == NULL) {
+        shell_print_error("browser canvas vga: shared canvas is not indexed");
+        shell_transcript_appendf(
+            "browser.canvas.vga=fail:reason=not_indexed id=%s\n", id);
+        return 1;
+    }
+    (void)vram;   /* the column writer below is the only index mutator we use */
+
+    rgba = js_canvas_pixels(canvas);
+    w = js_canvas_width(canvas);
+    h = js_canvas_height(canvas);
+    if (rgba == NULL || w < 1 || h < 1) {
+        shell_transcript_appendf(
+            "browser.canvas.vga=fail:reason=empty_canvas id=%s\n", id);
+        return 1;
+    }
+    stride = (size_t)w * 4u;
+    if (w > BROWSER_VGA_W) w = BROWSER_VGA_W;
+    if (h > BROWSER_VGA_H) h = BROWSER_VGA_H;
+    /* Clear the whole frame through the one indexed fill path first, then
+     * write each column of canvas bytes through the one column writer. */
+    gfx_vga_fill(s, 0, 0, BROWSER_VGA_W, BROWSER_VGA_H, 0);
+    for (x = 0; x < w; x++) {
+        for (y = 0; y < h; y++) {
+            const uint8_t *p = rgba + (size_t)y * stride + (size_t)x * 4u;
+            uint32_t rgb = ((uint32_t)p[0] << 16) |
+                           ((uint32_t)p[1] << 8) | (uint32_t)p[2];
+
+            col[y] = ansi_cga_nearest(rgb);   /* one DOS/CGA nearest-colour */
+        }
+        gfx_vga_column(s, x, 0, h, NULL, col, 1);  /* one indexed write path */
+    }
+    gfx_vga_dirty(s, 0, 0, w, h);
+    if (!s_vga_full_subscribed) {
+        s_vga_full_surface = s;
+        s_vga_full_subscribed = gfx_present_vsync_subscribe(
+            browser_vga_full_vsync, (void *)s);
+    }
+    /* Batch callers need a visible frame without waiting for the next vsync. */
+    browser_vga_full_vsync(s);
+    shell_transcript_appendf(
+        "browser.canvas.vga=ok id=%s canvas=%dx%d frame=%dx%d palette=256 "
+        "vsync=%d presents=%u\n", id, w, h, BROWSER_VGA_W, BROWSER_VGA_H,
+        s_vga_full_subscribed ? 1 : 0, (unsigned)s_vga_full_presents);
+    return 0;
+}
+
+/** Drop our subscription when the shared canvas closes or VGA is turned off;
+ *  never unsubscribe somebody else's hook (the owner matches cb+ctx exactly). */
+static void browser_vga_full_detach(void)
+{
+    if (!s_vga_full_subscribed) return;
+    gfx_present_vsync_unsubscribe(browser_vga_full_vsync,
+                                  (void *)s_vga_full_surface);
+    s_vga_full_subscribed = false;
+    s_vga_full_surface = NULL;
+}
+
+/* Request URL -> effective URL aliases. The page cache is keyed by the
+ * effective URL, while history keeps the URL the user typed; without this
+ * small bounded map a back/forward step would re-fetch a redirect chain. */
+#define BROWSER_ALIAS_MAX 4
+typedef struct {
+    char request[BROWSER_URL_LEN];
+    char effective[BROWSER_URL_LEN];
+} browser_alias_t;
+static browser_alias_t *s_aliases = NULL;
+
+static browser_alias_t *browser_aliases_ensure(void)
+{
+    if (s_aliases == NULL) {
+        s_aliases = p4heap_calloc_any(BROWSER_ALIAS_MAX, sizeof(*s_aliases));
+    }
+    return s_aliases;
+}
+
+static void browser_alias_record(const char *request, const char *effective)
+{
+    browser_alias_t *table = browser_aliases_ensure();
+    int slot = -1;
+
+    if (table == NULL || request == NULL || effective == NULL) return;
+    for (int i = 0; i < BROWSER_ALIAS_MAX; i++) {
+        if (strcmp(table[i].request, request) == 0) { slot = i; break; }
+    }
+    if (slot < 0) {
+        static int s_alias_rr = 0;
+        slot = s_alias_rr++ % BROWSER_ALIAS_MAX;
+    }
+    snprintf(table[slot].request, BROWSER_URL_LEN, "%s", request);
+    snprintf(table[slot].effective, BROWSER_URL_LEN, "%s", effective);
+    /* A direct hit needs no alias entry. */
+    if (strcmp(table[slot].request, table[slot].effective) == 0) {
+        table[slot].request[0] = '\0';
+    }
+}
+
+static bool browser_alias_lookup(const char *request, char *out, size_t size)
+{
+    browser_alias_t *table = s_aliases;
+
+    if (table == NULL || request == NULL || out == NULL || size == 0) return false;
+    for (int i = 0; i < BROWSER_ALIAS_MAX; i++) {
+        if (table[i].request[0] != '\0' && strcmp(table[i].request, request) == 0) {
+            snprintf(out, size, "%s", table[i].effective);
+            return true;
+        }
+    }
+    return false;
+}
 
 /* Image outcomes from the last render, kept as formatted lines so the
  * `webapp images` facade can report them without a second renderer or a second
@@ -378,7 +799,10 @@ static void browser_report_image(void *ctx, const dom_image_report_t *report)
     (void)ctx;
     if (report == NULL) return;
     if (image_reports_ensure() == NULL) return;
-    if (s_image_report_count >= BROWSER_IMAGE_REPORTS_MAX) return;
+    if (s_image_report_count >= BROWSER_IMAGE_REPORTS_MAX) {
+        s_open_caps |= BROWSER_CAP_IMAGE_COUNT;
+        return;
+    }
     state = browser_image_state_name(report->state);
     native_w = s_last_native_w > 0 ? s_last_native_w : report->native_w;
     native_h = s_last_native_h > 0 ? s_last_native_h : report->native_h;
@@ -388,6 +812,11 @@ static void browser_report_image(void *ctx, const dom_image_report_t *report)
         (native_w > report->fit_w || native_h > report->fit_h)) {
         state = "resized";
     }
+    s_images_total++;
+    if (strcmp(state, "ok") == 0) s_images_ok++;
+    else if (strcmp(state, "resized") == 0) s_images_resized++;
+    else if (strcmp(state, "missing") == 0) s_images_missing++;
+    else if (strcmp(state, "fallback") == 0) s_images_fallback++;
     snprintf(s_image_reports[s_image_report_count],
              sizeof(s_image_reports[s_image_report_count]),
              "webapp.image kind=%s src=%s state=%s native=%dx%d fit=%dx%d alt=%s",
@@ -410,6 +839,11 @@ const char *browser_image_report_line(int index)
 static void browser_image_reports_reset(void)
 {
     s_image_report_count = 0;
+    s_images_total = 0;
+    s_images_ok = 0;
+    s_images_resized = 0;
+    s_images_missing = 0;
+    s_images_fallback = 0;
     s_last_native_w = 0;
     s_last_native_h = 0;
     if (s_image_reports != NULL) {
@@ -439,6 +873,12 @@ static void browser_put_cell(void *ctx, int col, int row, const char *utf8,
                              uint8_t fg, uint8_t bg, uint8_t attr)
 {
     (void)ctx;
+    (void)col;
+    (void)row;
+    (void)fg;
+    (void)bg;
+    (void)attr;
+    if (s_renderable_cells < INT32_MAX) s_renderable_cells++;
     tui_page_set_cell(col, row, utf8, fg, bg, attr);
 }
 
@@ -451,6 +891,37 @@ static void browser_put_link(void *ctx, int x, int y, int w, int h, const char *
 /* The browser never owns a pixel-to-cell mapper: dom_image_sample_rgb565() is
  * the DOM path's pure equivalent of the one TUI cell sampler, and it shares the
  * same luminance ramp and DOS palette as draw img / emoji packs. */
+
+/** Resolve one image reference against the effective page URL. The one code
+ *  path is shared by the loader and by the responsive-candidate prefetch, so
+ *  an alias always maps the exact same target string the loader would use. */
+static bool browser_resolve_image_target(const char *src, const char *base,
+                                         char *target, size_t size)
+{
+    if (src == NULL || target == NULL || size == 0) return false;
+    if (src[0] == '/' && src[1] == '/') {
+        /* Protocol-relative reference from an https page: the live Wikipedia
+         * markup uses this for upload.wikimedia.org images. */
+        return snprintf(target, size, "https:%s", src) < (int)size;
+    }
+    if (strncmp(src, "http://", 7) == 0 || strncmp(src, "https://", 8) == 0 ||
+        strncmp(src, "sd:", 3) == 0 || src[0] == '/') {
+        return snprintf(target, size, "%s", src) < (int)size;
+    }
+    {
+        const char *slash = base != NULL ? strrchr(base, '/') : NULL;
+        int written;
+
+        if (slash != NULL) {
+            written = snprintf(target, size, "%.*s/%s",
+                               (int)(slash - base), base, src);
+        } else {
+            written = snprintf(target, size, "%s/%s",
+                               base != NULL ? base : "sd:/", src);
+        }
+        return written >= 0 && written < (int)size;
+    }
+}
 
 /* Image loader for the renderer: resolve the src against the page URL, fetch
  * (HTTP) or read (SD), decode through the ONE image path (BMP in gfx, PNG and
@@ -471,30 +942,17 @@ static bool browser_load_image(void *ctx, const char *src, dom_image_t *out)
 
     if (src == NULL || out == NULL || !P4_CONFIG_BROWSER_IMAGES) return false;
     memset(out, 0, sizeof(*out));
-    if (src[0] == '/' && src[1] == '/') {
-        /* Protocol-relative reference from an https page: the live Wikipedia
-         * markup uses this for upload.wikimedia.org images. */
-        if (snprintf(target, sizeof(target), "https:%s", src) >= (int)sizeof(target)) {
-            return false;
-        }
-    } else if (strncmp(src, "http://", 7) == 0 || strncmp(src, "https://", 8) == 0 ||
-        strncmp(src, "sd:", 3) == 0 || src[0] == '/') {
-        if (snprintf(target, sizeof(target), "%s", src) >= (int)sizeof(target)) {
-            return false;       /* a truncated URL would fetch the wrong object */
-        }
-    } else {
-        const char *slash = base != NULL ? strrchr(base, '/') : NULL;
-        int written;
+    if (!browser_resolve_image_target(src, base, target, sizeof(target))) {
+        return false;   /* a truncated URL would fetch the wrong object */
+    }
+    /* The prefetch pass resolved the responsive candidate for this written
+     * source through dom_image_best_src(). Translate it so the renderer's
+     * load_image(src) call and the prefetch share ONE cache entry. */
+    {
+        char effective[P4_CONFIG_BROWSER_URL_BYTES + 8];
 
-        if (slash != NULL) {
-            written = snprintf(target, sizeof(target), "%.*s/%s",
-                               (int)(slash - base), base, src);
-        } else {
-            written = snprintf(target, sizeof(target), "%s/%s",
-                               base != NULL ? base : "sd:/", src);
-        }
-        if (written < 0 || written >= (int)sizeof(target)) {
-            return false;
+        if (browser_image_alias_get(target, effective, sizeof(effective))) {
+            snprintf(target, sizeof(target), "%s", effective);
         }
     }
     /* The decoded-cell cache makes a re-render or a back/forward skip BOTH the
@@ -514,23 +972,30 @@ static bool browser_load_image(void *ctx, const char *src, dom_image_t *out)
         }
     }
 
-    if (strncmp(target, "http://", 7) == 0 || strncmp(target, "https://", 8) == 0) {
-        networking_http_result_t result;
-        memset(&result, 0, sizeof(result));
-        if (networking_http_get_bounded(target, P4_CONFIG_BROWSER_IMAGE_MAX_BYTES,
-                                       &result) != ESP_OK) return false;
-        data = result.body;
-        len = result.body_size;
-        /* The documented browser image budget: the transport allows 512 KB for
-         * a page, but an <img> source is capped at IMAGE_MAX_BYTES (64 KB). */
-        if (len > P4_CONFIG_BROWSER_IMAGE_MAX_BYTES) {
-            free(data);
+    {
+        /* The documented browser image budget is 64 KB. A larger responsive
+         * candidate is admitted only after a real PSRAM headroom probe, so a
+         * raised cap can never fault on a busy pool. */
+        size_t cap = browser_image_fetch_cap(P4_CONFIG_BROWSER_IMAGE_MAX_BYTES);
+
+        if (strncmp(target, "http://", 7) == 0 ||
+            strncmp(target, "https://", 8) == 0) {
+            networking_http_result_t result;
+
+            memset(&result, 0, sizeof(result));
+            if (networking_http_get_bounded(target, cap, &result) != ESP_OK) {
+                return false;
+            }
+            data = result.body;
+            len = result.body_size;
+            if (len > cap) {
+                free(data);
+                return false;
+            }
+        } else if (command_load_file_psram(target, "browser image", cap,
+                                           &data, &len) != 0) {
             return false;
         }
-    } else if (command_load_file_psram(target, "browser image",
-                                       P4_CONFIG_BROWSER_IMAGE_MAX_BYTES,
-                                       &data, &len) != 0) {
-        return false;
     }
     if (data == NULL || len == 0) {
         free(data);
@@ -574,6 +1039,12 @@ static bool browser_load_image(void *ctx, const char *src, dom_image_t *out)
             free(data);
             browser_image_cache_mark_bad(target);
             return false;
+        }
+        /* Optional VGA presentation: the SAME decoded RGB565 surface goes to
+         * the 256-colour canvas through the one gfx_vga quantiser. The default
+         * cell path below is untouched when VGA mode is off. */
+        if (s_vga_enabled) {
+            browser_vga_blit_surface(&surface);
         }
         /* ONE sampler for the decoded RGB565 surface; no second ramp/palette. */
         if (!dom_image_sample_rgb565(surface.px, surface.w, surface.h,
@@ -672,11 +1143,6 @@ static void browser_link_run(const char *command)
     }
 }
 
-void browser_init(void)
-{
-    tui_set_link_callback(browser_link_run);
-}
-
 static void browser_run_scripts(dom_node_t *node)
 {
     for (dom_node_t *ch = node != NULL ? node->first_child : NULL;
@@ -752,6 +1218,10 @@ static bool browser_load_canvas(void *ctx, dom_node_t *node, dom_image_t *out)
             rgb565[i] = (uint16_t)(((uint16_t)(src[0] >> 3) << 11) |
                                    ((uint16_t)(src[1] >> 2) << 5) |
                                    (uint16_t)(src[2] >> 3));
+        }
+        /* Canvas snapshots use the SAME one quantiser as <img> and backgrounds. */
+        if (s_vga_enabled) {
+            browser_vga_blit_pixels(rgb565, w, h);
         }
         out->pixels = malloc((size_t)w * (size_t)h);
         if (out->pixels == NULL ||
@@ -845,6 +1315,13 @@ static void browser_page_present(void)
     tui_status_bar_set(" links ");
     tui_status_bar_render();
     tui_flush();
+    /* The canvas is an additive presentation: flushing it never rewrites a
+     * text cell, a link region or the address/status bars. */
+    if (s_vga_enabled && s_vga_ready) {
+        gfx_surface_t *canvas = browser_vga_canvas();
+
+        if (canvas != NULL) gfx_vga_refresh(canvas);
+    }
 }
 
 /* Warm the decoded-image cache in a bounded FLAT walk. Wikipedia puts its
@@ -854,6 +1331,48 @@ static void browser_page_present(void)
  * loop with a heap stack, so render_image only ever sees cache hits. */
 #define BROWSER_PREFETCH_MAX 32
 #define BROWSER_PREFETCH_STACK 512
+
+/** Select and warm ONE responsive image reference. dom_image_best_src() is the
+ *  pure selector over the parsed DOM (srcset/sizes/<picture>/lazy); this helper
+ *  only connects its answer to the one loader/cache. */
+static void browser_prefetch_ref(void *ctx, dom_node_t *node)
+{
+    char written[P4_CONFIG_BROWSER_URL_BYTES + 8];
+    char chosen[512];
+    char written_target[P4_CONFIG_BROWSER_URL_BYTES + 8];
+    char chosen_target[P4_CONFIG_BROWSER_URL_BYTES + 8];
+    const dom_node_t *pick = node;
+    dom_image_t img;
+    const char *source;
+    int budget = P4_CONFIG_BROWSER_IMAGE_MAX_WIDTH;
+
+    if (node == NULL) return;
+    if (node->parent != NULL && strcmp(node->parent->tag, "picture") == 0) {
+        pick = node->parent;   /* let the pure selector see the <source>s */
+    }
+    if (!dom_image_best_src(pick, budget, chosen, sizeof(chosen)) ||
+        chosen[0] == '\0') {
+        return;
+    }
+    source = node->src[0] != '\0' ? node->src : chosen;
+    snprintf(written, sizeof(written), "%s", source);
+    /* A lazy <img> has no src; resolve data-src into src so the recursive
+     * renderer sees the chosen candidate instead of falling straight to alt. */
+    if (node->src[0] == '\0') {
+        snprintf(node->src, sizeof(node->src), "%s", chosen);
+    }
+    if (browser_resolve_image_target(written, (const char *)ctx,
+                                     written_target, sizeof(written_target)) &&
+        browser_resolve_image_target(chosen, (const char *)ctx,
+                                     chosen_target, sizeof(chosen_target)) &&
+        strcmp(written_target, chosen_target) != 0) {
+        (void)browser_image_alias_set(written_target, chosen_target);
+    }
+    memset(&img, 0, sizeof(img));
+    if (browser_load_image(ctx, source, &img)) {
+        free(img.pixels);
+    }
+}
 
 static void browser_prefetch_images(void *ctx, const dom_tree_t *tree)
 {
@@ -870,14 +1389,14 @@ static void browser_prefetch_images(void *ctx, const dom_tree_t *tree)
         dom_node_t *child;
 
         if (node == NULL) continue;
-        if (node->src[0] != '\0' && shell_text_equals_ignore_case(node->tag, "img")) {
-            dom_image_t img;
-
-            memset(&img, 0, sizeof(img));
-            if (browser_load_image(ctx, node->src, &img)) {
-                free(img.pixels);
+        if (node->src[0] != '\0' || node->data_src[0] != '\0' ||
+            node->srcset[0] != '\0') {
+            if (shell_text_equals_ignore_case(node->tag, "img") ||
+                shell_text_equals_ignore_case(node->tag, "picture") ||
+                shell_text_equals_ignore_case(node->tag, "source")) {
+                browser_prefetch_ref(ctx, node);
+                fetched++;
             }
-            fetched++;
         }
         if (node->bg_src[0] != '\0') {
             dom_image_t img;
@@ -894,6 +1413,9 @@ static void browser_prefetch_images(void *ctx, const dom_tree_t *tree)
             stack[top++] = child;
         }
     }
+    if (top > 0 && fetched >= BROWSER_PREFETCH_MAX) {
+        s_open_caps |= BROWSER_CAP_IMAGE_COUNT;
+    }
     p4heap_free(stack);
 }
 
@@ -906,6 +1428,7 @@ static void browser_page_render(void)
         (void)tui_init();
     }
     tui_viewport_init(P4_CONFIG_TUI_PAGE_ROWS);
+    s_renderable_cells = 0;   /* count the ONE renderer's emitted cells */
     tui_page_clear();
     tui_link_clear();
     browser_image_reports_reset();
@@ -940,18 +1463,293 @@ static void browser_page_render(void)
     browser_page_present();
 }
 
+/* ---- Bounded URL resolution and attribute hints ----
+ *
+ * One DOM parser, one renderer. dom_parse() stores rel/action/method/name and
+ * decodes entities through the ONE html_read.c table; the hint collector below
+ * walks that parsed DOM instead of scanning raw source a second time.
+ */
+
+/** Resolve a relative reference against a page base. Protocol-relative,
+ *  root-relative and absolute references follow the same rules as the image
+ *  and link resolvers, so the whole page agrees on one base. */
+static void browser_resolve_ref(const char *base, const char *ref,
+                                char *out, size_t size)
+{
+    if (out == NULL || size == 0) return;
+    out[0] = '\0';
+    if (ref == NULL || ref[0] == '\0' || ref[0] == '#' ||
+        strncasecmp(ref, "javascript:", 11) == 0 ||
+        strncasecmp(ref, "mailto:", 7) == 0) {
+        return;
+    }
+    if (ref[0] == '/' && ref[1] == '/') {
+        const char *scheme = (base != NULL && strncmp(base, "http://", 7) == 0)
+                                 ? "http:" : "https:";
+        (void)snprintf(out, size, "%s%s", scheme, ref);
+        return;
+    }
+    if (strstr(ref, "://") != NULL || strncmp(ref, "sd:", 3) == 0 ||
+        strncasecmp(ref, "usb", 3) == 0) {
+        (void)snprintf(out, size, "%s", ref);
+        return;
+    }
+    if (ref[0] == '/' && base != NULL &&
+        (strncmp(base, "http://", 7) == 0 || strncmp(base, "https://", 8) == 0)) {
+        const char *sep = strstr(base, "://");
+        const char *host = sep != NULL ? sep + 3 : base;
+        const char *end = strchr(host, '/');
+
+        if (end != NULL) {
+            (void)snprintf(out, size, "%.*s%s", (int)(end - base), base, ref);
+        } else {
+            (void)snprintf(out, size, "%s%s", base, ref);
+        }
+        return;
+    }
+    if (base != NULL && base[0] != '\0') {
+        const char *slash = strrchr(base, '/');
+
+        if (slash != NULL) {
+            (void)snprintf(out, size, "%.*s/%s", (int)(slash - base), base, ref);
+        } else {
+            (void)snprintf(out, size, "%s/%s", base, ref);
+        }
+    } else {
+        (void)snprintf(out, size, "sd:/%s", ref);
+    }
+}
+
+static bool browser_is_http_url(const char *url)
+{
+    return url != NULL &&
+           (strncmp(url, "http://", 7) == 0 || strncmp(url, "https://", 8) == 0);
+}
+
+/** Bounded case-insensitive substring test (no strcasestr dependency). */
+static bool browser_contains_ci(const char *hay, const char *needle)
+{
+    size_t n;
+
+    if (hay == NULL || needle == NULL || needle[0] == '\0') return false;
+    n = strlen(needle);
+    for (const char *p = hay; *p != '\0'; p++) {
+        size_t i = 0;
+
+        while (i < n && p[i] != '\0' &&
+               tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) {
+            i++;
+        }
+        if (i == n) return true;
+    }
+    return false;
+}
+
+/* The former raw-attribute helpers (browser_attr_value/browser_decode_copy)
+ * were deleted in v1.7: dom_parse() now stores rel/action/method/name and
+ * decodes entities with the ONE shared html_read.c table. The browser reads
+ * the parsed DOM only - no second source scan, no second decoder. */
+
+#define BROWSER_HINT_MAX 4
+
+/** Stylesheet link URLs and form actions/methods gathered from the ONE parsed
+ *  DOM (no second raw-source scan). Fixed table allocated in PSRAM by caller. */
+struct browser_html_hints_s {
+    char css_urls[BROWSER_HINT_MAX][BROWSER_URL_LEN];
+    int css_count;
+    char form_ids[BROWSER_HINT_MAX][BROWSER_NAME_LEN];
+    char form_actions[BROWSER_HINT_MAX][BROWSER_URL_LEN];
+    char form_methods[BROWSER_HINT_MAX][8];
+    int form_count;
+};
+
+/** Bounded walk of the SAME parsed DOM: no raw-source scan, no second parser.
+ *  dom_parse() now stores rel/action/method/name, so the browser only reads
+ *  what the one parser already decided. */
+static void browser_collect_hints(const dom_tree_t *tree, browser_html_hints_t *hints)
+{
+    dom_node_t *stack[128];
+    int top = 0;
+    int visited = 0;
+
+    if (tree == NULL || tree->root == NULL || hints == NULL) return;
+    stack[top++] = tree->root;
+    while (top > 0 && visited < 2048) {
+        dom_node_t *node = stack[--top];
+        dom_node_t *child;
+
+        if (node == NULL) continue;
+        visited++;
+        if (node->type == DOM_NODE_ELEMENT) {
+            if (strcmp(node->tag, "link") == 0 &&
+                hints->css_count < BROWSER_HINT_MAX) {
+                if (node->href[0] != '\0' &&
+                    (browser_contains_ci(node->rel, "stylesheet") ||
+                     browser_contains_ci(node->href, ".css"))) {
+                    snprintf(hints->css_urls[hints->css_count],
+                             BROWSER_URL_LEN, "%s", node->href);
+                    hints->css_count++;
+                }
+            } else if (strcmp(node->tag, "form") == 0 &&
+                       hints->form_count < BROWSER_HINT_MAX && node->id[0] != '\0') {
+                snprintf(hints->form_ids[hints->form_count],
+                         BROWSER_NAME_LEN, "%s", node->id);
+                snprintf(hints->form_actions[hints->form_count],
+                         BROWSER_URL_LEN, "%s", node->action);
+                snprintf(hints->form_methods[hints->form_count],
+                         sizeof(hints->form_methods[0]), "%.*s",
+                         (int)sizeof(hints->form_methods[0]) - 1,
+                         node->method);
+                hints->form_count++;
+            }
+        }
+        for (child = node->first_child;
+             child != NULL && top < (int)(sizeof(stack) / sizeof(stack[0]));
+             child = child->next_sibling) {
+            stack[top++] = child;
+        }
+    }
+}
+
+/** Bounded external asset fetch through the existing HTTP helper. Stylesheets
+ *  land in the one ruleset (CSS_MAX_RULES), scripts in the one JS budget; both
+ *  report explicit failures instead of silently dropping the resource. */
+static void browser_fetch_assets(dom_tree_t *tree, const char *base,
+                                 css_ruleset_t *rules, uint8_t *caps,
+                                 const browser_html_hints_t *hints)
+{
+    if (hints != NULL && rules != NULL) {
+        for (int i = 0; i < hints->css_count; i++) {
+            char url[BROWSER_URL_LEN];
+            networking_http_result_t res;
+
+            browser_resolve_ref(base, hints->css_urls[i], url, sizeof(url));
+            if (!browser_is_http_url(url)) {
+                shell_print_error("browser: stylesheet '%s' has no http(s) URL", url);
+                continue;
+            }
+            memset(&res, 0, sizeof(res));
+            if (networking_http_get_bounded(url, 65537, &res) != ESP_OK ||
+                res.body_size == 0 || res.body_size >= 65537) {
+                shell_print_error("browser: failed to fetch stylesheet %s (HTTP %d)",
+                                  url, res.http_status);
+                networking_http_result_free(&res);
+                continue;
+            }
+            res.body[res.body_size] = '\0';
+            if (rules->count >= CSS_MAX_RULES) {
+                *caps |= BROWSER_CAP_CSS_RULE;
+                shell_print_error("browser: CSS rule cap (%d) reached before %s",
+                                  CSS_MAX_RULES, url);
+            } else {
+                css_parse_block((const char *)res.body, rules);
+                if (rules->count >= CSS_MAX_RULES) {
+                    *caps |= BROWSER_CAP_CSS_RULE;
+                }
+            }
+            networking_http_result_free(&res);
+        }
+    }
+    if (!P4_CONFIG_BROWSER_JS || tree == NULL) return;
+    {
+        dom_node_t *stack[128];
+        int top = 0;
+        int visited = 0;
+
+        jsengine_set_dom_tree(tree);
+        stack[top++] = tree->root;
+        while (top > 0 && visited < 2048) {
+            dom_node_t *node = stack[--top];
+            dom_node_t *child;
+
+            if (node == NULL) continue;
+            visited++;
+            if (node->type == DOM_NODE_ELEMENT &&
+                strcmp(node->tag, "script") == 0 && node->src[0] != '\0') {
+                char url[BROWSER_URL_LEN];
+                networking_http_result_t res;
+                size_t budget = 0;
+
+                browser_resolve_ref(base, node->src, url, sizeof(url));
+                if (!browser_is_http_url(url)) {
+                    shell_print_error("browser: external script '%s' has no http(s) URL", url);
+                    continue;
+                }
+                memset(&res, 0, sizeof(res));
+                if (networking_http_get_bounded(url, P4_CONFIG_BROWSER_JS_MAX_BYTES + 1,
+                                                &res) != ESP_OK || res.body_size == 0) {
+                    shell_print_error("browser: failed to fetch script %s (HTTP %d)",
+                                      url, res.http_status);
+                    networking_http_result_free(&res);
+                    continue;
+                }
+                budget = res.body_size;
+                if (budget > s_js_budget) {
+                    *caps |= BROWSER_CAP_JS_BUDGET;
+                    shell_print_error("browser: JS budget (%u bytes) exceeded by %s (%u bytes)",
+                                      (unsigned)P4_CONFIG_BROWSER_JS_MAX_BYTES, url,
+                                      (unsigned)budget);
+                    networking_http_result_free(&res);
+                    continue;
+                }
+                if (res.body_size < P4_CONFIG_BROWSER_JS_MAX_BYTES + 1) {
+                    char result[128];
+
+                    res.body[res.body_size] = '\0';
+                    s_js_budget -= budget;
+                    (void)jsengine_eval((const char *)res.body, result, sizeof(result));
+                }
+                networking_http_result_free(&res);
+            }
+            for (child = node->first_child;
+                 child != NULL && top < (int)(sizeof(stack) / sizeof(stack[0]));
+                 child = child->next_sibling) {
+                stack[top++] = child;
+            }
+        }
+        jsengine_set_dom_tree(NULL);
+    }
+}
+
 int browser_render_html(const char *html, const char *base_url) {
     dom_tree_t *tree;
     css_ruleset_t *rules;
+    char page_base[BROWSER_URL_LEN];
+    browser_html_hints_t *hints = NULL;
 
     if (html == NULL) {
         return 1;
     }
     browser_cache_init();
+    if (s_page_hints != NULL) {
+        p4heap_free(s_page_hints);
+        s_page_hints = NULL;
+    }
+    if (P4_CONFIG_BROWSER_JS) s_js_budget = P4_CONFIG_BROWSER_JS_MAX_BYTES;
     tree = dom_parse(html);
     if (tree == NULL) {
         return 1;
     }
+    snprintf(page_base, sizeof(page_base), "%s", base_url != NULL ? base_url : "");
+    /* <base href> wins over the transport URL as the page base: every link,
+     * image, stylesheet and script resolves against it. */
+    {
+        dom_node_t *base_node = dom_find_first_by_tag(tree, "base");
+
+        if (base_node != NULL && base_node->href[0] != '\0') {
+            char resolved[BROWSER_URL_LEN];
+
+            browser_resolve_ref(page_base, base_node->href, resolved, sizeof(resolved));
+            if (resolved[0] != '\0') {
+                snprintf(page_base, sizeof(page_base), "%s", resolved);
+            }
+        }
+    }
+    hints = p4heap_calloc_psram(1, sizeof(*hints));
+    if (hints == NULL) hints = p4heap_calloc_any(1, sizeof(*hints));
+    if (hints != NULL) browser_collect_hints(tree, hints);
+    s_page_hints = hints;   /* kept for the explicit `browser form <id>` verb */
+
     /* The ruleset is ~28 KB (64 rules x 448 B). It used to be a stack local,
      * which alone forced the command worker to reserve 32 KB of internal RAM
      * and starved C6 hosted bring-up. PSRAM-first keeps the stack small; if
@@ -962,24 +1760,27 @@ int browser_render_html(const char *html, const char *base_url) {
     }
     if (rules != NULL) {
         dom_node_t *child = tree->head ? tree->head->first_child : NULL;
+
         while (child != NULL) {
             if (strcmp(child->tag, "style") == 0) {
                 const char *css_text = dom_get_text(child);
+
                 css_parse_block(css_text, rules);
+                if (rules->count >= CSS_MAX_RULES) s_open_caps |= BROWSER_CAP_CSS_RULE;
             }
             child = child->next_sibling;
         }
+        browser_fetch_assets(tree, page_base, rules, &s_open_caps, hints);
         css_compute_styles(tree, rules);
     }
     browser_page_release();
     s_page_tree = tree;
     s_page_rules = rules;
-    snprintf(s_page_base, sizeof(s_page_base), "%s", base_url != NULL ? base_url : "");
+    snprintf(s_page_base, sizeof(s_page_base), "%s", page_base);
     if (P4_CONFIG_BROWSER_JS) {
         char result[128];
 
         jsengine_set_dom_tree(tree);
-        s_js_budget = P4_CONFIG_BROWSER_JS_MAX_BYTES;
         browser_run_scripts(tree->root);
         browser_run_onload(tree->root);
         (void)jsengine_eval("if (typeof onload === 'function') onload();",
@@ -994,9 +1795,16 @@ int browser_render_html(const char *html, const char *base_url) {
         }
     }
     browser_page_render();
+    /* A zero-cell page is a failure, never a green blank screen. */
+    if (s_renderable_cells <= 0) {
+        return 2;
+    }
     /* Remember the rendered page so back/forward restores it from PSRAM by
-     * memcpy instead of re-fetching, re-parsing and re-rendering. */
-    browser_page_cache_put(base_url != NULL ? base_url : "");
+     * memcpy instead of re-fetching, re-parsing and re-rendering. The key is
+     * the effective URL (after <base> and redirects), not the request URL. */
+    if (!s_suppress_cache) {
+        browser_page_cache_put(page_base);
+    }
     return 0;
 }
 
@@ -1066,10 +1874,15 @@ static void browser_split_userinfo(const char *url, char *clean, size_t clean_si
 /* Offline page: render an SD HTML file directly. Useful for local docs and for
  * the deterministic website showcase (no AP or httpd needed). */
 static int browser_load_file(const char *path) {
-    char *html = browser_read_text_file(path, P4_CONFIG_HTTP_MAX_BODY_BYTES);
+    /* Large pages stream through the ONE storage chunk core (up to the chunk
+     * cap); the old whole-file reader stays for the small-config files. */
+    char *html = browser_chunked_read(path, STORAGE_CHUNK_MAX_BYTES, NULL);
     if (html == NULL) {
-        shell_print_error("Failed to read %s (missing, unreadable, or over the %u byte page limit)",
-                          path, (unsigned)P4_CONFIG_HTTP_MAX_BODY_BYTES);
+        html = browser_read_text_file(path, P4_CONFIG_HTTP_MAX_BODY_BYTES);
+    }
+    if (html == NULL) {
+        shell_print_error("Failed to read %s (missing, unreadable, or over the %u byte page cap)",
+                          path, (unsigned)STORAGE_CHUNK_MAX_BYTES);
         return 1;
     }
     if (html[0] == '\0') {
@@ -1078,7 +1891,12 @@ static int browser_load_file(const char *path) {
         return 1;
     }
     int render_rc = browser_render_html(html, path);
+
     free(html);
+    if (render_rc == 2) {
+        shell_print_error("no renderable content");
+        return 2;
+    }
     if (render_rc != 0) {
         shell_print_error("Failed to parse HTML");
         return 1;
@@ -1107,55 +1925,186 @@ static bool browser_ensure_tls_clock(void)
     return time_is_set();
 }
 
+/* ---- Open verdict plumbing ---- */
+
+static void browser_verdict_sink(void *ctx, const char *line)
+{
+    (void)ctx;
+    shell_transcript_appendf("%s\n", line);
+}
+
+static void browser_report_from_render(browser_open_report_t *report)
+{
+    report->caps = s_open_caps;
+    report->renderable = s_renderable_cells;
+    report->images = s_images_total;
+    report->images_ok = s_images_ok;
+    report->images_resized = s_images_resized;
+    report->images_missing = s_images_missing;
+    report->images_fallback = s_images_fallback;
+}
+
+static int browser_open_finish(browser_open_report_t *report, TickType_t start,
+                               int rc)
+{
+    report->ms = (uint32_t)pdTICKS_TO_MS(xTaskGetTickCount() - start);
+    if (report->effective_url == NULL) report->effective_url = report->request_url;
+    browser_verdict_emit(report, browser_verdict_sink, NULL);
+    return rc;
+}
+
+static void browser_open_fail(browser_open_report_t *report, const char *reason)
+{
+    if (reason != NULL && report->reason != NULL) {
+        (void)snprintf((char *)report->reason, 128, "%s", reason);
+    }
+    report->ok = false;
+}
+
+static const char *browser_status_text(int status)
+{
+    switch (status) {
+    case 400: return "Bad Request";
+    case 401: return "Unauthorized";
+    case 403: return "Forbidden";
+    case 404: return "Not Found";
+    case 405: return "Method Not Allowed";
+    case 408: return "Request Timeout";
+    case 410: return "Gone";
+    case 414: return "URI Too Long";
+    case 429: return "Too Many Requests";
+    case 500: return "Internal Server Error";
+    case 501: return "Not Implemented";
+    case 502: return "Bad Gateway";
+    case 503: return "Service Unavailable";
+    case 504: return "Gateway Timeout";
+    default:  return "Error";
+    }
+}
+
+/** A bounded, synthesized error page under a clear banner. The server body is
+ *  deliberately NOT rendered: untrusted bytes of an unexpected type. */
+static void browser_render_http_error(int status, const char *request_url,
+                                      const char *reason)
+{
+    char html[1100];
+
+    (void)snprintf(html, sizeof(html),
+        "<!doctype html><html><head><meta charset=\"utf-8\">"
+        "<title>HTTP %d</title></head><body>"
+        "<h1>HTTP %d %s</h1><p><b>browser: request failed</b></p>"
+        "<p>Requested: %s</p><p>Reason: %s</p></body></html>",
+        status, status, browser_status_text(status),
+        request_url != NULL ? request_url : "-",
+        reason != NULL ? reason : "-");
+    s_suppress_cache = true;
+    (void)browser_render_html(html, request_url);
+    s_suppress_cache = false;
+}
+
 static int browser_load_url(const char *url) {
     char clean[512];
     char user[64];
     char pass[128];
     char scheme_url[512];
+    char reason[128];
+    char effective[BROWSER_URL_LEN];
     const char *auth_user = NULL;
     const char *auth_pass = NULL;
     networking_http_result_t result;
+    networking_http_header_t headers[3];
+    browser_open_report_t report;
+    browser_media_t media;
+    char *converted = NULL;
+    const char *html_text;
+    TickType_t start = xTaskGetTickCount();
+    int rc = 1;
+
+    memset(&report, 0, sizeof(report));
+    memset(reason, 0, sizeof(reason));
+    report.request_url = url != NULL ? url : "-";
+    report.effective_url = url != NULL ? url : "-";
+    report.cap = P4_CONFIG_HTTP_MAX_BODY_BYTES;
+    report.mime = "-";
+    report.charset = "-";
+    report.reason = reason;
+    s_open_caps = 0;
 
     if (url == NULL || url[0] == '\0') {
+        browser_open_fail(&report, "no url");
         shell_print_error("No URL");
-        return 1;
+        return browser_open_finish(&report, start, 1);
     }
     if (strlen(url) >= BROWSER_URL_LEN) {
+        (void)snprintf(reason, sizeof(reason), "url longer than %d bytes",
+                       BROWSER_URL_LEN - 1);
         shell_print_error("URL is longer than %d bytes", BROWSER_URL_LEN - 1);
-        return 1;
+        return browser_open_finish(&report, start, 1);
     }
     if (url[0] == '/' && url[1] == '/') {
         /* Protocol-relative link from an https page: treat it as https, the
          * same rule the image loader applies. */
         if (snprintf(scheme_url, sizeof(scheme_url), "https:%s", url) >=
             (int)sizeof(scheme_url)) {
+            browser_open_fail(&report, "url too long");
             shell_print_error("URL is too long");
-            return 1;
+            return browser_open_finish(&report, start, 1);
         }
         url = scheme_url;
     }
+    report.request_url = url;
+    report.effective_url = url;
 
-    /* A cached page restores instantly - no fetch, parse or render - for both
-     * http(s) and sd:/ pages. The viewport must exist for the snapshot restore
-     * to have somewhere to land. */
+    /* A cached page restores instantly - no fetch, parse or render. The page
+     * cache is keyed by the effective URL; a bounded alias map remembers which
+     * effective URL a request URL resolved to. */
     if (!tui_is_active() && tui_ready()) {
         (void)tui_init();
     }
     if (tui_viewport_get_page_rows() <= 0) {
         tui_viewport_init(P4_CONFIG_TUI_PAGE_ROWS);
     }
-    if (browser_page_cache_get(url)) {
-        browser_page_present();
-        return 0;
+    {
+        char cache_key[BROWSER_URL_LEN];
+
+        if (browser_alias_lookup(url, cache_key, sizeof(cache_key))) {
+            (void)snprintf(effective, sizeof(effective), "%s", cache_key);
+        } else {
+            (void)snprintf(effective, sizeof(effective), "%s", url);
+        }
+        if (browser_page_cache_get(effective)) {
+            browser_page_present();
+            report.effective_url = effective;
+            report.status = s_last_status;
+            report.mime = s_last_mime;
+            report.charset = s_last_charset;
+            report.ok = true;
+            browser_report_from_render(&report);
+            return browser_open_finish(&report, start, 0);
+        }
     }
 
     /* Anything that is not http(s) is an SD path: render it locally. */
-    if (strncmp(url, "http://", 7) != 0 && strncmp(url, "https://", 8) != 0) {
-        return browser_load_file(url);
+    if (!browser_is_http_url(url)) {
+        int file_rc = browser_load_file(url);
+
+        report.status = 0;
+        if (file_rc == 0) {
+            report.ok = true;
+            (void)snprintf(s_last_mime, sizeof(s_last_mime), "-");
+            (void)snprintf(s_last_charset, sizeof(s_last_charset), "-");
+        } else if (file_rc == 2) {
+            browser_open_fail(&report, "no renderable content");
+        } else {
+            browser_open_fail(&report, "file read failed");
+        }
+        browser_report_from_render(&report);
+        return browser_open_finish(&report, start, file_rc == 0 ? 0 : 1);
     }
     if (strncmp(url, "https://", 8) == 0 && !browser_ensure_tls_clock()) {
+        browser_open_fail(&report, "tls clock unavailable");
         shell_print_error("TLS needs a valid clock; run 'sntp sync' or set 'date' first");
-        return 1;
+        return browser_open_finish(&report, start, 1);
     }
 
     memset(&result, 0, sizeof(result));
@@ -1165,40 +2114,165 @@ static int browser_load_url(const char *url) {
         auth_user = user;
         auth_pass = pass;
     }
+    /* One request path: tell the server we want plain HTML, no compressed
+     * bytes. A server that compresses anyway is rejected below. */
+    headers[0].name = "Accept";
+    headers[0].value = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1";
+    headers[1].name = "Accept-Language";
+    headers[1].value = "en-US,en;q=0.9";
+    headers[2].name = "Accept-Encoding";
+    headers[2].value = "identity";
 
-    esp_err_t err = networking_http_get_ex(clean, NULL, 0, auth_user, auth_pass,
+    esp_err_t err = networking_http_get_ex(clean, headers, 3, auth_user, auth_pass,
                                            NULL, &result);
+    report.status = result.http_status;
+    report.bytes = result.body_size;
+    report.redirects = result.redirects;
     if (err != ESP_OK) {
-        if (result.content_length > P4_CONFIG_HTTP_MAX_BODY_BYTES) {
-            /* A documented, bounded degradation: the transport refuses an
-             * oversized page instead of exhausting PSRAM, and the user gets
-             * the real reason rather than a generic fetch failure. */
-            shell_print_error("Page exceeds the %u byte fetch budget (%u bytes)",
-                              (unsigned)P4_CONFIG_HTTP_MAX_BODY_BYTES,
-                              (unsigned)result.content_length);
-        } else if (result.http_status >= 400) {
-            shell_print_error("Failed to fetch URL (HTTP %d)", result.http_status);
+        if (networking_http_is_redirect_limit(err)) {
+            browser_open_fail(&report, "redirect limit exceeded");
+        } else if (result.content_length > P4_CONFIG_HTTP_MAX_BODY_BYTES) {
+            (void)snprintf(reason, sizeof(reason), "page exceeds body cap (%u bytes)",
+                           (unsigned)result.content_length);
+            report.caps |= BROWSER_CAP_BODY;
+        } else if (result.http_status >= 400 && result.http_status < 600) {
+            (void)snprintf(reason, sizeof(reason), "http %d", result.http_status);
+            browser_render_http_error(result.http_status, url, reason);
         } else {
-            shell_print_error("Failed to fetch URL");
+            const char *name = esp_err_to_name(err);
+
+            /* Explicit TLS/404/charset verdicts instead of one opaque error:
+             * a certificate or handshake failure is never reported as a blank
+             * success, and the reason is stable enough for a script to match. */
+            if (browser_contains_ci(name, "CERT") ||
+                browser_contains_ci(name, "TLS") ||
+                browser_contains_ci(name, "MBEDTLS") ||
+                browser_contains_ci(name, "HANDSHAKE")) {
+                (void)snprintf(reason, sizeof(reason), "tls failure (%s)", name);
+            } else if (result.http_status == 404) {
+                (void)snprintf(reason, sizeof(reason), "http 404 not found");
+            } else {
+                (void)snprintf(reason, sizeof(reason), "fetch failed (%s)", name);
+            }
         }
-        return 1;
+        shell_print_error("%s", reason);
+        browser_report_from_render(&report);
+        networking_http_result_free(&result);
+        return browser_open_finish(&report, start, 1);
+    }
+    if (result.http_status >= 400) {
+        (void)snprintf(reason, sizeof(reason), "http %d", result.http_status);
+        browser_render_http_error(result.http_status, url, reason);
+        shell_print_error("%s", reason);
+        browser_report_from_render(&report);
+        networking_http_result_free(&result);
+        return browser_open_finish(&report, start, 1);
+    }
+    if (result.content_encoding[0] != '\0' &&
+        !browser_contains_ci(result.content_encoding, "identity")) {
+        (void)snprintf(reason, sizeof(reason), "compressed response (%s)",
+                       result.content_encoding);
+        shell_print_error("%s", reason);
+        browser_report_from_render(&report);
+        networking_http_result_free(&result);
+        return browser_open_finish(&report, start, 1);
     }
     if (result.body_size == 0) {
+        browser_open_fail(&report, "empty response");
         shell_print_error("Empty response");
-        free(result.body);
-        return 1;
+        networking_http_result_free(&result);
+        return browser_open_finish(&report, start, 1);
     }
-    int render_rc = browser_render_html((const char *)result.body, clean);
-    free(result.body);
-    if (render_rc != 0) {
+    if (result.body_size >= P4_CONFIG_HTTP_MAX_BODY_BYTES) {
+        /* A body that fills the cap cannot be proven complete; there is no
+         * spare byte for a NUL either, so refuse instead of parsing garbage. */
+        report.caps |= BROWSER_CAP_BODY;
+        (void)snprintf(reason, sizeof(reason), "page fills body cap");
+        shell_print_error("%s", reason);
+        browser_report_from_render(&report);
+        networking_http_result_free(&result);
+        return browser_open_finish(&report, start, 1);
+    }
+    result.body[result.body_size] = '\0';
+    /* Scheme downgrade is reported explicitly: an https request that ends on
+     * plain http loses transport security and must never look like success. */
+    if (strncmp(url, "https://", 8) == 0 &&
+        strncmp(result.effective_url, "http://", 7) == 0) {
+        browser_open_fail(&report, "scheme downgrade https -> http");
+        (void)snprintf(reason, sizeof(reason), "scheme downgrade https -> http");
+        shell_print_error("%s", reason);
+        browser_report_from_render(&report);
+        networking_http_result_free(&result);
+        return browser_open_finish(&report, start, 1);
+    }
+    media = browser_media_decide(result.content_type);
+    if (!media.ok) {
+        (void)snprintf(reason, sizeof(reason), "%s", media.reason);
+        shell_print_error("%s", reason);
+        browser_render_http_error(415, url, reason);
+        browser_report_from_render(&report);
+        networking_http_result_free(&result);
+        return browser_open_finish(&report, start, 1);
+    }
+    report.mime = media.mime;
+    report.charset = media.charset;
+
+    if (browser_token_is(media.charset, "utf-8")) {
+        html_text = (const char *)result.body;
+    } else {
+        size_t need = browser_charset_to_utf8(media.charset, result.body,
+                                              result.body_size, NULL, 0);
+
+        if (need == 0 || need > P4_CONFIG_HTTP_MAX_BODY_BYTES + 1) {
+            browser_open_fail(&report, "charset conversion failed");
+            shell_print_error("%s", reason);
+            browser_report_from_render(&report);
+            networking_http_result_free(&result);
+            return browser_open_finish(&report, start, 1);
+        }
+        converted = p4heap_alloc_psram(need);
+        if (converted == NULL) converted = malloc(need);
+        if (converted == NULL ||
+            browser_charset_to_utf8(media.charset, result.body, result.body_size,
+                                    converted, need) != need) {
+            free(converted);
+            browser_open_fail(&report, "charset conversion failed");
+            shell_print_error("%s", reason);
+            browser_report_from_render(&report);
+            networking_http_result_free(&result);
+            return browser_open_finish(&report, start, 1);
+        }
+        html_text = converted;
+    }
+
+    (void)snprintf(effective, sizeof(effective), "%s",
+                   result.effective_url[0] != '\0' ? result.effective_url : clean);
+    report.effective_url = effective;
+    int render_rc = browser_render_html(html_text, effective);
+    free(converted);
+    if (render_rc == 2) {
+        browser_open_fail(&report, "no renderable content");
+    } else if (render_rc != 0) {
+        browser_open_fail(&report, "parse failed");
         shell_print_error("Failed to parse HTML");
-        return 1;
+    } else {
+        report.ok = true;
+        (void)snprintf(s_last_mime, sizeof(s_last_mime), "%s", media.mime);
+        (void)snprintf(s_last_charset, sizeof(s_last_charset), "%s", media.charset);
+        s_last_status = result.http_status;
+        browser_alias_record(url, effective);
     }
-    /* Keep the userinfo in history so back/forward can re-authenticate the
-     * same target (the SD card is already the credential trust boundary:
-     * WIFI.KNOWN / NET.INI live there too). */
-    browser_push_history(url);
-    return 0;
+    networking_http_result_free(&result);
+    browser_report_from_render(&report);
+    if (render_rc == 0) {
+        /* Keep the userinfo in history so back/forward can re-authenticate the
+         * same target (the SD card is already the credential trust boundary:
+         * WIFI.KNOWN / NET.INI live there too). The original URL, never the
+         * effective one, is what history stores. */
+        browser_push_history(url);
+        rc = 0;
+    }
+    return browser_open_finish(&report, start, rc);
 }
 
 /* `browser links` / `browser link <n>`: the same link registry the touch
@@ -1263,6 +2337,319 @@ int browser_tick_timers(void)
     return fired;
 }
 
+/** `browser form <id>`: explicit POST through the existing bounded form helper.
+ *  Nothing submits on load. Action/method and field names come from the ONE
+ *  parsed DOM (dom_parse stores action/method/name); id is the fallback only. */
+int browser_submit_form(const char *id)
+{
+    dom_node_t *form;
+    char action[BROWSER_URL_LEN];
+    char method[8];
+    networking_form_field_t fields[P4_CONFIG_HTTP_FORM_FIELDS_MAX];
+    networking_http_result_t result;
+    size_t count = 0;
+    int rc = 1;
+
+    if (id == NULL || id[0] == '\0' || s_page_tree == NULL) {
+        shell_print_error("browser form: no page or form id");
+        return 1;
+    }
+    form = dom_find_by_id(s_page_tree, id);
+    if (form == NULL || form->type != DOM_NODE_ELEMENT) {
+        shell_print_error("browser form: no form '%s'", id);
+        return 1;
+    }
+    (void)snprintf(action, sizeof(action), "%s", form->action);
+    (void)snprintf(method, sizeof(method), "%.*s",
+                   (int)sizeof(method) - 1, form->method);
+    if (method[0] != '\0' && strcasecmp(method, "post") != 0) {
+        shell_print_error("browser form: method '%s' is not supported (POST only)", method);
+        return 1;
+    }
+    if (action[0] == '\0') {
+        (void)snprintf(action, sizeof(action), "%s", s_page_base);
+    }
+    {
+        char target[BROWSER_URL_LEN];
+
+        browser_resolve_ref(s_page_base, action, target, sizeof(target));
+        if (!browser_is_http_url(target)) {
+            shell_print_error("browser form: action '%s' has no http(s) URL", target);
+            return 1;
+        }
+        (void)snprintf(action, sizeof(action), "%s", target);
+    }
+    /* Bounded walk: one DOM, no second dispatcher. `name=` (now parsed) wins;
+     * id is only a fallback for legacy pages; checked controls only when checked. */
+    {
+        dom_node_t *stack[128];
+        int top = 0;
+        int visited = 0;
+
+        stack[top++] = form;
+        while (top > 0 && visited < 2048 && count < P4_CONFIG_HTTP_FORM_FIELDS_MAX) {
+            dom_node_t *node = stack[--top];
+            dom_node_t *child;
+
+            if (node == NULL) continue;
+            visited++;
+            if (node != form && node->type == DOM_NODE_ELEMENT &&
+                node->id[0] != '\0' && !node->disabled &&
+                (strcmp(node->tag, "input") == 0 ||
+                 strcmp(node->tag, "textarea") == 0 ||
+                 strcmp(node->tag, "select") == 0 ||
+                 strcmp(node->tag, "button") == 0)) {
+                if (strcmp(node->input_type, "checkbox") == 0 ||
+                    strcmp(node->input_type, "radio") == 0) {
+                    if (!node->checked) goto next_children;
+                }
+                fields[count].name = node->name[0] != '\0' ? node->name : node->id;
+                fields[count].value = node->value;
+                count++;
+            }
+next_children:
+            for (child = node->first_child;
+                 child != NULL && top < (int)(sizeof(stack) / sizeof(stack[0]));
+                 child = child->next_sibling) {
+                stack[top++] = child;
+            }
+        }
+    }
+    memset(&result, 0, sizeof(result));
+    if (networking_http_post_form(action, fields, count, &result) != ESP_OK) {
+        shell_print_error("browser form: POST %s failed (HTTP %d)",
+                          action, result.http_status);
+        networking_http_result_free(&result);
+        return 1;
+    }
+    shell_transcript_appendf("browser form: POST %s -> HTTP %d, %u bytes, %u field(s)\n",
+                             action, result.http_status,
+                             (unsigned)result.body_size, (unsigned)count);
+    if (result.body_size > 0) {
+        char page_base[BROWSER_URL_LEN];
+
+        (void)snprintf(page_base, sizeof(page_base), "%s",
+                       result.effective_url[0] != '\0' ? result.effective_url : action);
+        rc = browser_render_html((const char *)result.body, page_base) == 0 ? 0 : 1;
+    } else {
+        rc = 0;
+    }
+    networking_http_result_free(&result);
+    return rc;
+}
+
+/* `browser live <url>` is the explicit opt-in for a real network fetch on a
+ * P4_WIFI_LIVE board. Every refusal carries a concrete reason from the ONE
+ * transport verdict set; there is no silent offline substitute. */
+static int browser_live_load(const char *url)
+{
+    int rc;
+
+    if (url == NULL || url[0] == '\0') {
+        shell_print_usage("Usage: browser live <url>");
+        return 2;
+    }
+#if !defined(P4_WIFI_LIVE) || !P4_WIFI_LIVE
+    shell_print_error("browser live: this board has no P4_WIFI_LIVE Wi-Fi path");
+    shell_transcript_appendf(
+        "browser.open.verdict=fail:reason=p4_wifi_live_not_enabled "
+        "request=%s\n", url);
+    return 1;
+#endif
+    if (!networking_wifi_is_connected()) {
+        shell_print_error("browser live: Wi-Fi is not connected");
+        shell_transcript_appendf(
+            "browser.open.verdict=fail:reason=wifi_not_connected request=%s\n",
+            url);
+        return 1;
+    }
+    /* A live opt-in always refetches: a page-cache hit would hide a changed
+     * remote page and make the verdict meaningless. */
+    browser_page_cache_clear();
+    rc = browser_load_url(url);
+    if (rc != 0) {
+        shell_transcript_appendf(
+            "browser.open.verdict=fail:reason=live_fetch_rejected request=%s\n",
+            url);
+    }
+    return rc;
+}
+
+/* `browser live stream <url> [cap]` streams a fetched body into the ONE
+ * storage chunk cache with an explicit bytes/cap verdict. It reuses the ONE
+ * HTTP client; there is no second transfer or filesystem. */
+static int browser_live_stream(const char *url, size_t cap)
+{
+    networking_http_result_t result;
+    esp_err_t err;
+    size_t written;
+    int rc = 1;
+
+    if (url == NULL || url[0] == '\0') {
+        shell_print_usage("Usage: browser live stream <url> [cap]");
+        return 2;
+    }
+    if (cap == 0 || cap > STORAGE_CHUNK_MAX_BYTES) cap = STORAGE_CHUNK_MAX_BYTES;
+    memset(&result, 0, sizeof(result));
+    err = networking_http_get_bounded(url, cap, &result);
+    if (err != ESP_OK || result.body == NULL) {
+        shell_transcript_appendf(
+            "browser.live.stream=fail:reason=fetch_requested err=%s url=%s\n",
+            esp_err_to_name(err), url);
+        networking_http_result_free(&result);
+        return 1;
+    }
+    written = browser_live_cache_body("sd:/BROWSER.LIVE", result.body,
+                                      result.body_size);
+    rc = (written == result.body_size) ? 0 : 1;
+    shell_transcript_appendf(
+        "browser.live.stream=%s url=%s bytes=%u cap=%u\n",
+        rc == 0 ? "ok" : "fail:reason=over_cap", url,
+        (unsigned)result.body_size, (unsigned)cap);
+    networking_http_result_free(&result);
+    return rc;
+}
+
+/* ---- Raw input + gamepad diagnostic on the ONE event path ----
+ * The browser subscribes to the same TUI raw input multiplexer the modal and
+ * gamepad transports use. It never polls a second HID stack or opens a second
+ * event loop; the callback only increments a bounded counter so a script can
+ * prove the ONE path delivered a raw event. */
+static volatile uint32_t s_browser_raw_events = 0;
+static bool s_browser_raw_subscribed = false;
+
+static void browser_raw_input_cb(const tui_raw_input_event_t *event, void *ctx)
+{
+    (void)event; (void)ctx;
+    if (s_browser_raw_events < 0xFFFFFFFFu) s_browser_raw_events++;
+}
+
+void browser_init(void)
+{
+    tui_set_link_callback(browser_link_run);
+    if (!s_browser_raw_subscribed) {
+        s_browser_raw_subscribed = tui_raw_input_subscribe(browser_raw_input_cb, NULL);
+    }
+}
+
+/** Gamepad diagnostic. Reads the ONE HID-decoded slot; a disconnected/fake
+ *  device is reported honestly (connected=0) rather than fabricated. */
+static int browser_gamepad_diag(unsigned index)
+{
+    app_gamepad_t gp;
+    esp_err_t err;
+
+    memset(&gp, 0, sizeof(gp));
+    err = app_gamepad_state(index, &gp);
+    if (err != ESP_OK) {
+        shell_transcript_appendf(
+            "browser.gamepad=fail:reason=bad_index index=%u err=%s\n",
+            index, esp_err_to_name(err));
+        return 1;
+    }
+    shell_transcript_appendf(
+        "browser.gamepad index=%u connected=%d axis=[%d,%d,%d,%d] "
+        "buttons=0x%04x raw_events=%u\n", index, gp.connected ? 1 : 0,
+        (int)gp.axis[0], (int)gp.axis[1], (int)gp.axis[2], (int)gp.axis[3],
+        (unsigned)gp.buttons, (unsigned)s_browser_raw_events);
+    return 0;
+}
+
+/* ---- Bounded webapp state snapshots (bigger than a settings INI) ----
+ * Small settings stay in app_ini_*; a whole page/viewport snapshot goes into
+ * the bounded versioned save slots. The payload carries a CRC-32 computed by
+ * the ONE CRC core (storage_crc32_update) and an explicit format version, so a
+ * corrupt or stale snapshot is a verdict, never a silent load. */
+#define WEBAPP_SNAPSHOT_VERSION 1u
+#define WEBAPP_SNAPSHOT_MAGIC   0x50415753u  /* 'PWAS' */
+typedef struct {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t len;
+    uint32_t crc;
+    char url[BROWSER_URL_LEN];
+    uint16_t row;
+    uint16_t col;
+    uint8_t links;
+} webapp_snapshot_t;
+
+static int browser_snapshot_save(unsigned slot)
+{
+    webapp_snapshot_t snap;
+    esp_err_t err;
+
+    if (slot >= APP_SAVE_SLOT_COUNT) {
+        shell_print_error("snapshot save: slot must be 0..%u",
+                          (unsigned)APP_SAVE_SLOT_COUNT - 1u);
+        return 2;
+    }
+    memset(&snap, 0, sizeof(snap));
+    snap.magic = WEBAPP_SNAPSHOT_MAGIC;
+    snap.version = WEBAPP_SNAPSHOT_VERSION;
+    snprintf(snap.url, sizeof(snap.url), "%s", s_page_base);
+    snap.row = (uint16_t)tui_viewport_get_offset();
+    snap.col = 0;
+    snap.links = (uint8_t)((s_page_tree != NULL) ? 1u : 0u);
+    snap.len = sizeof(snap);
+    snap.crc = storage_crc32_update(0, (const uint8_t *)&snap + sizeof(uint32_t) * 4u,
+                                   sizeof(snap) - sizeof(uint32_t) * 4u);
+    err = app_save_slot_put(slot, &snap, sizeof(snap), snap.version);
+    if (err != ESP_OK) {
+        shell_transcript_appendf(
+            "webapp.snapshot=fail:reason=save_error slot=%u err=%s\n",
+            slot, esp_err_to_name(err));
+        return 1;
+    }
+    shell_transcript_appendf(
+        "webapp.snapshot=ok op=save slot=%u version=%u bytes=%u crc=%08x\n",
+        slot, (unsigned)snap.version, (unsigned)sizeof(snap), (unsigned)snap.crc);
+    return 0;
+}
+
+static int browser_snapshot_load(unsigned slot)
+{
+    webapp_snapshot_t snap;
+    size_t n = 0;
+    uint32_t version = 0;
+    uint32_t crc;
+    esp_err_t err;
+
+    if (slot >= APP_SAVE_SLOT_COUNT) {
+        shell_print_error("snapshot load: slot must be 0..%u",
+                          (unsigned)APP_SAVE_SLOT_COUNT - 1u);
+        return 2;
+    }
+    memset(&snap, 0, sizeof(snap));
+    err = app_save_slot_get(slot, &snap, sizeof(snap), &n, &version);
+    if (err != ESP_OK) {
+        shell_transcript_appendf(
+            "webapp.snapshot=fail:reason=load_error slot=%u err=%s\n",
+            slot, esp_err_to_name(err));
+        return 1;
+    }
+    if (n != sizeof(snap) || version != WEBAPP_SNAPSHOT_VERSION ||
+        snap.magic != WEBAPP_SNAPSHOT_MAGIC || snap.version != version ||
+        snap.len != sizeof(snap)) {
+        shell_transcript_appendf(
+            "webapp.snapshot=fail:reason=stale_or_bad slot=%u version=%u\n",
+            slot, (unsigned)version);
+        return 1;
+    }
+    crc = storage_crc32_update(0, (const uint8_t *)&snap + sizeof(uint32_t) * 4u,
+                               sizeof(snap) - sizeof(uint32_t) * 4u);
+    if (crc != snap.crc) {
+        shell_transcript_appendf(
+            "webapp.snapshot=fail:reason=crc_mismatch slot=%u version=%u\n",
+            slot, (unsigned)version);
+        return 1;
+    }
+    shell_transcript_appendf(
+        "webapp.snapshot=ok op=load slot=%u version=%u bytes=%u crc=%08x "
+        "url=%s row=%u\n", slot, (unsigned)version, (unsigned)n,
+        (unsigned)crc, snap.url, (unsigned)snap.row);
+    return 0;
+}
+
 int shell_command_browser(int argc, char **argv) {
     /* Batch-callable PageUp/PageDown: the verb feeds the exact HID keycode the
      * html surface already handles (MODAL_KEY_PAGE_UP / ..._DOWN), so a script
@@ -1290,6 +2677,108 @@ int shell_command_browser(int argc, char **argv) {
         batch_set_errorlevel(handled ? 0 : 1);
         return handled ? 0 : 1;
     }
+    if (argc >= 2 && shell_text_equals_ignore_case(argv[1], "vga")) {
+        if (argc < 3) {
+            shell_transcript_appendf(
+                "browser vga: %s ready=%d blits=%u canvas=%dx%d\n",
+                s_vga_enabled ? "on" : "off", s_vga_ready ? 1 : 0,
+                (unsigned)s_vga_blits, BROWSER_VGA_W, BROWSER_VGA_H);
+            return 0;
+        }
+        if (shell_text_equals_ignore_case(argv[2], "on")) {
+            browser_vga_set(true);
+            if (!s_vga_ready) {
+                shell_print_error(
+                    "browser vga: no indexed canvas; run 'gfx vga init' first "
+                    "(one shared gfx surface)");
+                return 1;
+            }
+            shell_print_ok("browser vga: on (256-colour images; 80x25 text unchanged)");
+            if (s_page_tree != NULL) browser_page_render();
+            return 0;
+        }
+        if (shell_text_equals_ignore_case(argv[2], "off")) {
+            browser_vga_set(false);
+            browser_vga_full_detach();
+            shell_print_ok("browser vga: off (DOS cell path only)");
+            if (s_page_tree != NULL) browser_page_render();
+            return 0;
+        }
+        shell_print_usage("Usage: browser vga on|off");
+        return 2;
+    }
+    if (argc >= 4 && shell_text_equals_ignore_case(argv[1], "canvas") &&
+        shell_text_equals_ignore_case(argv[2], "vga")) {
+        int rc = browser_canvas_vga_full(argv[3]);
+        batch_set_errorlevel((uint8_t)rc);
+        return rc;
+    }
+    if (argc >= 2 && shell_text_equals_ignore_case(argv[1], "audio") &&
+        argc >= 3 && shell_text_equals_ignore_case(argv[2], "pcm")) {
+        /* Delegate to the ONE JS audio binding so there is no second PCM
+         * feed or mixer: build a bounded audio.pcm(rate, [samples]) call. */
+        char code[512];
+        size_t pos = 0;
+        int i;
+        unsigned rate = 0;
+
+        if (argc >= 4) rate = (unsigned)strtoul(argv[3], NULL, 10);
+        pos += (size_t)snprintf(code + pos, sizeof(code) - pos,
+                                "audio.pcm(%u,[", rate);
+        for (i = 4; i < argc && pos + 24 < sizeof(code); i++) {
+            pos += (size_t)snprintf(code + pos, sizeof(code) - pos,
+                                    "%s%d", i > 4 ? "," : "", atoi(argv[i]));
+        }
+        snprintf(code + pos, sizeof(code) - pos, "])");
+        {
+            char result[128];
+            bool ok = jsengine_eval(code, result, sizeof(result));
+
+            shell_transcript_appendf("browser.audio.pcm=%s rate=%u samples=%d\n",
+                                     ok ? "ok" : "fail", rate, argc - 4);
+            batch_set_errorlevel(ok ? 0 : 1);
+            return ok ? 0 : 1;
+        }
+    }
+    if (argc >= 3 && shell_text_equals_ignore_case(argv[1], "gamepad")) {
+        int rc = browser_gamepad_diag((unsigned)strtoul(argv[2], NULL, 10));
+        batch_set_errorlevel((uint8_t)rc);
+        return rc;
+    }
+    if (argc >= 4 && shell_text_equals_ignore_case(argv[1], "snapshot")) {
+        unsigned slot = (unsigned)strtoul(argv[3], NULL, 10);
+        int rc;
+
+        if (shell_text_equals_ignore_case(argv[2], "save")) {
+            rc = browser_snapshot_save(slot);
+        } else if (shell_text_equals_ignore_case(argv[2], "load")) {
+            rc = browser_snapshot_load(slot);
+        } else {
+            shell_print_usage("Usage: browser snapshot save|load <slot>");
+            return 2;
+        }
+        batch_set_errorlevel((uint8_t)rc);
+        return rc;
+    }
+    if (argc >= 3 && shell_text_equals_ignore_case(argv[1], "live") &&
+        shell_text_equals_ignore_case(argv[2], "stream")) {
+        if (argc < 4) {
+            shell_print_usage("Usage: browser live stream <url> [cap]");
+            return 2;
+        }
+        {
+            size_t cap = (argc >= 5) ? (size_t)strtoul(argv[4], NULL, 10) : 0;
+            int rc = browser_live_stream(argv[3], cap);
+
+            batch_set_errorlevel((uint8_t)rc);
+            return rc;
+        }
+    }
+    if (argc >= 3 && shell_text_equals_ignore_case(argv[1], "live")) {
+        int rc = browser_live_load(argv[2]);
+        batch_set_errorlevel((uint8_t)rc);
+        return rc;
+    }
     if (argc >= 2 && shell_text_equals_ignore_case(argv[1], "links")) {
         int rc = browser_list_links();
         batch_set_errorlevel((uint8_t)rc);
@@ -1300,10 +2789,16 @@ int shell_command_browser(int argc, char **argv) {
         batch_set_errorlevel((uint8_t)rc);
         return rc;
     }
+    if (argc >= 3 && shell_text_equals_ignore_case(argv[1], "form")) {
+        /* Explicit submit only: loading a page never posts a form. */
+        int rc = browser_submit_form(argv[2]);
+        batch_set_errorlevel((uint8_t)rc);
+        return rc;
+    }
 
     browser_cache_init();
     if (argc < 2) {
-        shell_print_usage("browser <url|file> | browser back | browser forward | browser swipe <back|forward> | browser key <pageup|pagedown> | browser links | browser link <n> | browser js <id> | browser css | browser bookmark [add|del|list]");
+        shell_print_usage("browser <url|file> | browser live <url> | browser live stream <url> [cap] | browser back | browser forward | browser swipe <back|forward> | browser key <pageup|pagedown> | browser links | browser link <n> | browser js <id> | browser form <id> | browser css | browser vga <on|off> | browser canvas vga <id> | browser audio pcm <rate> <samples...> | browser gamepad <index> | browser snapshot save|load <slot> | browser bookmark [add|del|list]");
         return 2;
     }
     if (strcmp(argv[1], "css") == 0) {

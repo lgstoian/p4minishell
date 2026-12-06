@@ -4,7 +4,7 @@ How P4MiniShell protects secrets, what the device lock actually enforces,
 and what is still missing. Read this before exposing a device to an
 untrusted network.
 
-- **Version:** v1.6.0 · **License:** MIT (see [`licence.md`](licence.md))
+- **Version:** v1.7.0 · **License:** MIT (see [`licence.md`](licence.md))
 - Related docs: [`command.md`](command.md) (`security`, `crypt`, `httpd`,
   `pkg`), [`ABI.md`](ABI.md) (package signing), [`readme.md`](readme.md),
   [`roadmap.md`](roadmap.md) (platform/security row).
@@ -149,7 +149,7 @@ report. There is no bug-bounty program.
 - **Board-free proof status.** The verifier and loader have on-target unit cases
   (`test/main/test_native_payload.c`, `test/main/test_native_exec.c`) and a
   host checker red canary over test-only keys in `tools/host/fixtures/native/`;
-  no on-device launch or hardware run is claimed for this v1.6.0 release
+  no on-device launch or hardware run is claimed for this v1.7.0 release
   candidate. Test keys are never installed on a board.
 
 ## HTTP file server (`httpd`)
@@ -221,7 +221,7 @@ and keep their contract; prefer `link` for anything destructive.
   jobs run, and restores Wi-Fi afterwards.
 - SoftAP is station-only except the captive portal (`wifi setup on`, open AP
   `P4MiniShell-Setup` by config, TX-capped) and **board-to-board chat** (`chat host on`, open AP `P4MiniShell-Chat` by config, TX-capped); there is no open AP by default.
-- Secure boot / flash encryption: no provisioned profile ships in v1.6.0
+- Secure boot / flash encryption: no provisioned profile ships in v1.7.0
   (see `roadmap.md` platform row). Enable them via your own ESP-IDF signing
   flow if your deployment needs them.
 

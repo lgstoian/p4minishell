@@ -246,3 +246,57 @@ target_link_options(host_batch_run.elf PRIVATE -Wl,--gc-sections)
 set_target_properties(host_batch_run.elf PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 )
+
+# Standalone host JS gate probe. It links the REAL production QuickJS engine,
+# timer queue, DOM bindings and Canvas rasterizer (no copy, no fake engine).
+# Only the hardware binding tier is left out: jsengine_init_core() installs the
+# pure bindings, host_js_bridge.c supplies the honest host-only seams and a
+# fixture-backed fetch. Consumed by tools/host_js_gate.py as a hardware-free
+# pre-gate; it is never a firmware image and never hardware sign-off.
+add_executable(host_js.elf
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/host/main/host_js_main.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/host/main/host_js_bridge.c"
+    "${HOST_COMPONENTS}/jsengine/quickjs.c"
+    "${HOST_COMPONENTS}/jsengine/cutils.c"
+    "${HOST_COMPONENTS}/jsengine/libregexp.c"
+    "${HOST_COMPONENTS}/jsengine/libunicode.c"
+    "${HOST_COMPONENTS}/jsengine/dtoa.c"
+    "${HOST_COMPONENTS}/jsengine/jsengine.c"
+    "${HOST_COMPONENTS}/jsengine/js_bindings_core.c"
+    "${HOST_COMPONENTS}/jsengine/js_dom.c"
+    "${HOST_COMPONENTS}/jsengine/js_canvas.c"
+    "${HOST_COMPONENTS}/jsengine/js_canvas_js.c"
+)
+target_include_directories(host_js.elf PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../tools/host/main"
+    "${HOST_COMPONENTS}/jsengine"
+    "${HOST_COMPONENTS}/jsengine/include"
+    "${HOST_COMPONENTS}/markdown"
+    "${HOST_COMPONENTS}/ansi"
+    "${HOST_COMPONENTS}/gfx"
+    "${HOST_COMPONENTS}/p4heap/include"
+    "${HOST_COMPONENTS}/strutil/include"
+    "${HOST_COMPONENTS}/json/include"
+    "${HOST_COMPONENTS}/shell"
+    "${HOST_COMPONENTS}/storage"
+    "${HOST_COMPONENTS}/batch"
+    "${HOST_COMPONENTS}/header"
+    "${CMAKE_BINARY_DIR}/config"
+)
+target_compile_definitions(host_js.elf PRIVATE JSENGINE_HOST_LANE=1)
+target_link_libraries(host_js.elf PRIVATE
+    __idf_markdown
+    __idf_ansi
+    __idf_gfx
+    __idf_p4heap
+    __idf_strutil
+    __idf_json
+    __idf_esp_timer
+    m
+)
+target_compile_options(host_js.elf PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(host_js.elf PRIVATE -Wl,--gc-sections)
+set_target_properties(host_js.elf PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+)

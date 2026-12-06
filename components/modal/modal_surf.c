@@ -21,6 +21,7 @@
 #include "filetype.h"
 #include "gfx.h"
 #include "imgdec.h"
+#include "vga_adapter.h"
 #include "theme.h"
 #include "shell.h"
 #include "strutil.h"
@@ -1604,6 +1605,9 @@ typedef struct {
     gfx_surface_t surface;
     bool surface_is_imgdec;   /**< true when surface.px came from imgdec_free() */
     uint8_t *file;
+    bool vga;                 /**< opt-in indexed backdrop, off by default */
+    gfx_surface_t vga_surface; /**< private indexed canvas (owned when vga) */
+    lv_obj_t *vga_backdrop;   /**< LVGL canvas showing the indexed palette */
 } image_ctx_t;
 
 static image_ctx_t *s_image_active = NULL;
@@ -1693,6 +1697,18 @@ static bool image_surface_open(void *ctx_ptr, EventGroupHandle_t eg)
     }
     fclose(f);
 
+    if (ctx->vga) {
+        /* Opt-in path: ONE imagefile decode and ONE quantiser, into a private
+         * indexed canvas. The RGB565 decode below is skipped entirely. */
+        if (!vga_adapter_decode(ctx->file, (size_t)sz,
+                                P4_CONFIG_VGA_W, P4_CONFIG_VGA_H,
+                                &ctx->vga_surface)) {
+            free(ctx->file);
+            ctx->file = NULL;
+            s_image_active = NULL;
+            return false;
+        }
+    } else {
     {
         imgdec_format_t fmt = imgdec_probe(ctx->file, (size_t)sz, &native_w, &native_h);
         bool is_compressed = (fmt == IMGDEC_FMT_PNG || fmt == IMGDEC_FMT_JPEG);
@@ -1753,6 +1769,7 @@ static bool image_surface_open(void *ctx_ptr, EventGroupHandle_t eg)
             ctx->surface_is_imgdec = false;
         }
     }
+    }
     free(ctx->file);
     ctx->file = NULL;
 
@@ -1764,7 +1781,29 @@ static bool image_surface_open(void *ctx_ptr, EventGroupHandle_t eg)
         s_image_active = NULL;
         return false;
     }
+    /* Opt-in indexed backdrop: the quantised canvas is presented behind the
+     * DOS boxed frame, not as a second modal runtime or a second raster. */
+    if (ctx->vga && vga_adapter_is_indexed(&ctx->vga_surface)) {
+        ctx->vga_backdrop = lv_canvas_create(surf);
+        if (ctx->vga_backdrop != NULL) {
+            lv_canvas_set_buffer(ctx->vga_backdrop, ctx->vga_surface.px,
+                                 ctx->vga_surface.w, ctx->vga_surface.h,
+                                 LV_COLOR_FORMAT_RGB565);
+            lv_obj_set_size(ctx->vga_backdrop, LV_PCT(100), LV_PCT(100));
+            lv_obj_set_pos(ctx->vga_backdrop, 0, 0);
+            lv_obj_set_ignore_layout(ctx->vga_backdrop, true);
+            lv_obj_set_scrollable(ctx->vga_backdrop, false);
+            lv_obj_set_clickable(ctx->vga_backdrop, false);
+            lv_obj_set_style_border_width(ctx->vga_backdrop, 0, 0);
+        }
+    }
     ctx->panel = surf_create_container(surf);
+    if (ctx->vga) {
+        /* Leave the DOS frame narrower than the region so the indexed canvas
+         * behind it is visible. Default (non-VGA) geometry is untouched. */
+        lv_obj_set_width(ctx->panel, LV_PCT(85));
+        lv_obj_center(ctx->panel);
+    }
     surf_create_title(ctx->panel, ctx->title ? ctx->title : (ctx->path ? ctx->path : "Image"));
 
     holder = lv_obj_create(ctx->panel);
@@ -1775,8 +1814,14 @@ static bool image_surface_open(void *ctx_ptr, EventGroupHandle_t eg)
     lv_obj_set_style_pad_all(holder, 0, 0);
     lv_obj_set_scrollable(holder, false);
     canvas = lv_canvas_create(holder);
-    lv_canvas_set_buffer(canvas, ctx->surface.px, ctx->surface.w, ctx->surface.h,
-                         LV_COLOR_FORMAT_RGB565);
+    if (ctx->vga && vga_adapter_is_indexed(&ctx->vga_surface)) {
+        lv_canvas_set_buffer(canvas, ctx->vga_surface.px,
+                             ctx->vga_surface.w, ctx->vga_surface.h,
+                             LV_COLOR_FORMAT_RGB565);
+    } else {
+        lv_canvas_set_buffer(canvas, ctx->surface.px, ctx->surface.w,
+                             ctx->surface.h, LV_COLOR_FORMAT_RGB565);
+    }
     lv_obj_center(canvas);
 
     row = lv_obj_create(ctx->panel);
@@ -1809,6 +1854,10 @@ static void image_surface_close(void *ctx_ptr)
         ctx->timer = NULL;
     }
     lvgl_port_lock(0);
+    if (ctx->vga_backdrop != NULL) {
+        lv_obj_del(ctx->vga_backdrop);
+        ctx->vga_backdrop = NULL;
+    }
     if (ctx->panel) {
         surf_panel_closed(ctx->panel); lv_obj_del(ctx->panel); /* deletes the canvas node first */
         ctx->panel = NULL;
@@ -1816,6 +1865,9 @@ static void image_surface_close(void *ctx_ptr)
     windows_exit_editor_mode();
     lvgl_port_unlock();
     image_surface_free(ctx); /* safe now the canvas is gone */
+    if (ctx->vga) {
+        vga_adapter_free(&ctx->vga_surface);
+    }
     if (ctx->file) {
         free(ctx->file);
         ctx->file = NULL;
@@ -1863,8 +1915,8 @@ static const modal_surface_t image_surface = {
     .abort_cancels = true,
 };
 
-int modal_image_run(const char *title, const char *file_path,
-                    uint32_t timeout_ms, bool fit)
+int modal_image_run_vga(const char *title, const char *file_path,
+                        uint32_t timeout_ms, bool fit, bool vga)
 {
     image_ctx_t ctx = {0};
     int el = 0;
@@ -1873,10 +1925,17 @@ int modal_image_run(const char *title, const char *file_path,
     ctx.path = file_path;
     ctx.timeout_ms = timeout_ms ? timeout_ms : P4_CONFIG_TUI_TIMEOUT_DEFAULT_MS;
     ctx.fit = fit;
+    ctx.vga = vga;
     if (modal_surface_run(&image_surface, &ctx, &el) != ESP_OK) {
         return -1;
     }
     return 0;
+}
+
+int modal_image_run(const char *title, const char *file_path,
+                    uint32_t timeout_ms, bool fit)
+{
+    return modal_image_run_vga(title, file_path, timeout_ms, fit, false);
 }
 
 /* ========================================================================

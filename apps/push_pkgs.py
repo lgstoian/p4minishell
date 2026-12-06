@@ -41,6 +41,7 @@ PACKAGES = [
     ("BOUNCE", "gfxdemo", ["BOUNCE.BAT"], "BOUNCE.APPINFO"),
     ("GFXTOOL", "gfxdemo", ["GFXTOOL.BAT"], "GFXTOOL.APPINFO"),
     ("PLOT", "gfxdemo", ["PLOT.BAT"], "PLOT.APPINFO"),
+    ("RICH", "gfxdemo", ["RICH.BAT"], "RICH.APPINFO"),
     ("SNAKE", "snake", ["SNAKE.BAT"], "SNAKE.APPINFO"),
     ("TCMD", "tcmd", ["TCMD.BAT"], "TCMD.APPINFO"),
     ("ELITE", "elite", ["ELITE.BAT"], "ELITE.APPINFO"),

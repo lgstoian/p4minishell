@@ -19,6 +19,7 @@
 #include "css_color.h"
 #include "p4minishell_config.h"
 #include "p4heap.h"
+#include "render_stats.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -61,6 +62,7 @@ typedef struct {
     int col;
     int indent;
     int depth;              /* nested block depth (render_block recursion) */
+    int list_depth;         /* nested ul/ol depth, set by render_list only */
     bool done;
 } render_ctx_t;
 
@@ -70,6 +72,48 @@ typedef struct {
  *  worker's 28 KB stack (the live Wikipedia page did). 32 levels is far more
  *  than any readable layout needs and keeps the stack bounded. */
 #define DOM_RENDER_MAX_DEPTH 32
+
+/** Tables are buffered before column alignment. The cap is generous (16x8,
+ *  128 B per cell) but the scratch is ~31 KB, so it is allocated from PSRAM
+ *  (with a plain-malloc fallback) rather than carried on the command worker's
+ *  stack. A refused allocation is counted, never rendered from a half-zeroed
+ *  buffer. */
+#define DOM_TABLE_MAX_ROWS 16
+#define DOM_TABLE_MAX_COLS 8
+#define DOM_TABLE_CELL_BYTES 128
+
+/** Deepest nested list whose markers are laid out separately. Beyond it the
+ *  subtree is flattened to text and the drop is counted. */
+#define DOM_LIST_MAX_DEPTH 4
+
+/** Bounded <textarea> viewport: four rows of at most 72 content columns. */
+#define DOM_TEXTAREA_MAX_ROWS 4
+#define DOM_TEXTAREA_MAX_COLS 72
+
+typedef struct {
+    char cells[DOM_TABLE_MAX_ROWS][DOM_TABLE_MAX_COLS][DOM_TABLE_CELL_BYTES];
+    style_t cell_styles[DOM_TABLE_MAX_ROWS][DOM_TABLE_MAX_COLS];
+    uint8_t aligns[DOM_TABLE_MAX_ROWS][DOM_TABLE_MAX_COLS];
+    uint16_t spans[DOM_TABLE_MAX_ROWS][DOM_TABLE_MAX_COLS];
+    uint16_t row_spans[DOM_TABLE_MAX_ROWS][DOM_TABLE_MAX_COLS];
+    bool header[DOM_TABLE_MAX_ROWS];
+    bool covered[DOM_TABLE_MAX_ROWS][DOM_TABLE_MAX_COLS];
+    int widths[DOM_TABLE_MAX_COLS];
+} dom_table_scratch_t;
+
+/** Record a renderer degradation through the shared bounded-drop store. */
+static void render_record_drop(uint32_t depth, uint32_t rows, uint32_t cells,
+                               uint32_t bytes, uint32_t alloc_failed)
+{
+    render_stats_t delta = {0};
+
+    delta.render_depth_drops = depth;
+    delta.table_rows_dropped = rows;
+    delta.table_cells_dropped = cells;
+    delta.table_cell_bytes_dropped = bytes;
+    delta.table_alloc_failures = alloc_failed;
+    render_stats_add(&delta);
+}
 
 static size_t utf8_seq_len(const char *p)
 {
@@ -290,7 +334,7 @@ static bool is_block_tag(const char *tag)
         "dt", "dd", "fieldset", "figcaption", "figure", "footer", "form",
         "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main",
         "nav", "ol", "p", "pre", "section", "table", "tbody", "td",
-        "tfoot", "th", "thead", "tr", "ul", "br", NULL
+        "textarea", "tfoot", "th", "thead", "tr", "ul", "br", NULL
     };
     for (int i = 0; tags[i] != NULL; i++) {
         if (strcmp(tag, tags[i]) == 0) return true;
@@ -750,6 +794,7 @@ static void render_inline_node(render_ctx_t *c, dom_node_t *node, style_t st,
 {
     if (depth > DOM_RENDER_INLINE_MAX_DEPTH) {
         /* Too deep to lay out: keep the words, drop the styling. */
+        render_record_drop(1, 0, 0, 0, 0);
         render_flat_text(c, node, st, 64);
         return;
     }
@@ -876,7 +921,7 @@ static void render_inline_node(render_ctx_t *c, dom_node_t *node, style_t st,
 
 static void render_block(render_ctx_t *c, dom_node_t *node, style_t st, int indent);
 static void render_list(render_ctx_t *c, dom_node_t *node, style_t st,
-                        int indent, bool ordered);
+                        int indent, bool ordered, int depth);
 
 static void render_flat_text(render_ctx_t *c, dom_node_t *node, style_t st, int budget)
 {
@@ -909,6 +954,7 @@ static void render_children(render_ctx_t *c, dom_node_t *node, style_t st, int i
                 /* Documented degradation: beyond the cap the subtree's text is
                  * emitted inline instead of laid out as nested blocks. No
                  * crash, no unbounded stack, no content silently dropped. */
+                render_record_drop(1, 0, 0, 0, 0);
                 render_flat_text(c, ch, st, 64);
             } else {
                 c->depth++;
@@ -923,64 +969,108 @@ static void render_children(render_ctx_t *c, dom_node_t *node, style_t st, int i
 
 static void render_table(render_ctx_t *c, dom_node_t *node, style_t st, int indent)
 {
-    enum { TABLE_MAX_ROWS = 8, TABLE_MAX_COLS = 5 };
-    char cells[TABLE_MAX_ROWS][TABLE_MAX_COLS][64];
-    style_t cell_styles[TABLE_MAX_ROWS][TABLE_MAX_COLS];
-    bool header[TABLE_MAX_ROWS];
-    bool covered[TABLE_MAX_ROWS][TABLE_MAX_COLS];
-    int spans[TABLE_MAX_ROWS][TABLE_MAX_COLS];
-    uint8_t aligns[TABLE_MAX_ROWS][TABLE_MAX_COLS];
-    int widths[TABLE_MAX_COLS];
+    dom_table_scratch_t *t;
     int rows = 0;
     int cols = 0;
     dom_node_t *row;
+    int total = 0;
+    int start;
+    uint32_t rows_dropped = 0;
+    uint32_t cells_dropped = 0;
+    uint32_t bytes_dropped = 0;
 
-    memset(cells, 0, sizeof(cells));
-    memset(cell_styles, 0, sizeof(cell_styles));
-    memset(header, 0, sizeof(header));
-    memset(covered, 0, sizeof(covered));
-    memset(spans, 0, sizeof(spans));
-    memset(aligns, 0, sizeof(aligns));
-    memset(widths, 0, sizeof(widths));
+    t = (dom_table_scratch_t *)p4heap_calloc_psram(1, sizeof(*t));
+    if (t == NULL) t = (dom_table_scratch_t *)p4heap_calloc_any(1, sizeof(*t));
+    if (t == NULL) {
+        render_record_drop(0, 0, 0, 0, 1);
+        return;
+    }
 
-    for (row = node->first_child; row != NULL && rows < TABLE_MAX_ROWS; row = row->next_sibling) {
+    /* One occupancy grid for both directions: a colspan marks columns in the
+     * current row, a rowspan marks them in the rows it covers. Placing each
+     * cell in the first free column honours the already-parsed row_span
+     * instead of letting a following <td> overwrite the spanned slot. */
+    for (row = node->first_child; row != NULL; row = row->next_sibling) {
         dom_node_t *tr = row;
-        int ci = 0;
+        int next_col = 0;
+
         if (tr->type != DOM_NODE_ELEMENT) continue;
         if (strcmp(tr->tag, "thead") == 0 || strcmp(tr->tag, "tbody") == 0 ||
             strcmp(tr->tag, "tfoot") == 0) {
             tr = tr->first_child;
         }
         if (tr == NULL || strcmp(tr->tag, "tr") != 0) continue;
-        header[rows] = false;
-        for (dom_node_t *td = tr->first_child; td != NULL && ci < TABLE_MAX_COLS; td = td->next_sibling) {
+        if (rows >= DOM_TABLE_MAX_ROWS) {
+            rows_dropped++;
+            continue;
+        }
+        for (dom_node_t *td = tr->first_child; td != NULL; td = td->next_sibling) {
+            int ci;
+            int span;
+            int rspan;
+            size_t plain_len;
+            size_t cell_len;
+
             if (td->type != DOM_NODE_ELEMENT) continue;
             if (strcmp(td->tag, "td") != 0 && strcmp(td->tag, "th") != 0) continue;
-            int span = td->col_span > 1 ? td->col_span : 1;
-
-            if (span > TABLE_MAX_COLS - ci) span = TABLE_MAX_COLS - ci;
-            node_plain_text(td, cells[rows][ci], sizeof(cells[rows][ci]));
-            cell_styles[rows][ci] = style_merge(td, &st);
-            aligns[rows][ci] = cell_styles[rows][ci].align;
-            spans[rows][ci] = span;
-            for (int s = 1; s < span && ci + s < TABLE_MAX_COLS; s++) {
-                covered[rows][ci + s] = true;
+            ci = next_col;
+            while (ci < DOM_TABLE_MAX_COLS && t->covered[rows][ci]) ci++;
+            if (ci >= DOM_TABLE_MAX_COLS) {
+                cells_dropped++;
+                continue;
             }
-            if (strcmp(td->tag, "th") == 0) header[rows] = true;
-            if ((int)strlen(cells[rows][ci]) > widths[ci]) {
-                widths[ci] = (int)strlen(cells[rows][ci]);
+            span = td->col_span > 1 ? td->col_span : 1;
+            if (span > DOM_TABLE_MAX_COLS - ci) {
+                cells_dropped += (uint32_t)(span - (DOM_TABLE_MAX_COLS - ci));
+                span = DOM_TABLE_MAX_COLS - ci;
             }
-            ci += span;
+            rspan = td->row_span > 1 ? td->row_span : 1;
+            if (rspan > DOM_TABLE_MAX_ROWS - rows) {
+                rows_dropped += (uint32_t)(rspan - (DOM_TABLE_MAX_ROWS - rows));
+                rspan = DOM_TABLE_MAX_ROWS - rows;
+            }
+            plain_len = node_plain_text_len(td);
+            if (plain_len >= DOM_TABLE_CELL_BYTES) {
+                bytes_dropped += (uint32_t)(plain_len - (DOM_TABLE_CELL_BYTES - 1));
+            }
+            node_plain_text(td, t->cells[rows][ci], sizeof(t->cells[rows][ci]));
+            t->cell_styles[rows][ci] = style_merge(td, &st);
+            t->aligns[rows][ci] = t->cell_styles[rows][ci].align;
+            t->spans[rows][ci] = (uint16_t)span;
+            t->row_spans[rows][ci] = (uint16_t)rspan;
+            /* The owning cell stays uncovered in its own row so it is drawn;
+             * only the extra colspan columns are consumed. Rows below are
+             * fully covered because the rowspan owns those slots. */
+            for (int s = 1; s < span; s++) {
+                t->covered[rows][ci + s] = true;
+                /* A spanned column has no text of its own; give it a floor so
+                 * responsive sizing can still distribute the combined width. */
+                if (t->widths[ci + s] < 4) t->widths[ci + s] = 4;
+            }
+            for (int r = rows + 1; r < rows + rspan; r++) {
+                for (int s = 0; s < span; s++) {
+                    t->covered[r][ci + s] = true;
+                }
+            }
+            if (strcmp(td->tag, "th") == 0) t->header[rows] = true;
+            cell_len = strlen(t->cells[rows][ci]);
+            if (cell_len > (size_t)t->widths[ci]) t->widths[ci] = (int)cell_len;
+            next_col = ci + span;
         }
-        if (ci > cols) cols = ci;
+        if (next_col > cols) cols = next_col;
         rows++;
     }
-    if (rows == 0 || cols == 0) return;
+    if (rows_dropped > 0 || cells_dropped > 0 || bytes_dropped > 0) {
+        render_record_drop(0, rows_dropped, cells_dropped, bytes_dropped, 0);
+    }
+    if (rows == 0 || cols == 0) {
+        p4heap_free(t);
+        return;
+    }
 
     /* Total grid width of the table body (cells + 2-space gutters). */
-    int total = 0;
     for (int x = 0; x < cols; x++) {
-        total += widths[x];
+        total += t->widths[x];
         if (x + 1 < cols) total += 2;
     }
     /* Responsive mapping: a wide table is squeezed into the live page width,
@@ -994,16 +1084,16 @@ static void render_table(render_ctx_t *c, dom_node_t *node, style_t st, int inde
         if (budget < cols * 4) budget = cols * 4;
         inner = budget - 2 * (cols - 1);
         if (inner < cols * 4) inner = cols * 4;
-        for (int x = 0; x < cols; x++) sum += widths[x];
+        for (int x = 0; x < cols; x++) sum += t->widths[x];
         if (sum > 0 && total > budget) {
             for (int x = 0; x < cols; x++) {
-                int scaled = (int)((long)widths[x] * inner / sum);
+                int scaled = (int)((long)t->widths[x] * inner / sum);
 
-                widths[x] = scaled < 4 ? 4 : scaled;
+                t->widths[x] = scaled < 4 ? 4 : scaled;
             }
             total = 0;
             for (int x = 0; x < cols; x++) {
-                total += widths[x];
+                total += t->widths[x];
                 if (x + 1 < cols) total += 2;
             }
         }
@@ -1011,7 +1101,7 @@ static void render_table(render_ctx_t *c, dom_node_t *node, style_t st, int inde
     /* Center the table when the element's CSS text-align is center. Every row
      * (and the header rule) must restart at this column: newline() resets c->col
      * to the indent, so setting it once would center only the first row. */
-    int start = 1;
+    start = indent + 1;
     if (st.align == 1) {
         start = 1 + (c->ops->cols - total) / 2;
         if (start < 1) start = 1;
@@ -1020,21 +1110,21 @@ static void render_table(render_ctx_t *c, dom_node_t *node, style_t st, int inde
     for (int r = 0; r < rows && !c->done; r++) {
         c->col = start;
         for (int x = 0; x < cols; x++) {
-            char padded[80];
+            char padded[DOM_TABLE_CELL_BYTES];
             int len;
             int pad;
             int left;
             int right;
 
-            if (covered[r][x]) continue;   /* consumed by a preceding colspan */
-            len = (int)strlen(cells[r][x]);
+            if (t->covered[r][x]) continue;   /* consumed by colspan/rowspan */
+            len = (int)strlen(t->cells[r][x]);
             if (len > (int)sizeof(padded) - 1) len = (int)sizeof(padded) - 1;
             {
-                int span = spans[r][x] > 0 ? spans[r][x] : 1;
-                int width = widths[x];
+                int span = t->spans[r][x] > 0 ? t->spans[r][x] : 1;
+                int width = t->widths[x];
 
                 for (int s = 1; s < span && x + s < cols; s++) {
-                    width += 2 + widths[x + s];
+                    width += 2 + t->widths[x + s];
                 }
                 pad = width - len;
             }
@@ -1042,19 +1132,19 @@ static void render_table(render_ctx_t *c, dom_node_t *node, style_t st, int inde
             if (pad > (int)sizeof(padded) - 1 - len) {
                 pad = (int)sizeof(padded) - 1 - len;
             }
-            left = aligns[r][x] == 2 ? pad : (aligns[r][x] == 1 ? pad / 2 : 0);
+            left = t->aligns[r][x] == 2 ? pad : (t->aligns[r][x] == 1 ? pad / 2 : 0);
             right = pad - left;
             memset(padded, ' ', (size_t)left);
-            memcpy(padded + left, cells[r][x], (size_t)len);
+            memcpy(padded + left, t->cells[r][x], (size_t)len);
             memset(padded + left + len, ' ', (size_t)right);
             padded[left + len + right] = '\0';
-            emit_text(c, padded, &cell_styles[r][x]);
-            if (x + 1 < cols && !covered[r][x + 1]) {
+            emit_text(c, padded, &t->cell_styles[r][x]);
+            if (x + 1 < cols && !t->covered[r][x + 1]) {
                 emit_text(c, "  ", &st);
             }
         }
         newline(c);
-        if (header[r]) {
+        if (t->header[r]) {
             c->col = start;
             for (int k = 0; k < total && !c->done; k++) {
                 emit_text(c, "-", &st);
@@ -1062,6 +1152,7 @@ static void render_table(render_ctx_t *c, dom_node_t *node, style_t st, int inde
             newline(c);
         }
     }
+    p4heap_free(t);
 }
 
 static void render_pre(render_ctx_t *c, dom_node_t *node, style_t st, int indent)
@@ -1092,24 +1183,60 @@ static void render_pre(render_ctx_t *c, dom_node_t *node, style_t st, int indent
 }
 
 static void render_list(render_ctx_t *c, dom_node_t *node, style_t st,
-                        int indent, bool ordered)
+                        int indent, bool ordered, int depth)
 {
     int index = 1;
     int saved = c->indent;
+    int saved_depth = c->list_depth;
 
+    if (depth >= DOM_LIST_MAX_DEPTH) {
+        /* Explicit bounded fallback: past four list levels the nodes are
+         * flattened to text instead of growing markers and indentation
+         * indefinitely (a hostile page used to nest hundreds). */
+        render_record_drop(1, 0, 0, 0, 0);
+        render_flat_text(c, node, st, 64);
+        return;
+    }
+    c->list_depth = depth + 1;
     for (dom_node_t *li = node->first_child; li != NULL && !c->done; li = li->next_sibling) {
         char marker[16];
         style_t ls;
-        if (li->type != DOM_NODE_ELEMENT || strcmp(li->tag, "li") != 0) continue;
+
+        if (li->type != DOM_NODE_ELEMENT) continue;
+        /* Browsers tolerate a list nested directly in a list without an <li>;
+         * handle that here so its markers still deepen by one level. */
+        if (strcmp(li->tag, "ul") == 0 || strcmp(li->tag, "ol") == 0) {
+            render_list(c, li, st, indent + 2,
+                        strcmp(li->tag, "ol") == 0, depth + 1);
+            continue;
+        }
+        if (strcmp(li->tag, "li") != 0) continue;
         newline(c);
         c->indent = indent;
         c->col = indent + 1;
-        if (ordered) snprintf(marker, sizeof(marker), "%d. ", index++);
-        else snprintf(marker, sizeof(marker), "- ");
+        if (ordered) {
+            if (depth == 0) {
+                snprintf(marker, sizeof(marker), "%d. ", index++);
+            } else if (depth == 1) {
+                snprintf(marker, sizeof(marker), "%c. ",
+                         (char)('a' + ((index - 1) % 26)));
+                index++;
+            } else {
+                snprintf(marker, sizeof(marker), "%d) ", index++);
+            }
+        } else {
+            /* Depths 0/1 keep the classic dash so 80-column dumps stay
+             * byte-identical; deeper levels get their own markers. */
+            static const char *const bullets[] = {"- ", "- ", "o ", "* "};
+
+            snprintf(marker, sizeof(marker), "%s",
+                     bullets[depth < 4 ? depth : 3]);
+        }
         emit_text(c, marker, &st);
         ls = style_merge(li, &st);
         render_children(c, li, ls, indent + 2);
     }
+    c->list_depth = saved_depth;
     c->indent = saved;
 }
 
@@ -1233,6 +1360,82 @@ static void render_grid(render_ctx_t *c, dom_node_t *node, style_t st,
     newline(c);
 }
 
+/** <textarea> as a bounded box: a border, up to four wrapped content rows and
+ *  one tap region. Its value is the existing DOM value field (or the element's
+ *  text when no value attribute was given), so form state stays in the one
+ *  DOM and the inline input/select/button path is unchanged. */
+static void render_textarea(render_ctx_t *c, dom_node_t *node, style_t st,
+                            int indent)
+{
+    const char *text = node->value[0] != '\0'
+                           ? node->value
+                           : (node->first_child != NULL &&
+                              node->first_child->type == DOM_NODE_TEXT
+                                  ? node->first_child->text : "");
+    size_t len = strlen(text);
+    size_t pos = 0;
+    int width = c->ops->cols - indent - 4;
+    int col0 = indent + 1;
+    int row0;
+    int rows = 0;
+    char line[DOM_TEXTAREA_MAX_COLS + 1];
+
+    if (width < 8) width = 8;
+    if (width > DOM_TEXTAREA_MAX_COLS) width = DOM_TEXTAREA_MAX_COLS;
+    if (node->disabled) st.fg = 8;
+
+    newline(c);
+    row0 = c->row;
+    c->col = col0;
+    emit_text(c, "+", &st);
+    for (int i = 0; i < width; i++) emit_text(c, "-", &st);
+    emit_text(c, "+", &st);
+    newline(c);
+
+    if (len == 0) {
+        c->col = col0;
+        emit_text(c, "|", &st);
+        for (int i = 0; i < width; i++) emit_text(c, " ", &st);
+        emit_text(c, "|", &st);
+        newline(c);
+        rows = 1;
+    }
+    while (pos < len && rows < DOM_TEXTAREA_MAX_ROWS && !c->done) {
+        const char *start = text + pos;
+        const char *eol = strchr(start, '\n');
+        size_t line_len = eol != NULL ? (size_t)(eol - start) : strlen(start);
+        size_t off = 0;
+
+        do {
+            size_t take = line_len - off;
+
+            if (take > (size_t)width) take = (size_t)width;
+            c->col = col0;
+            emit_text(c, "|", &st);
+            memcpy(line, start + off, take);
+            line[take] = '\0';
+            emit_text(c, line, &st);
+            for (size_t k = take; k < (size_t)width; k++) emit_text(c, " ", &st);
+            emit_text(c, "|", &st);
+            newline(c);
+            off += take;
+            rows++;
+        } while (off < line_len && rows < DOM_TEXTAREA_MAX_ROWS && !c->done);
+        pos = eol != NULL ? (size_t)(eol - text) + 1 : len;
+    }
+    c->col = col0;
+    emit_text(c, "+", &st);
+    for (int i = 0; i < width; i++) emit_text(c, "-", &st);
+    emit_text(c, "+", &st);
+    newline(c);
+    if (c->ops->put_link != NULL && node->id[0] != '\0') {
+        char cmd[600];
+
+        snprintf(cmd, sizeof(cmd), "browser js %s", node->id);
+        c->ops->put_link(c->ops->ctx, col0, row0, width + 2, rows + 2, cmd);
+    }
+}
+
 static void render_block(render_ctx_t *c, dom_node_t *node, style_t st, int indent)
 {
     if (node == NULL || c->done) return;
@@ -1317,8 +1520,13 @@ static void render_block(render_ctx_t *c, dom_node_t *node, style_t st, int inde
     }
     if (strcmp(node->tag, "ul") == 0 || strcmp(node->tag, "ol") == 0) {
         newline(c);
-        render_list(c, node, st, indent + 2, strcmp(node->tag, "ol") == 0);
+        render_list(c, node, st, indent + 2,
+                    strcmp(node->tag, "ol") == 0, c->list_depth);
         newline(c);
+        return;
+    }
+    if (strcmp(node->tag, "textarea") == 0) {
+        render_textarea(c, node, st, indent);
         return;
     }
     if (strcmp(node->tag, "table") == 0) {
@@ -1420,6 +1628,7 @@ void dom_render_tree(dom_tree_t *tree, const dom_render_ops_t *ops)
     ctx.col = 1;
     ctx.indent = 0;
     ctx.depth = 0;
+    ctx.list_depth = 0;
     ctx.done = false;
     root = tree->body;
     {

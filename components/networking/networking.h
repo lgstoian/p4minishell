@@ -11,8 +11,8 @@
  * @layer leaf
  * @domain net
  * @provides Wi-Fi/BLE host, HTTP server, MQTT event service
- * @status stable
- * @test test/main/test_wifi_state.c, test/main/test_netsvc.c, test/main/test_tcpterm.c
+ * @status experimental
+ * @test test/main/test_wifi_state.c, test/main/test_netsvc.c, test/main/test_tcpterm.c, test/main/test_httpget.c
  * @hard-rule ai-context.md#module-layering-rules
  * @brief Hosted networking module for P4MiniShell.
  *
@@ -65,6 +65,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "esp_err.h"
 #include "esp_http_client.h"
@@ -224,7 +225,35 @@ typedef struct {
     char location[512];          /**< Location header (last redirect, "" if none). */
     uint64_t last_modified;      /**< Last-Modified as unix timestamp (0 if none). */
     char cache_control[64];      /**< Cache-Control header ("" if none). */
+    /* Transport facts the browser needs to decide honestly. Additive fields:
+     * every existing caller zeroes the struct and is unaffected. */
+    char effective_url[512];     /**< Final URL after redirects (esp_http_client
+                                      get_url); the request URL on a direct hit.
+                                      The render/link/image base and page-cache
+                                      key must use this, never the request URL. */
+    char content_encoding[32];   /**< Response Content-Encoding ("" for identity). */
+    int redirects;               /**< Number of Location headers observed on the
+                                      wire (0 when the client did not redirect). */
 } networking_http_result_t;
+
+/**
+ * Redirect-chain cap for the single HTTP client. The old hard-coded 3 rejected
+ * ordinary article redirects; 6 keeps the chain bounded while accepting real
+ * pages. Not a config macro: no Kconfig / p4minishell_config.h change. */
+#define NETWORKING_HTTP_MAX_REDIRECTS 6
+
+/**
+ * True when an esp_http_client error means the redirect chain exceeded
+ * NETWORKING_HTTP_MAX_REDIRECTS. The ESP error enum is probed at compile time
+ * so older IDF headers can still build; the name fallback covers the same case.
+ */
+static inline bool networking_http_is_redirect_limit(esp_err_t err)
+{
+#ifdef ESP_ERR_HTTP_MAX_REDIRECT
+    if (err == ESP_ERR_HTTP_MAX_REDIRECT) return true;
+#endif
+    return strstr(esp_err_to_name(err), "REDIRECT") != NULL;
+}
 
 /**
  * Perform a simple HTTPS (or HTTP) GET for the `httpget` / `wget` command.
@@ -348,6 +377,20 @@ esp_err_t networking_http_request(esp_http_client_method_t method, const char *u
                                   const char *auth_user, const char *auth_pass,
                                   networking_http_result_t *result);
 
+/** Same request core with caller-supplied headers (v1.7). This is the additive
+ *  seam MCP uses to send one `Authorization: Bearer ...` header on a POST;
+ *  `networking_http_request()` remains the NULL-headers form of the SAME core.
+ *  Basic auth still wins over a caller Authorization header inside the core. */
+esp_err_t networking_http_request_ex(esp_http_client_method_t method,
+                                     const char *url,
+                                     const char *req_content_type,
+                                     const uint8_t *req_body, size_t req_len,
+                                     const char *depth,
+                                     const char *auth_user, const char *auth_pass,
+                                     const networking_http_header_t *headers,
+                                     size_t header_count,
+                                     networking_http_result_t *result);
+
 /* ========================================================================
  * COOKIE JAR
  * ======================================================================== */
@@ -412,8 +455,9 @@ typedef struct {
 
 /**
  * POST with application/x-www-form-urlencoded body.
- * @param fields       Array of form fields.
- * @param field_count  Number of fields (max P4_CONFIG_HTTP_FORM_FIELDS_MAX).
+ * @param fields       Array of form fields (may be NULL when @p field_count is 0).
+ * @param field_count  Number of fields (0 for an empty POST, max
+ *                     P4_CONFIG_HTTP_FORM_FIELDS_MAX).
  * @param result       Receives response; caller frees body.
  * @return ESP_OK on success.
  */

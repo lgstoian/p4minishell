@@ -212,7 +212,7 @@ def tool_firmware_build(args):
     project = args.get("project", "firmware")
     cwd = ROOT if project == "firmware" else os.path.join(ROOT, "test")
     env = dict(os.environ)
-    idf = env.get("IDF_PATH", r"C:\esp\v5.5.5\esp-idf")
+    idf = env.get("IDF_PATH", r"C:\esp\v5.5.6\esp-idf")
     env["IDF_PATH"] = idf
     env.setdefault("IDF_COMPONENT_SUPPRESS_UNKNOWN_FILE_WARNINGS", "1")
     try:

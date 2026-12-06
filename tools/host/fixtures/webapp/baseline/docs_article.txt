@@ -1,0 +1,59 @@
+# webapp-baseline-v1 fixture=docs_article.html
+webapp.image kind=img src=guide-diagram-missing.bmp state=missing native=0x0 fit=0x0 alt=diagram unavailable
+webapp.render.begin fixture=docs_article.html cols=80 rows=25
+tui.dump cols=80 from=1 to=25
+001|
+001@1-80:16
+002|┌─[P4.NET/DOCS.80COL]──────────────────────────────────────────────────────────┐
+002@1-80:14
+003|├─Address:http://p4.local/docs_article.html────────────────────────────────────┤
+003@1-80:14
+004|│ P4 GUIDE: DOM RENDERER                                                       │
+004@1-80:14
+005|│ ┌─  OVERVIEW  ─────────────────────────────────────────────────────────────┐ │
+005@1-80:14
+006|│ One parser, one cascade, one 80x25 grid.                                     │
+006@1-80:14
+007|│ No second renderer; no network calls made.                                   │
+007@1-80:14
+008|│ └──────────────────────────────────────────────────────────────────────────┘ │
+008@1-80:14
+009|[diagram unavailable]
+009@1-21:7 22-80:16
+010|│ API: parse / cascade / render tree (one pass)                                │
+010@1-80:14
+011|API referenceIndex
+011@1-18:11 19-80:16
+012|[ OK ]
+012@1-6:7 7-80:16
+013|│ STATUS Documented | revision 2 | offline                                     │
+013@1-80:14
+014|├─READY | documentation | 2 links | F1 help────────────────────────────────────┤
+014@1-80:14
+015|└──────────────────────────────────────────────────────────────────────────────┘
+015@1-80:14
+016|
+016@1-80:16
+017|
+017@1-80:16
+018|
+018@1-80:16
+019|
+019@1-80:16
+020|
+020@1-80:16
+021|
+021@1-80:16
+022|
+022@1-80:16
+023|
+023@1-80:16
+024|
+024@1-80:16
+025|
+025@1-80:16
+tui.dump.end
+webapp.meta semantic=4 controls=1 grids=0 canvases=0
+webapp.events handlers=1
+webapp.entity &amp;=0026/5 &reg=00AE/4 &#x41;=0041/6 &#1114112;=FFFD/10 &#x80;=20AC/6 &hellip;=2026/8
+webapp.render.end fixture=docs_article.html rows=25 runs=25

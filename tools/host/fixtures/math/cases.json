@@ -1,0 +1,101 @@
+{
+  "tag": "v17-stubs-math-1",
+  "min_checks": 12,
+  "note": "The single math_disp ANSI renderer driven by real node constructors. LVGL refusal checked separately. No board claims.",
+  "cases": [
+    {
+      "name": "ansi.add",
+      "tree": {"op": "binary", "type": "MATH_DISP_NODE_ADD",
+               "left": {"op": "int", "value": 2},
+               "right": {"op": "var", "name": "x"}},
+      "expect": ["2", "x", "+"]
+    },
+    {
+      "name": "ansi.mul",
+      "tree": {"op": "binary", "type": "MATH_DISP_NODE_MUL",
+               "left": {"op": "int", "value": 3},
+               "right": {"op": "var", "name": "y"}},
+      "expect": ["3", "y", "*"]
+    },
+    {
+      "name": "ansi.div",
+      "tree": {"op": "binary", "type": "MATH_DISP_NODE_DIV",
+               "left": {"op": "var", "name": "x"},
+               "right": {"op": "int", "value": 2}},
+      "expect": ["x", "2", "/"]
+    },
+    {
+      "name": "ansi.pow",
+      "tree": {"op": "binary", "type": "MATH_DISP_NODE_POW",
+               "left": {"op": "var", "name": "x"},
+               "right": {"op": "int", "value": 2}},
+      "expect": ["x", "2", "^"]
+    },
+    {
+      "name": "ansi.func",
+      "tree": {"op": "func", "type": "MATH_DISP_NODE_SIN",
+               "child": {"op": "var", "name": "x"}},
+      "expect": ["sin(", "x", ")"]
+    },
+    {
+      "name": "ansi.negate",
+      "tree": {"op": "unary", "type": "MATH_DISP_NODE_NEGATE",
+               "child": {"op": "var", "name": "x"}},
+      "expect": ["-", "x"]
+    },
+    {
+      "name": "ansi.paren",
+      "tree": {"op": "unary", "type": "MATH_DISP_NODE_PAREN",
+               "child": {"op": "int", "value": 7}},
+      "expect": ["(", "7", ")"]
+    },
+    {
+      "name": "ansi.abs",
+      "tree": {"op": "unary", "type": "MATH_DISP_NODE_ABS",
+               "child": {"op": "var", "name": "x"}},
+      "expect": ["|", "x"]
+    },
+    {
+      "name": "ansi.factorial",
+      "tree": {"op": "unary", "type": "MATH_DISP_NODE_FACTORIAL",
+               "child": {"op": "int", "value": 5}},
+      "expect": ["5", "!"]
+    },
+    {
+      "name": "ansi.sqrt",
+      "tree": {"op": "unary", "type": "MATH_DISP_NODE_SQRT",
+               "child": {"op": "var", "name": "x"}},
+      "expect": ["x"]
+    },
+    {
+      "name": "ansi.frac",
+      "tree": {"op": "binary", "type": "MATH_DISP_NODE_FRAC",
+               "left": {"op": "int", "value": 1},
+               "right": {"op": "int", "value": 2}},
+      "expect": ["1", "2"],
+      "forbid": ["?"]
+    },
+    {
+      "name": "ansi.root",
+      "tree": {"op": "root",
+               "index": {"op": "int", "value": 3},
+               "rad": {"op": "var", "name": "x"}},
+      "expect": ["root(", "3", "x", ")"]
+    },
+    {
+      "name": "ansi.text",
+      "tree": {"op": "text", "text": "hello"},
+      "expect": ["hello"]
+    },
+    {
+      "name": "ansi.nested",
+      "tree": {"op": "binary", "type": "MATH_DISP_NODE_ADD",
+               "left": {"op": "func", "type": "MATH_DISP_NODE_COS",
+                        "child": {"op": "var", "name": "x"}},
+               "right": {"op": "binary", "type": "MATH_DISP_NODE_POW",
+                         "left": {"op": "int", "value": 2},
+                         "right": {"op": "int", "value": 3}}},
+      "expect": ["cos(", "x", ")", "^", "2", "3", "+"]
+    }
+  ]
+}

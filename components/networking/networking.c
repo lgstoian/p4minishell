@@ -2106,6 +2106,14 @@ static void networking_http_extract_host(const char *url, char *out, size_t out_
 static esp_err_t networking_http_event_handler(esp_http_client_event_t *evt);
 static void networking_http_apply_cookies(esp_http_client_handle_t client, const char *host);
 
+/** Per-request event context: the cookie host plus the number of Location
+ *  headers observed. esp_http_client follows redirects internally, so counting
+ *  them in the ONE header hook is the only honest way to report a chain. */
+typedef struct {
+    char host[128];
+    int redirects;
+} networking_http_ctx_t;
+
 static esp_err_t networking_http_request_internal(esp_http_client_method_t method,
                                                   const char *url,
                                                   const char *req_content_type,
@@ -2134,7 +2142,7 @@ static esp_err_t networking_http_request_internal(esp_http_client_method_t metho
     char auth_raw[192];
     char auth_b64[256];
     size_t auth_olen = 0;
-    char cookie_host[128];
+    networking_http_ctx_t http_ctx;
 
     /* Zero the result before ANY early return so every error path leaves a
      * clean struct whose body pointer is NULL — callers run
@@ -2142,6 +2150,7 @@ static esp_err_t networking_http_request_internal(esp_http_client_method_t metho
     if (out != NULL) {
         memset(out, 0, sizeof(*out));
     }
+    memset(&http_ctx, 0, sizeof(http_ctx));
     if (url == NULL || url[0] == '\0' || result == NULL || tag == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -2180,11 +2189,14 @@ static esp_err_t networking_http_request_internal(esp_http_client_method_t metho
     /* Follow redirects only when configured. disable_auto_redirect is the
      * master switch; max_redirection_count bounds the chain. */
     http_config.disable_auto_redirect = !P4_CONFIG_HTTP_FOLLOW_REDIRECTS;
-    http_config.max_redirection_count = P4_CONFIG_HTTP_FOLLOW_REDIRECTS ? 3 : 0;
+    http_config.max_redirection_count = P4_CONFIG_HTTP_FOLLOW_REDIRECTS
+                                            ? NETWORKING_HTTP_MAX_REDIRECTS : 0;
     /* Cookie jar: the request host scopes both capture (Set-Cookie) and the
-     * outgoing Cookie header. `cookie_host` outlives perform(). */
-    networking_http_extract_host(url, cookie_host, sizeof(cookie_host));
-    http_config.user_data = cookie_host;
+     * outgoing Cookie header. The event context outlives perform() and also
+     * counts Location headers, so a redirect chain is observable by the caller
+     * without a second client or a second header parser. */
+    networking_http_extract_host(url, http_ctx.host, sizeof(http_ctx.host));
+    http_config.user_data = &http_ctx;
     http_config.event_handler = networking_http_event_handler;
 
     if (strncmp(url, "https://", 8) == 0) {
@@ -2256,7 +2268,7 @@ static esp_err_t networking_http_request_internal(esp_http_client_method_t metho
         }
     }
 
-    networking_http_apply_cookies(client, cookie_host);
+    networking_http_apply_cookies(client, http_ctx.host);
 
     error = esp_http_client_open(client, (int)req_len);
     if (error != ESP_OK) {
@@ -2320,6 +2332,9 @@ static esp_err_t networking_http_request_internal(esp_http_client_method_t metho
         if (esp_http_client_get_header(client, "Location", &hdr_val) == ESP_OK && hdr_val) {
             snprintf(out->location, sizeof(out->location), "%s", hdr_val);
         }
+        if (esp_http_client_get_header(client, "Content-Encoding", &hdr_val) == ESP_OK && hdr_val) {
+            snprintf(out->content_encoding, sizeof(out->content_encoding), "%s", hdr_val);
+        }
         if (esp_http_client_get_header(client, "Last-Modified", &hdr_val) == ESP_OK && hdr_val) {
             struct tm tm_val = {0};
             if (strptime(hdr_val, "%a, %d %b %Y %H:%M:%S GMT", &tm_val) != NULL ||
@@ -2331,6 +2346,18 @@ static esp_err_t networking_http_request_internal(esp_http_client_method_t metho
             snprintf(out->cache_control, sizeof(out->cache_control), "%s", hdr_val);
         }
     }
+    /* Effective URL: esp_http_client exposes the final URL after its internal
+     * redirect chain. The browser uses this as the render/link/image base and
+     * the page-cache key; the request URL stays in history. Fall back to the
+     * observed Location then the request URL if the accessor is unavailable. */
+    if (esp_http_client_get_url(client, out->effective_url,
+                                (int)sizeof(out->effective_url)) != ESP_OK ||
+        out->effective_url[0] == '\0') {
+        const char *fallback = out->location[0] != '\0' ? out->location : url;
+
+        snprintf(out->effective_url, sizeof(out->effective_url), "%s", fallback);
+    }
+    out->redirects = http_ctx.redirects;
     if (out->content_length > max_body) {
         if (!quiet) {
             networking_appendf(SH_ERR "%s:" SH_RST " response of " SH_NUM "%u" SH_RST
@@ -2451,6 +2478,24 @@ esp_err_t networking_http_request(esp_http_client_method_t method, const char *u
                                             NULL, 0, false,
                                             result, true, "carddav",
                                              P4_CONFIG_HTTP_MAX_BODY_BYTES);
+}
+
+esp_err_t networking_http_request_ex(esp_http_client_method_t method,
+                                     const char *url,
+                                     const char *req_content_type,
+                                     const uint8_t *req_body, size_t req_len,
+                                     const char *depth,
+                                     const char *auth_user, const char *auth_pass,
+                                     const networking_http_header_t *headers,
+                                     size_t header_count,
+                                     networking_http_result_t *result)
+{
+    return networking_http_request_internal(method, url, req_content_type,
+                                            req_body, req_len, depth,
+                                            auth_user, auth_pass,
+                                            headers, header_count, false,
+                                            result, true, "carddav",
+                                            P4_CONFIG_HTTP_MAX_BODY_BYTES);
 }
 
 esp_err_t networking_http_get_ex(const char *url,
@@ -2826,15 +2871,25 @@ bool networking_http_cookie_store_header(const char *host, const char *header)
     return true;
 }
 
-/** esp_http_client event handler: capture Set-Cookie headers as they arrive.
- *  `user_data` is the request host set by the caller. */
+/** esp_http_client event handler: capture Set-Cookie headers as they arrive and
+ *  count Location headers. `user_data` is the per-request networking_http_ctx_t
+ *  set by the caller; the request host scopes the cookie jar. */
 static esp_err_t networking_http_event_handler(esp_http_client_event_t *evt)
 {
-    if (evt != NULL && evt->event_id == HTTP_EVENT_ON_HEADER && s_cookie_capture &&
-        evt->header_key != NULL && evt->header_value != NULL &&
-        strcasecmp(evt->header_key, "Set-Cookie") == 0) {
-        networking_http_cookie_store_header((const char *)evt->user_data,
-                                            evt->header_value);
+    networking_http_ctx_t *ctx;
+
+    if (evt == NULL || evt->event_id != HTTP_EVENT_ON_HEADER ||
+        evt->header_key == NULL) {
+        return ESP_OK;
+    }
+    ctx = (networking_http_ctx_t *)evt->user_data;
+    if (ctx != NULL && strcasecmp(evt->header_key, "Location") == 0 &&
+        ctx->redirects < NETWORKING_HTTP_MAX_REDIRECTS) {
+        ctx->redirects++;
+    }
+    if (s_cookie_capture && evt->header_value != NULL &&
+        strcasecmp(evt->header_key, "Set-Cookie") == 0 && ctx != NULL) {
+        networking_http_cookie_store_header(ctx->host, evt->header_value);
     }
     return ESP_OK;
 }
@@ -2879,7 +2934,9 @@ esp_err_t networking_http_post_form(const char *url,
                                      size_t field_count,
                                      networking_http_result_t *result)
 {
-    if (url == NULL || fields == NULL || field_count == 0 || result == NULL) {
+    /* A zero-field form is legal (an empty POST body), so fields may be NULL
+     * only when there are no fields. */
+    if (url == NULL || (fields == NULL && field_count > 0) || result == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
     if (field_count > P4_CONFIG_HTTP_FORM_FIELDS_MAX) {
@@ -2887,7 +2944,7 @@ esp_err_t networking_http_post_form(const char *url,
     }
 
     /* Build urlencoded body. */
-    size_t body_buf_size = field_count * 512;
+    size_t body_buf_size = field_count > 0 ? field_count * 512 : 1;
     char *body_buf = heap_caps_malloc(body_buf_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (body_buf == NULL) {
         return ESP_ERR_NO_MEM;
@@ -2936,7 +2993,7 @@ static esp_err_t networking_http_stream_impl(const char *url,
     esp_http_client_config_t http_config = {0};
     esp_http_client_handle_t client = NULL;
     uint8_t *chunk_buf = NULL;
-    char cookie_host[128];
+    networking_http_ctx_t http_ctx;
     esp_err_t error = ESP_FAIL;
     size_t i;
 
@@ -2960,10 +3017,12 @@ static esp_err_t networking_http_stream_impl(const char *url,
     http_config.buffer_size = P4_CONFIG_HTTP_STREAM_CHUNK;
     http_config.buffer_size_tx = 1024;
     http_config.user_agent = P4_CONFIG_HTTP_USER_AGENT;
+    memset(&http_ctx, 0, sizeof(http_ctx));
     http_config.disable_auto_redirect = !P4_CONFIG_HTTP_FOLLOW_REDIRECTS;
-    http_config.max_redirection_count = P4_CONFIG_HTTP_FOLLOW_REDIRECTS ? 3 : 0;
-    networking_http_extract_host(url, cookie_host, sizeof(cookie_host));
-    http_config.user_data = cookie_host;
+    http_config.max_redirection_count = P4_CONFIG_HTTP_FOLLOW_REDIRECTS
+                                            ? NETWORKING_HTTP_MAX_REDIRECTS : 0;
+    networking_http_extract_host(url, http_ctx.host, sizeof(http_ctx.host));
+    http_config.user_data = &http_ctx;
     http_config.event_handler = networking_http_event_handler;
 
     if (strncmp(url, "https://", 8) == 0) {
@@ -2994,7 +3053,7 @@ static esp_err_t networking_http_stream_impl(const char *url,
 
     networking_appendf(SH_PROMPT "httpget:" SH_RST " streaming " SH_VAL "%s" SH_RST "\n", url);
 
-    networking_http_apply_cookies(client, cookie_host);
+    networking_http_apply_cookies(client, http_ctx.host);
 
     error = esp_http_client_open(client, 0);
     if (error != ESP_OK) {

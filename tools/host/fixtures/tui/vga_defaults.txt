@@ -1,0 +1,2 @@
+tui: default grid=80x25
+tui: default sampler=tui_draw_image

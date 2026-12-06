@@ -357,6 +357,9 @@ void draw_maybe_flush(void);
 uint16_t gfx_canvas_parse_color(const char *s, uint16_t fallback);
 bool gfx_canvas_is_open(void);
 gfx_surface_t *gfx_canvas_surface(void);
+/** The ONE presenter (gfx_commands.c). Used by the single native-payload API
+ *  table; do not add a second present path. */
+bool gfx_present(bool force_full);
 
 /** Force-close the gfx canvas and restore the transcript if open. Used to tear
  *  down a foreground surface left behind by an aborted batch (Stop / Ctrl+C),
@@ -1089,15 +1092,6 @@ int shell_command_rss(int argc, char **argv);
 const shell_command_entry_t *cas_commands_get_table(size_t *out_count);
 int shell_command_cas(int argc, char **argv);
 
-/**
- * `math` â€” Matrix, Complex, Vector math. argv-verb dispatcher:
- *   math mat <expr>           â€” matrix operations
- *   math vec <expr>           â€” vector operations
- *   math complex <expr>       â€” complex number operations
- * Sets ERRORLEVEL 0 (ok) / 1 (state/failure) / 2 (usage).
- */
-const shell_command_entry_t *math_disp_commands_get_table(size_t *out_count);
-int shell_command_math(int argc, char **argv);
 
 /**
  * `math` â€” Natural Display math editor. argv-verb dispatcher:

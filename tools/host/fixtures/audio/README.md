@@ -16,8 +16,16 @@
 - `meter` - peak/RMS of a DC-free alternating block.
 - `offline` - one-shot render versus two chunked renders driven by an absolute
   sample cursor; they must be bit-identical.
+- `stream` - byte-exact continuous-audio cases at 48 kHz: equal-rate chunks,
+  24 kHz -> 48 kHz carried-phase resampling, chunked feeds equal to one feed,
+  master-gain propagation through the ONE mixer, NULL-handle default routing,
+  explicit unsupported-rate refusal, and honest underrun/overflow counters.
+- `clock` - literal microsecond values for the real `applib_time.c` compiled
+  against `stubs/esp_timer.h`; `app_now_us()` must be monotonic and agree with
+  `app_now_ms()` from the same timer core.
 
-`baseline/*.hex` are little-endian int16 PCM dumps, one hex line per case. The
+`stubs/` holds host-only `esp_err.h` / `esp_timer.h` shims (fixtures, never
+firmware). `baseline/*.hex` are little-endian int16 PCM dumps, one hex line per case. The
 gate writes real PCM from the C harness to a temporary file and compares it
 byte-for-byte with these baselines. Nothing here re-implements the mixer in
 Python: the gate only transcribes fixture numbers into a generated C harness

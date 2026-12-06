@@ -111,6 +111,8 @@ draw text 3 2 "dual-pane commander  (%APPNAME% on %APPDRIVE%)"
 draw text %HX% 2 "1:/ 2:/APPS"
 gosub %APPROOT%/APPLIB.BAT::statusbar %SY% "pane %PA%  L=%LN% R=%RN%" "j/k move  t pane  o open  q quit"
 echo [M-DOS-TCMD] screen=TCMD-DUALPANE panels=4 head="COMMANDER" theme=ice bars=0 table=N spark=0 status=Y
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel TCMD
 rem [M-RICH-TCMD] styled status uses the v1.6 `draw run /fg /bg` colour path.
 draw run 40 2 "[M-RICH-TCMD] map/forK/str/func" /fg 11 /bg 1
 draw text 3 2 "dual-pane commander  (%APPNAME% on %APPDRIVE%)"

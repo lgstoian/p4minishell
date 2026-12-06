@@ -10,7 +10,7 @@ code, see [`SDK.md`](SDK.md); for the command surface, see
 [`command.md`](command.md); for the API, see [`API.md`](API.md); for the
 working rules, see [`ai-context.md`](ai-context.md).
 
-- **Version:** v1.6.0 · **Target:** ESP32-P4 + ESP32-C6 · **ESP-IDF:** v5.5.5
+- **Version:** v1.7.0 · **Target:** ESP32-P4 + ESP32-C6 · **ESP-IDF:** v5.5.6
 - **UI:** LVGL 9.6.0~1 / esp_lvgl_port 2.9.0, JD9165 1024x600 + GT911 touch
 - **License:** MIT (see [`licence.md`](licence.md))
 
@@ -139,7 +139,7 @@ palette, a chunky bitmap cell font, status bars and keyboard menus. The goal is
 information density and smooth keyboard/touch interaction, not web-style cards
 or gradients. This is a discipline on top of the shipped engines — the one cell
 renderer/sampler, one CSS colour parser/DOS palette, one cell font and one
-input/event path — with no second UI toolkit. The four functional HTML fixtures
+input/event path — with no second UI toolkit. The twelve HTML fixtures
 (`tools/host/fixtures/webapp/{portal,dashboard,article,form}.html`) are rendered
 through that same DOM/CSS/JS engine into `screenshots/web/{portal,dashboard,
 article,form}.png`, with byte-identical copies in `docs/assets/web/`; the
@@ -267,7 +267,7 @@ Host-only backends are test-only (`test/host/`, `tools/host/`) and report honest
 "unavailable" verdicts; a host gate pass is never hardware sign-off
 ([`harness.md`](harness.md) §0/§2.2).
 
-## Expanded subsystems (v1.6.0)
+## Expanded subsystems (v1.7.0)
 
 Every new facade is a thin batch-callable front door over the ONE component that
 already owns the capability. Nothing below adds a second driver, decoder,
@@ -1799,7 +1799,7 @@ A new component under `components/` must be added to BOTH the root `CMakeLists.t
 - FATFS: LFN heap-backed, 255 chars, UTF-8 encoding
 - Power: Light sleep enabled (`CONFIG_PM_ENABLE`)
 - Console: USB-Serial-JTAG
-- **ESP-IDF**: v5.5.5
+- **ESP-IDF**: v5.5.6
 
 ## Runtime Constraints
 

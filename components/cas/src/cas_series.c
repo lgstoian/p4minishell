@@ -4,7 +4,11 @@
  */
 /**
  * @file cas_series.c
- * @brief CAS series expansion (Taylor/Maclaurin).
+ * @brief CAS series expansion (bounded Taylor/Maclaurin).
+ *
+ * Coefficients come from the ONE CAS differentiator (cas_diff_partial) and
+ * are evaluated through the core numeric path (cas_eval_at + cas_eval_num).
+ * No second parser and no second numeric evaluator live in this file.
  */
 
 #include "cas.h"
@@ -12,42 +16,11 @@
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
-
-/* Forward declarations: the entry points above dispatch to these
- * helpers, which are defined further down the file. */
-/* ========================================================================
- * Series expansion (Taylor/Maclaurin)
- * ======================================================================== */
-cas_node_t *cas_series(cas_expr_t *expr, cas_node_t *node, const char *var, double point, int order);
-
+#include <stdio.h>
 
 /* ========================================================================
- * Series expansion (Taylor/Maclaurin)
+ * Factorials and derivatives (shared by the series builder)
  * ======================================================================== */
-
-cas_node_t *cas_series(cas_expr_t *expr, cas_node_t *node, const char *var, double point, int order)
-{
-    if (!node || !var || order <= 0) return NULL;
-    
-    /* For now, return a placeholder indicating series expansion is not fully implemented */
-    cas_node_t *result = cas_node_new_function(expr, CAS_NODE_SERIES, node);
-    if (!result) return NULL;
-    
-    /* Store series parameters as children or in a custom structure */
-    /* For now, return the original node with a marker */
-    return node;
-}
-
-/* ========================================================================
- * Series expansion helper functions
- * ======================================================================== */
-
-cas_node_t *cas_series_term(cas_expr_t *expr, cas_node_t *node, const char *var, double point, int n)
-{
-    /* Compute the n-th term of the Taylor series: f^(n)(a) * (x-a)^n / n! */
-    /* This would require computing the n-th derivative at the expansion point */
-    return NULL;
-}
 
 double cas_factorial(int n)
 {
@@ -59,19 +32,91 @@ double cas_factorial(int n)
     return result;
 }
 
-double cas_derivative_at(cas_expr_t *expr, cas_node_t *node, const char *var, double point, int order)
+double cas_derivative_at(cas_expr_t *expr, cas_node_t *node, const char *var,
+                         double point, int order)
 {
-    double value = 0.0;
-    cas_node_t *sub;
-
-    if (order == 0) {
-        /* cas_eval_at() returns a node, not a number, so substitute the point
-         * and read the value back through the numeric evaluator. */
-        sub = (var != NULL) ? cas_eval_at(expr, node, var, point) : node;
-        if (sub == NULL || !cas_eval_num(expr, sub, &value) || !isfinite(value)) {
-            return 0.0;
-        }
-        return value;
+    if (!expr || !node || !var || order < 0 || order > CAS_SERIES_MAX_ORDER) {
+        return NAN;
     }
-    return 0.0;
+
+    /* Each coefficient is independent. Reclaim the derivative nodes after
+     * evaluating it, otherwise an order-8 expansion exhausts the one node
+     * pool with intermediate derivative trees. */
+    int checkpoint = expr->pool_used;
+    double value = 0.0;
+    bool ok = false;
+    cas_node_t *derived = (order > 0)
+                              ? cas_diff_partial(expr, node, var, order)
+                              : (cas_node_t *)node;
+
+    if (derived) {
+        cas_node_t *at_point = cas_eval_at(expr, derived, var, point);
+        ok = at_point && cas_eval_num(expr, at_point, &value) && isfinite(value);
+    }
+    for (int i = checkpoint; i < expr->pool_used; i++) {
+        cas_node_t *tmp = &expr->node_pool[i];
+        if (tmp->value.type == CAS_VAL_STRING && tmp->value.v.str) {
+            free(tmp->value.v.str);
+            tmp->value.v.str = NULL;
+        }
+    }
+    expr->pool_used = checkpoint;
+    return ok ? value : NAN;
+}
+
+/* ========================================================================
+ * One bounded Taylor term
+ * ======================================================================== */
+
+cas_node_t *cas_series_term(cas_expr_t *expr, cas_node_t *node, const char *var,
+                            double point, int n)
+{
+    if (!expr || !node || !var || n < 0 || n > CAS_SERIES_MAX_ORDER) return NULL;
+
+    double derivative = cas_derivative_at(expr, node, var, point, n);
+    double coefficient = derivative / cas_factorial(n);
+    if (!isfinite(coefficient)) return NULL;
+
+    /* n == 0 is the constant term: (var-point)^0 is 1, emit c_0 alone. */
+    if (n == 0) return cas_node_new_number(expr, coefficient);
+
+    cas_node_t *shift = cas_node_new_binary(expr, CAS_NODE_SUB,
+                                            cas_node_new_variable(expr, var),
+                                            cas_node_new_number(expr, point));
+    if (!shift) return NULL;
+
+    cas_node_t *power = (n == 1)
+                            ? shift
+                            : cas_node_new_binary(expr, CAS_NODE_POW, shift,
+                                                  cas_node_new_number(expr, (double)n));
+    if (!power) return NULL;
+
+    return cas_node_new_binary(expr, CAS_NODE_MUL,
+                               cas_node_new_number(expr, coefficient), power);
+}
+
+/* ========================================================================
+ * Bounded series expansion
+ * ======================================================================== */
+
+cas_node_t *cas_series(cas_expr_t *expr, cas_node_t *node, const char *var,
+                       double point, int order)
+{
+    if (!expr || !node || !var || order <= 0) return NULL;
+    if (order > CAS_SERIES_MAX_ORDER) {
+        snprintf(expr->error_msg, sizeof(expr->error_msg),
+                 "series: order %d exceeds cap %d", order, CAS_SERIES_MAX_ORDER);
+        return NULL;
+    }
+
+    cas_node_t *sum = cas_series_term(expr, node, var, point, 0);
+    if (!sum) return NULL;
+
+    for (int n = 1; n <= order; n++) {
+        cas_node_t *term = cas_series_term(expr, node, var, point, n);
+        if (!term) return NULL;
+        sum = cas_node_new_binary(expr, CAS_NODE_ADD, sum, term);
+        if (!sum) return NULL;
+    }
+    return sum;
 }

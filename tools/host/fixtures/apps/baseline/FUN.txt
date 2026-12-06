@@ -8,6 +8,9 @@ W=melody
 [M-RICH-FUN-F] result=42
 [M-RICH-FUN-S] rev=ydolem count=1 pad=melody---- vals=p4,80
 [M-RICH-FUN-T] code=4 msg=errorlevel 4
+[M-VGA-FUN] mode=320x200 colors=256
+[M-VGA-FUN-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-FUN-DONE]
 [M-HOST-BATCH-DONE]
 exit: leaving this batch file (errorlevel 0)
 ERRORLEVEL 0

@@ -19,7 +19,7 @@ Exit code is non-zero on a failed case, a missing completion marker, a case
 count that disagrees with tools/host_test_manifest.json, or a static-gate
 finding.
 
-The build needs a POSIX host (Linux, macOS or WSL2) with ESP-IDF v5.5.5
+The build needs a POSIX host (Linux, macOS or WSL2) with ESP-IDF v5.5.6
 sourced, because the "linux" target is a preview host target.
 """
 import json

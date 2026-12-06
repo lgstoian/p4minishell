@@ -241,8 +241,8 @@ def check_sources(sources: Optional[Dict[str, str]] = None) -> List[str]:
                          % forbidden)
     if "imagefile_decode_mem(data, len, w, h, out)" not in src["imagefile_c"]:
         fails.append("imagefile no longer owns the one decode call")
-    if "tui_sample_image_cells(" not in src["cells_h"]:
-        fails.append("cell sampler no longer delegates to tui_frame.h")
+    if "gfx_dither_to_dos(" not in src["cells_h"]:
+        fails.append("cell sampler no longer delegates to the one DOS dither core")
     for needle in ("shell_command_video", "gfx_surface_blit_scaled",
                    "tui_draw_sprite", "return 2;"):
         if needle not in src["command_c"]:
@@ -259,6 +259,71 @@ def check_sources(sources: Optional[Dict[str, str]] = None) -> List[str]:
         if definitions != 1:
             fails.append("%s has %d definition(s), expected one"
                          % (symbol, definitions))
+    return fails
+
+
+# ---------------------------------------------------------------------------
+# Opt-in 256-colour (VGA) contract, checked statically so the gate stays
+# board-free and does not depend on the display pipeline. All canaries here
+# mutate a source/fixture dict and must turn the gate RED.
+# ---------------------------------------------------------------------------
+VGA_DEFAULT_CONTRACT = (
+    "video: default surface=gfx flags=none\n"
+    "image: default viewer=modal_surf\n"
+    "engine3d: default shade=dos/palette16\n"
+    "tui: default grid=80x25\n"
+)
+VGA_FIXTURE = FIXTURES / "vga_defaults.txt"
+
+
+def vga_sources(sources: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """Sources that own the optional indexed canvas path."""
+    if sources is not None:
+        return dict(sources)
+    return {
+        "adapter_c": _read(ROOT / "components" / "video" / "vga_adapter.c"),
+        "adapter_h": _read(ROOT / "components" / "video" / "vga_adapter.h"),
+        "video_c": _read(ROOT / "components" / "video" / "video.c"),
+        "command_c": _read(ROOT / "components" / "command" / "video_commands.c"),
+        "epub_c": _read(ROOT / "components" / "epub" / "epub_render.c"),
+        "gfx_h": _read(ROOT / "components" / "gfx" / "gfx.h"),
+    }
+
+
+def check_vga_contract(src: Dict[str, str]) -> List[str]:
+    """One decoder, one quantiser, one palette, guarded success, no drift."""
+    fails: List[str] = []
+    adapter = src["adapter_c"]
+    command = src["command_c"]
+    video = src["video_c"]
+    gfx_h = src["gfx_h"]
+
+    for needle in ("imagefile_decode_fit(", "gfx_vga_init(",
+                   "gfx_vga_blit_rgb565(", "vga_adapter_is_indexed("):
+        if needle not in adapter:
+            fails.append("VGA adapter no longer calls %s" % needle)
+    # A second raster/palette is a review-blocking defect.
+    for forbidden in ("gfx_surface_pixel(", "gfx_vga_palette_set(",
+                      "uint32_t palette[256]", "0x00RRGGBB"):
+        if forbidden in adapter:
+            fails.append("second renderer/palette in VGA adapter: %s" % forbidden)
+    if "gfx_vga_blit_rgb565(" not in command or "VIDEO_SURFACE_VGA" not in command:
+        fails.append("video command facade lost the opt-in indexed branch")
+    if "canvas->vga_mode" not in command:
+        fails.append("fake success: video path never confirms a VGA surface")
+    if "options->vga" not in video or "VIDEO_SURFACE_VGA" not in video:
+        fails.append("video core no longer routes /vga")
+    if "options->tui && options->vga" not in video:
+        fails.append("video core allows two presentation surfaces at once")
+    if "vga_adapter_decode(" not in src["epub_c"]:
+        fails.append("EPUB art path no longer uses the shared imagefile+VGA seam")
+    if "gfx_vga_default_palette(" not in gfx_h:
+        fails.append("wrong palette digest: the one default palette is gone")
+    if "gfx_vga_vram(" not in gfx_h or "gfx_vga_palette(" not in gfx_h:
+        fails.append("VRAM/palette accessors missing from the core API")
+    if not VGA_FIXTURE.exists() or VGA_FIXTURE.read_text(
+            encoding="utf-8") != VGA_DEFAULT_CONTRACT:
+        fails.append("default-path baseline drifted (existing paths must not change)")
     return fails
 
 
@@ -349,6 +414,12 @@ def run_check() -> int:
     if source_fails:
         raise GateError("source contract has %d failure(s)" % len(source_fails))
     print("  source contract: one decoder, one sampler, one CRC, one TOC link")
+    vga_fails = check_vga_contract(vga_sources())
+    for fail in vga_fails:
+        print("  [FAIL] %s" % fail)
+    if vga_fails:
+        raise GateError("VGA contract has %d failure(s)" % len(vga_fails))
+    print("  VGA contract: one decoder, one quantiser, guarded surface, no drift")
     report = parse_report(run_probe(compile_harness()))
     fails = evaluate_report(report)
     for fail in fails:
@@ -369,6 +440,7 @@ def self_test() -> int:
     checks: List[Tuple[str, bool]] = [
         ("clean report accepted", not evaluate_report(good)),
         ("clean sources accepted", not check_sources()),
+        ("clean VGA contract accepted", not check_vga_contract(vga_sources())),
     ]
 
     def red_report(name: str, lines: List[str]) -> None:
@@ -409,8 +481,37 @@ def self_test() -> int:
     checks.append(("missing shared delay rejected", bool(check_sources(no_loop))))
     no_sampler = dict(good_sources)
     no_sampler["cells_h"] = good_sources["cells_h"].replace(
-        "tui_sample_image_cells(", "other_sample_image_cells(")
+        "gfx_dither_to_dos(", "other_dither_to_dos(")
     checks.append(("second sampler rejected", bool(check_sources(no_sampler))))
+
+    good_vga = vga_sources()
+    fake_success = dict(good_vga)
+    fake_success["command_c"] = good_vga["command_c"].replace(
+        "if (!canvas->vga_mode && !gfx_vga_init(canvas)) {",
+        "if (!gfx_vga_init(canvas)) {")
+    checks.append(("fake success without VGA surface rejected",
+                   bool(check_vga_contract(fake_success))))
+    bad_palette = dict(good_vga)
+    bad_palette["gfx_h"] = good_vga["gfx_h"].replace(
+        "gfx_vga_default_palette(", "gfx_vga_other_palette(")
+    checks.append(("wrong palette digest rejected",
+                   bool(check_vga_contract(bad_palette))))
+    second_renderer = dict(good_vga)
+    second_renderer["adapter_c"] = good_vga["adapter_c"].replace(
+        "gfx_vga_blit_rgb565(&canvas, &decoded, 0, 0);",
+        "for (int i = 0; i < decoded.w * decoded.h; i++)"
+        " gfx_surface_pixel(&canvas, i % decoded.w, i / decoded.w, decoded.px[i]);")
+    checks.append(("second renderer rejected",
+                   bool(check_vga_contract(second_renderer))))
+    drift = dict(good_vga)
+    drift["_baseline"] = VGA_DEFAULT_CONTRACT + "extra default line\n"
+    original = VGA_FIXTURE.read_text(encoding="utf-8")
+    try:
+        VGA_FIXTURE.write_text(drift["_baseline"], encoding="utf-8")
+        checks.append(("default-path drift rejected",
+                       bool(check_vga_contract(good_vga))))
+    finally:
+        VGA_FIXTURE.write_text(original, encoding="utf-8")
 
     for name, ok in checks:
         print("  [%s] %s" % ("PASS" if ok else "FAIL", name))

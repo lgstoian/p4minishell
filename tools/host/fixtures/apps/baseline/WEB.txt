@@ -8,6 +8,9 @@ W=browser
 [M-RICH-WEB-F] result=42
 [M-RICH-WEB-S] rev=resworb count=2 pad=browser--- vals=p4,80
 [M-RICH-WEB-T] code=4 msg=errorlevel 4
+[M-VGA-WEB] mode=320x200 colors=256
+[M-VGA-WEB-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-WEB-DONE]
 [M-HOST-BATCH-DONE]
 exit: leaving this batch file (errorlevel 0)
 ERRORLEVEL 0

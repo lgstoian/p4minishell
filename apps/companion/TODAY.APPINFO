@@ -1,0 +1,8 @@
+; APPINFO metadata for the Companion Agenda/Today app (INI, `launch`).
+; Copied to <drive>/APPS/TODAY.APPINFO by apps/push_apps.py. Renders the one
+; merged panel from `pim today`; no second store and no second dispatcher.
+title=Agenda / Today
+description=One DOS panel merging alarms, calendar, tasks and notes
+version=1.0
+alpha=96%
+scrim=40%

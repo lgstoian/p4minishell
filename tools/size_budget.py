@@ -54,7 +54,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # modal-tables move (tui_modal.c: s_frames/s_maps/s_pending/s_cmds/s_scopes/
 # s_guards/s_dialogs/s_last_result/s_macros -> lazy PSRAM). Recorded here so
 # the default ceiling stays explainable without a git archaeology session.
-MODAL_TABLES_PASS_DIRAM_BYTES = 286174
+# v1.7.0 (Mode 13h 320x200x256, audio PCM, storage chunks, gamepad, browser
+# capability consumption) measured baseline. The v1.4.3 value (286174) is
+# retained in git history; this is the new measured floor.
+MODAL_TABLES_PASS_DIRAM_BYTES = 296198
 
 # Headroom granted on top of the measured value (4 KiB, see the module doc).
 HEADROOM_BYTES = 4096

@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Stoian Alexandru -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Project-authored offline fixture: CHUNKED LARGE PAGE. Used only by the
+     source-contract gate (subdir, not part of the renderer baseline set). -->
+<html lang="en">
+<head><meta charset="utf-8"><title>CHUNKED LARGE PAGE</title></head>
+<body>
+<main>
+<h1>CHUNKED LARGE PAGE</h1>
+<p>A page larger than the old whole-file cap is streamed through the one
+storage chunk handle (open/read_at/close) with an explicit bytes/cap verdict.</p>
+<p>Refusal is honest: over-cap yields a fail verdict, never a silent truncation.</p>
+</main>
+<footer>HOST PROOF - NOT A DEVICE CAPTURE</footer>
+</body>
+</html>

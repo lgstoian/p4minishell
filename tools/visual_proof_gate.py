@@ -86,9 +86,16 @@ DUP_L1 = 8                    # same 24x24 signature grid as gallery_audit
 # this one file means --update does not write outside the gate's own scope.
 COMMITTED_SIGNATURES: Dict[str, str] = {
     "article.png": "2b2995be6076657b75acae1dfb7ff9846631d4506816692dcf5047d2da20546f",
+    "blog_thread.png": "e415ba695c86ca8ba4c0bb7e0cd1f16532b22567bd44e6cae5659a00ef1d0b86",
     "dashboard.png": "31ff117e5e1a64ccd0ea3a3c64e1ecd9cb23a72d46af8ce488d6748da511be8d",
+    "docs_article.png": "8e804b4e2f6ab0217104c31011f93676dafeb24df2f17a205f3b992386de55c4",
     "form.png": "2553a5d7818245f7ccbc5e86848e7f0cb73d8132f0a4f2bf3a87e09b1232f1ec",
+    "login_form.png": "29562a118239d7fd78cdb3f61182ca05eb2fc2967fb179bfdcc45e8c370609f7",
+    "news_list.png": "eaa175299ff14dbd1225a9413dbe858363c284c27a906f5199e6eb72af2cc06c",
     "portal.png": "e7a528c83def027d1c34fdf0e234ae9f7a9f0e768a6eca99ca83966ffe260d66",
+    "product_detail.png": "309321e82643ffec13a746ecf109d51b3c5af554d12a6c19bc978c51503c3fbc",
+    "search_results.png": "8365dd7fa0f70c111f6769e354d24646510f96ac2e5bda9c04a193d736c8734f",
+    "status_dashboard.png": "bec77cfa8d9cac224dca451c96b6b32ee7e4be88ce9d5368313c1102123720cc",
     "web-features.png": "d8172be52d46c61bcac67bf8b4da8947bd6d8948648ba3d88ca8b7ab35cf2e6d",
     "webapp-forms.png": "b9cfcecc628df02cbb0724f8b31afdaa0bd8db87ef1014c1887d518ee66b3d54",
     "wiki_esp32.png": "16bb73158ae0be7707801b4cb9796c115d4fcf66288216edf14834f1ec8036ea",

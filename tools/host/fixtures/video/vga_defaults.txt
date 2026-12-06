@@ -1,0 +1,4 @@
+video: default surface=gfx flags=none
+image: default viewer=modal_surf
+engine3d: default shade=dos/palette16
+tui: default grid=80x25

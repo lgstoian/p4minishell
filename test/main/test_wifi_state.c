@@ -92,6 +92,4 @@ void test_wifi_mutex(void)
         TEST_FAIL_MESSAGE("Unknown Wi-Fi state");
         break;
     }
-
-    TEST_ASSERT_TRUE(1);
 }

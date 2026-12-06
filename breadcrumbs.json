@@ -11,11 +11,15 @@
     "components/applib/applib_console.h": "module=applib :: layer=app :: domain=app :: status=stable :: tests=test/main/test_applib.c :: rules=ai-context.md#module-layering-rules",
     "components/applib/applib_db.h": "module=applib :: layer=app :: domain=app :: status=stable :: tests=test/main/test_applib.c :: rules=ai-context.md#module-layering-rules",
     "components/applib/applib_env.h": "module=applib :: layer=app :: domain=app :: status=stable :: tests=test/main/test_applib.c :: rules=ai-context.md#module-layering-rules",
+    "components/applib/applib_gamepad.c": "module=applib :: layer=app :: domain=app :: status=stable :: tests=test/main/test_applib.c :: rules=ai-context.md#module-layering-rules",
+    "components/applib/applib_gamepad.h": "module=applib :: layer=app :: domain=app :: status=stable :: tests=test/main/test_applib.c :: rules=ai-context.md#module-layering-rules",
     "components/applib/applib_input.h": "module=applib :: layer=app :: domain=app :: status=stable :: tests=test/main/test_applib.c :: rules=ai-context.md#module-layering-rules",
     "components/applib/applib_mem.h": "module=applib :: layer=app :: domain=app :: status=stable :: tests=test/main/test_applib.c :: rules=ai-context.md#module-layering-rules",
     "components/applib/applib_msg.h": "module=applib :: layer=app :: domain=app :: status=stable :: tests=test/main/test_applib.c :: rules=ai-context.md#module-layering-rules",
     "components/applib/applib_net.h": "module=applib :: layer=app :: domain=app :: status=stable :: tests=test/main/test_applib.c :: rules=ai-context.md#module-layering-rules",
+    "components/applib/applib_state.c": "module=applib :: layer=app :: domain=app :: status=stable :: tests=test/main/test_applib.c :: rules=ai-context.md#module-layering-rules",
     "components/applib/applib_state.h": "module=applib :: layer=app :: domain=app :: status=stable :: tests=test/main/test_applib.c :: rules=ai-context.md#module-layering-rules",
+    "components/applib/applib_time.c": "module=applib :: layer=app :: domain=app :: status=stable :: tests=test/main/test_applib.c :: rules=ai-context.md#module-layering-rules",
     "components/applib/applib_time.h": "module=applib :: layer=app :: domain=app :: status=stable :: tests=test/main/test_applib.c :: rules=ai-context.md#module-layering-rules",
     "components/applib/applib_tui.c": "module=applib :: layer=app :: domain=app :: status=stable :: tests=test/main/test_applib.c :: rules=ai-context.md#module-layering-rules",
     "components/applib/applib_tui.h": "module=applib :: layer=app :: domain=app :: status=stable :: tests=test/main/test_applib.c :: rules=ai-context.md#module-layering-rules",
@@ -82,6 +86,7 @@
     "components/command/audioengine_commands.c": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
     "components/command/breadcrumb_commands.c": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
     "components/command/browser_commands.c": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
+    "components/command/browser_verdict.h": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
     "components/command/cas_commands.c": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
     "components/command/certs_commands.c": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
     "components/command/chat_commands.c": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
@@ -94,6 +99,7 @@
     "components/command/config_cmd.h": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
     "components/command/crypt_commands.c": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
     "components/command/csv_commands.c": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
+    "components/command/csv_commands.h": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
     "components/command/db_commands.c": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
     "components/command/download_commands.c": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
     "components/command/edit_record_commands.c": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
@@ -176,10 +182,10 @@
     "components/font/font_fs.h": "module=font :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_theme.c :: rules=ai-context.md#module-layering-rules",
     "components/font/theme.c": "module=font :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_theme.c :: rules=ai-context.md#module-layering-rules",
     "components/font/theme.h": "module=font :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_theme.c :: rules=ai-context.md#module-layering-rules",
-    "components/gfx/gfx.c": "module=gfx :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_gfx.c :: rules=ai-context.md#image-support-rules",
-    "components/gfx/gfx.h": "module=gfx :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_gfx.c :: rules=ai-context.md#image-support-rules",
-    "components/gfx/gfx_font.c": "module=gfx :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_gfx.c :: rules=ai-context.md#image-support-rules",
-    "components/gfx/gfx_view.c": "module=gfx :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_gfx.c :: rules=ai-context.md#image-support-rules",
+    "components/gfx/gfx.c": "module=gfx :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_gfx.c,tools/gfx_toolkit_test.py :: rules=ai-context.md#image-support-rules",
+    "components/gfx/gfx.h": "module=gfx :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_gfx.c,tools/gfx_toolkit_test.py :: rules=ai-context.md#image-support-rules",
+    "components/gfx/gfx_font.c": "module=gfx :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_gfx.c,tools/gfx_toolkit_test.py :: rules=ai-context.md#image-support-rules",
+    "components/gfx/gfx_view.c": "module=gfx :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_gfx.c,tools/gfx_toolkit_test.py :: rules=ai-context.md#image-support-rules",
     "components/gfx3d/gfx3d.h": "module=gfx3d :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_engine3d.c :: rules=ai-context.md#hard-rules",
     "components/gfx3d/gfx3d_core.c": "module=gfx3d :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_engine3d.c :: rules=ai-context.md#hard-rules",
     "components/gfx3d/gfx3d_math.c": "module=gfx3d :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_engine3d.c :: rules=ai-context.md#hard-rules",
@@ -224,6 +230,7 @@
     "components/jsengine/include/js_canvas.h": "module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules",
     "components/jsengine/include/jsengine.h": "module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules",
     "components/jsengine/js_bindings.c": "module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules",
+    "components/jsengine/js_bindings_core.c": "module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules",
     "components/jsengine/js_canvas.c": "module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules",
     "components/jsengine/js_canvas_js.c": "module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules",
     "components/jsengine/js_canvas_js.h": "module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules",
@@ -254,6 +261,8 @@
     "components/markdown/dom.h": "module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules",
     "components/markdown/dom_arena.c": "module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules",
     "components/markdown/dom_arena.h": "module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules",
+    "components/markdown/dom_image.c": "module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules",
+    "components/markdown/dom_image.h": "module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules",
     "components/markdown/dom_render.c": "module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules",
     "components/markdown/dom_render.h": "module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules",
     "components/markdown/html.h": "module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules",
@@ -262,6 +271,8 @@
     "components/markdown/markdown.h": "module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules",
     "components/markdown/markdown_html.c": "module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules",
     "components/markdown/markdown_print.c": "module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules",
+    "components/markdown/render_stats.c": "module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules",
+    "components/markdown/render_stats.h": "module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules",
     "components/math_disp/include/math_disp.h": "module=math_disp :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_calc.c :: rules=ai-context.md#module-layering-rules",
     "components/math_disp/src/math_disp.c": "module=math_disp :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_calc.c :: rules=ai-context.md#module-layering-rules",
     "components/math_disp/src/math_disp_edit.c": "module=math_disp :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_calc.c :: rules=ai-context.md#module-layering-rules",
@@ -275,27 +286,27 @@
     "components/modal/modal_args.c": "module=modal :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_modal.c :: rules=ai-context.md#module-layering-rules",
     "components/modal/modal_surf.c": "module=modal :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_modal.c :: rules=ai-context.md#module-layering-rules",
     "components/modal/modal_surf.h": "module=modal :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_modal.c :: rules=ai-context.md#module-layering-rules",
-    "components/nativeexec/native_exec.c": "module=nativeexec :: layer=leaf :: domain=app :: status=experimental :: tests=test/main/test_native_exec.c :: rules=ai-context.md#module-layering-rules",
-    "components/nativeexec/nativeexec.h": "module=nativeexec :: layer=leaf :: domain=app :: status=experimental :: tests=test/main/test_native_exec.c :: rules=ai-context.md#module-layering-rules",
+    "components/nativeexec/native_exec.c": "module=nativeexec :: layer=leaf :: domain=app :: status=experimental :: tests=test/main/test_native_exec.c,tools/host_native_api_gate.py :: rules=ai-context.md#module-layering-rules",
+    "components/nativeexec/nativeexec.h": "module=nativeexec :: layer=leaf :: domain=app :: status=experimental :: tests=test/main/test_native_exec.c,tools/host_native_api_gate.py :: rules=ai-context.md#module-layering-rules",
     "components/nativepay/native_payload.c": "module=nativepay :: layer=leaf :: domain=app :: status=experimental :: tests=test/main/test_native_payload.c :: rules=ai-context.md#module-layering-rules",
     "components/nativepay/native_payload.h": "module=nativepay :: layer=leaf :: domain=app :: status=experimental :: tests=test/main/test_native_payload.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/bluetooth.c": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/bluetooth.h": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/http_server.c": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/http_server.h": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/mqtt_codec.c": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/mqtt_codec.h": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/netbench.c": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/netbench.h": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/netdiag.c": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/netdiag.h": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/netsvc.c": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/netsvc.h": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/networking.c": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/networking.h": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/tcpterm.c": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/wifi_known.c": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
-    "components/networking/wifi_known.h": "module=networking :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/bluetooth.c": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/bluetooth.h": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/http_server.c": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/http_server.h": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/mqtt_codec.c": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/mqtt_codec.h": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/netbench.c": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/netbench.h": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/netdiag.c": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/netdiag.h": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/netsvc.c": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/netsvc.h": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/networking.c": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/networking.h": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/tcpterm.c": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/wifi_known.c": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/networking/wifi_known.h": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
     "components/p4heap/include/p4heap.h": "module=p4heap :: layer=leaf :: domain=core :: status=stable :: rules=ai-context.md#module-layering-rules",
     "components/p4heap/p4heap.c": "module=p4heap :: layer=leaf :: domain=core :: status=stable :: rules=ai-context.md#module-layering-rules",
     "components/pim/pim.h": "module=pim :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_pim.c,test/main/test_pim_carddav.c,test/main/test_import.c :: rules=ai-context.md#module-layering-rules",
@@ -303,7 +314,9 @@
     "components/pim/pim_doc.c": "module=pim :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_pim.c,test/main/test_pim_carddav.c,test/main/test_import.c :: rules=ai-context.md#module-layering-rules",
     "components/pim/pim_ical.c": "module=pim :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_pim.c,test/main/test_pim_carddav.c,test/main/test_import.c :: rules=ai-context.md#module-layering-rules",
     "components/pim/pim_parse.c": "module=pim :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_pim.c,test/main/test_pim_carddav.c,test/main/test_import.c :: rules=ai-context.md#module-layering-rules",
+    "components/pim/pim_records.c": "module=pim :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_pim.c,test/main/test_pim_carddav.c,test/main/test_import.c :: rules=ai-context.md#module-layering-rules",
     "components/pim/pim_store.c": "module=pim :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_pim.c,test/main/test_pim_carddav.c,test/main/test_import.c :: rules=ai-context.md#module-layering-rules",
+    "components/pim/pim_today.c": "module=pim :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_pim.c,test/main/test_pim_carddav.c,test/main/test_import.c :: rules=ai-context.md#module-layering-rules",
     "components/pim/pim_vcard.c": "module=pim :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_pim.c,test/main/test_pim_carddav.c,test/main/test_import.c :: rules=ai-context.md#module-layering-rules",
     "components/portal/dns_server.c": "module=portal :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_portal.c :: rules=ai-context.md#module-layering-rules",
     "components/portal/include/portal.h": "module=portal :: layer=leaf :: domain=net :: status=stable :: tests=test/main/test_portal.c :: rules=ai-context.md#module-layering-rules",
@@ -335,6 +348,7 @@
     "components/state_machine/state_machine.c": "module=state_machine :: layer=leaf :: domain=core :: status=stable :: rules=ai-context.md#module-layering-rules",
     "components/storage/storage.c": "module=storage :: layer=storage :: domain=fs :: status=stable :: tests=test/main/test_storage_format.c,test/main/test_storage_volumes.c,test/main/test_csv.c :: rules=ai-context.md#module-layering-rules",
     "components/storage/storage.h": "module=storage :: layer=storage :: domain=fs :: status=stable :: tests=test/main/test_storage_format.c,test/main/test_storage_volumes.c,test/main/test_csv.c :: rules=ai-context.md#module-layering-rules",
+    "components/storage/storage_chunk.c": "module=storage :: layer=storage :: domain=fs :: status=stable :: tests=test/main/test_storage_format.c,test/main/test_storage_volumes.c,test/main/test_csv.c :: rules=ai-context.md#module-layering-rules",
     "components/storage/storage_commands.h": "module=storage :: layer=storage :: domain=fs :: status=stable :: tests=test/main/test_storage_format.c,test/main/test_storage_volumes.c,test/main/test_csv.c :: rules=ai-context.md#module-layering-rules",
     "components/storage/storage_csv.c": "module=storage :: layer=storage :: domain=fs :: status=stable :: tests=test/main/test_storage_format.c,test/main/test_storage_volumes.c,test/main/test_csv.c :: rules=ai-context.md#module-layering-rules",
     "components/storage/storage_disk.c": "module=storage :: layer=storage :: domain=fs :: status=stable :: tests=test/main/test_storage_format.c,test/main/test_storage_volumes.c,test/main/test_csv.c :: rules=ai-context.md#module-layering-rules",
@@ -372,6 +386,8 @@
     "components/usb/usb_hid_layout.c": "module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules",
     "components/usb/usb_hid_layout.h": "module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules",
     "components/usb/userial.c": "module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules",
+    "components/video/vga_adapter.c": "module=video :: layer=leaf :: domain=media :: status=experimental :: tests=test/main/test_video.c,tools/host_video_gate.py :: rules=ai-context.md#module-layering-rules",
+    "components/video/vga_adapter.h": "module=video :: layer=leaf :: domain=media :: status=experimental :: tests=test/main/test_video.c,tools/host_video_gate.py :: rules=ai-context.md#module-layering-rules",
     "components/video/video.c": "module=video :: layer=leaf :: domain=media :: status=experimental :: tests=test/main/test_video.c,tools/host_video_gate.py :: rules=ai-context.md#module-layering-rules",
     "components/video/video.h": "module=video :: layer=leaf :: domain=media :: status=experimental :: tests=test/main/test_video.c,tools/host_video_gate.py :: rules=ai-context.md#module-layering-rules",
     "components/video/video_core.c": "module=video :: layer=leaf :: domain=media :: status=experimental :: tests=test/main/test_video.c,tools/host_video_gate.py :: rules=ai-context.md#module-layering-rules",
@@ -916,6 +932,7 @@
         "filetype",
         "markdown",
         "modal",
+        "video",
         "p4heap",
         "espressif__esp_lvgl_port",
         "lvgl__lvgl"
@@ -962,6 +979,9 @@
         "storage",
         "strutil",
         "markdown",
+        "imagefile",
+        "video",
+        "gfx",
         "PRIV_REQUIRES",
         "expat",
         "zlib"
@@ -1030,16 +1050,18 @@
       "header": "components/gfx/gfx.h",
       "layer": "leaf",
       "path": "components/gfx",
-      "provides": "RGB565 raster, BMP parser/decoder, scaling, 8x8 font",
+      "provides": "RGB565 raster, BMP parser/decoder, scaling, 8x8 font,",
       "requires": [
-        "p4heap"
+        "p4heap",
+        "ansi"
       ],
       "rules": [
         "ai-context.md#image-support-rules"
       ],
       "status": "stable",
       "tests": [
-        "test/main/test_gfx.c"
+        "test/main/test_gfx.c",
+        "tools/gfx_toolkit_test.py"
       ]
     },
     "gfx3d": {
@@ -1088,6 +1110,7 @@
       "path": "components/imagefile",
       "provides": "decode BMP/PNG/JPEG bytes to a scaled RGB565 gfx surface",
       "requires": [
+        "ansi",
         "gfx",
         "imgdec",
         "p4heap"
@@ -1161,6 +1184,7 @@
       "requires": [
         "shell",
         "batch",
+        "applib",
         "storage",
         "markdown",
         "gfx",
@@ -1259,7 +1283,7 @@
       "header": "components/markdown/markdown.h",
       "layer": "leaf",
       "path": "components/markdown",
-      "provides": "Markdown/HTML renderers, DOM, CSS, print paginator",
+      "provides": "Markdown/HTML renderers, DOM, CSS, pure image selection, render-cap counters, print paginator",
       "requires": [
         "esp_system",
         "ansi",
@@ -1302,7 +1326,7 @@
       "header": "components/mcp/include/mcp.h",
       "layer": "leaf",
       "path": "components/mcp",
-      "provides": "MCP (Model Context Protocol) JSON-RPC client: initialize, tools/list, tools/call",
+      "provides": "MCP JSON-RPC client: initialize, tools/list, tools/call, bearer header construction",
       "requires": [
         "networking",
         "json",
@@ -1341,6 +1365,8 @@
         "font",
         "gfx",
         "imgdec",
+        "imagefile",
+        "video",
         "p4heap",
         "strutil"
       ],
@@ -1366,7 +1392,8 @@
       ],
       "status": "experimental",
       "tests": [
-        "test/main/test_native_exec.c"
+        "test/main/test_native_exec.c",
+        "tools/host_native_api_gate.py"
       ]
     },
     "nativepay": {
@@ -1412,16 +1439,18 @@
         "pim",
         "portal",
         "storage",
-        "strutil"
+        "strutil",
+        "usb"
       ],
       "rules": [
         "ai-context.md#module-layering-rules"
       ],
-      "status": "stable",
+      "status": "experimental",
       "tests": [
         "test/main/test_wifi_state.c",
         "test/main/test_netsvc.c",
-        "test/main/test_tcpterm.c"
+        "test/main/test_tcpterm.c",
+        "test/main/test_httpget.c"
       ]
     },
     "p4heap": {
@@ -1442,7 +1471,7 @@
       "header": "components/pim/pim.h",
       "layer": "leaf",
       "path": "components/pim",
-      "provides": "vCard/iCalendar codecs + sync identity/merge",
+      "provides": "vCard/iCalendar codecs, sync merge, PIM records + agenda today view",
       "requires": [
         "db",
         "alarm",
@@ -1724,6 +1753,7 @@
       "provides": "USB host: MSC/HID/CDC + userial",
       "requires": [
         "ansi",
+        "applib",
         "audio",
         "display",
         "strutil",

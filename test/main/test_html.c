@@ -1021,10 +1021,13 @@ void test_dom_event_dispatch_hook(void)
     TEST_ASSERT_NOT_NULL(button);
     dom_set_event_hook(record_event, &probe);
     dom_dispatch_event(button, "click");
-    TEST_ASSERT_EQUAL_INT(2, probe.calls);   /* node handler + document bubble */
+    /* ONE hook call carries the inline handler and document listeners; the
+     * old two-call form fired document listeners twice per click (W3 PR-1). */
+    TEST_ASSERT_EQUAL_INT(1, probe.calls);
     TEST_ASSERT_EQUAL_STRING("click", probe.last_event);
     TEST_ASSERT_EQUAL_STRING("go()", probe.last_handler);
     dom_dispatch_event(button, "load");
+    TEST_ASSERT_EQUAL_INT(2, probe.calls);
     TEST_ASSERT_EQUAL_STRING("load", probe.last_event);
     TEST_ASSERT_EQUAL_STRING("ready()", probe.last_handler);
     dom_set_event_hook(NULL, NULL);

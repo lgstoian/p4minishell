@@ -8,6 +8,9 @@ W=diagnostics
 [M-RICH-DIAG-F] result=42
 [M-RICH-DIAG-S] rev=scitsongaid count=2 pad=diagnostics vals=p4,80
 [M-RICH-DIAG-T] code=4 msg=errorlevel 4
+[M-VGA-DIAG] mode=320x200 colors=256
+[M-VGA-DIAG-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-DIAG-DONE]
 [M-HOST-BATCH-DONE]
 exit: leaving this batch file (errorlevel 0)
 ERRORLEVEL 0

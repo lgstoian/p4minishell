@@ -12,6 +12,7 @@
 #include "html.h"
 #include "zip.h"
 #include "storage.h"
+#include "vga_adapter.h"
 #include "p4minishell_config.h"
 #include <string.h>
 #include <stdlib.h>
@@ -91,6 +92,57 @@ esp_err_t epub_extract_resource(const epub_handle_t *handle,
     }
 
     return zip_extract_entry(zip, &entry, dest_path);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Opt-in chapter-art panel                                                  */
+/* ------------------------------------------------------------------------- */
+
+esp_err_t epub_render_chapter_art(const epub_handle_t *handle,
+                                  const char *href, gfx_surface_t *out)
+{
+    char tmp_path[EPUB_PATH_MAX] = {0};
+    FILE *f;
+    long len;
+    uint8_t *bytes;
+    size_t got;
+    bool ok;
+
+    if (handle == NULL || href == NULL || out == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    out->px = NULL;
+    out->w = 0;
+    out->h = 0;
+
+    /* Reuse the one resource extractor; no second ZIP reader. */
+    if (epub_extract_resource(handle, href, tmp_path) != ESP_OK) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    f = fopen(tmp_path, "rb");
+    if (f == NULL) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    if (fseek(f, 0, SEEK_END) != 0 || (len = ftell(f)) < 4 ||
+        (uint64_t)len > P4_CONFIG_VGA_PREVIEW_MAX_BYTES ||
+        fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        return ESP_FAIL;
+    }
+    bytes = malloc((size_t)len);
+    if (bytes == NULL) {
+        fclose(f);
+        return ESP_ERR_NO_MEM;
+    }
+    got = fread(bytes, 1, (size_t)len, f);
+    fclose(f);
+    if (got != (size_t)len) {
+        free(bytes);
+        return ESP_FAIL;
+    }
+    ok = vga_adapter_decode(bytes, got, P4_CONFIG_VGA_W, P4_CONFIG_VGA_H, out);
+    free(bytes);
+    return ok ? ESP_OK : ESP_FAIL;
 }
 
 bool epub_resolve_href(const char *opf_dir, const char *href,

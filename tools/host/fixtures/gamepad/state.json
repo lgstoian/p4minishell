@@ -1,0 +1,152 @@
+{
+  "tag": "gamepad-host-pre-gate-v1",
+  "transport": {
+    "usb": "usb.c feeds usb_gamepad_decode_report()",
+    "ble": "bluetooth.c feeds the SAME usb_gamepad_decode_report()"
+  },
+  "hardware_attach": {
+    "status": "SKIP",
+    "reason": "board-free pre-gate only; no physical USB or BLE controller attached"
+  },
+  "descriptors": [
+    {
+      "name": "usb16",
+      "transport": "usb",
+      "bytes": "05 01 09 05 A1 01 85 01 05 09 19 01 29 10 15 00 25 01 75 01 95 10 81 02 05 01 09 30 09 31 09 33 09 34 16 00 80 26 FF 7F 75 10 95 04 81 06 09 39 15 00 25 07 75 04 95 01 81 42 75 04 95 01 81 01 C0",
+      "expect": {
+        "valid": true, "has_report_id": true, "axis_count": 4,
+        "axis_bits": "16 16 16 16", "hat_valid": true, "buttons_valid": true
+      }
+    },
+    {
+      "name": "ble8",
+      "transport": "ble",
+      "bytes": "05 01 09 05 A1 01 05 09 19 01 29 08 15 00 25 01 75 01 95 08 81 02 05 01 09 30 09 31 16 80 00 26 7F 00 75 08 95 02 81 06 C0",
+      "expect": {
+        "valid": true, "has_report_id": false, "axis_count": 2,
+        "axis_bits": "8 8 0 0", "hat_valid": false, "buttons_valid": true
+      }
+    },
+    {
+      "name": "axis32",
+      "transport": "usb",
+      "bytes": "05 01 09 05 A1 01 05 09 19 01 29 08 15 00 25 01 75 01 95 08 81 02 05 01 09 30 09 31 17 00 00 00 80 27 FF FF FF 7F 75 20 95 02 81 06 C0",
+      "expect": {
+        "valid": true, "has_report_id": false, "axis_count": 2,
+        "axis_bits": "32 32 0 0", "hat_valid": false, "buttons_valid": true
+      }
+    },
+    {
+      "name": "unknown_consumer",
+      "transport": "ble",
+      "bytes": "05 0C 0A 38 02 15 00 26 FF 00 75 10 95 01 81 06",
+      "expect": {
+        "valid": false, "has_report_id": false, "axis_count": 0,
+        "hat_valid": false, "buttons_valid": false
+      }
+    },
+    {
+      "name": "unsupported_axis_width",
+      "transport": "usb",
+      "bytes": "05 01 09 05 A1 01 05 09 19 01 29 08 15 00 25 01 75 01 95 08 81 02 05 01 09 30 09 31 15 00 26 FF 0F 75 0C 95 02 81 06 C0",
+      "expect": {
+        "valid": false, "has_report_id": false, "axis_count": 0,
+        "hat_valid": false, "buttons_valid": false
+      }
+    }
+  ],
+  "reports": [
+    {
+      "name": "usb16_full",
+      "descriptor": "usb16",
+      "transport": "usb",
+      "bytes": "01 81 01 0A 00 F6 FF 00 80 FF 7F 03",
+      "expect": {
+        "decoded": true, "connected": true,
+        "axis": "10 -10 -32768 32767", "buttons": 391
+      }
+    },
+    {
+      "name": "ble8_full",
+      "descriptor": "ble8",
+      "transport": "ble",
+      "bytes": "81 0A F6",
+      "expect": {
+        "decoded": true, "connected": true,
+        "axis": "2560 -2560 0 0", "buttons": 129
+      }
+    },
+    {
+      "name": "axis32_signs",
+      "descriptor": "axis32",
+      "transport": "usb",
+      "bytes": "01 00 00 01 00 00 00 FF FF",
+      "expect": {
+        "decoded": true, "connected": true,
+        "axis": "1 -1 0 0", "buttons": 1
+      }
+    },
+    {
+      "name": "hat_center",
+      "descriptor": "usb16",
+      "transport": "ble",
+      "bytes": "01 00 00 00 00 00 00 00 00 00 00 08",
+      "expect": {
+        "decoded": true, "connected": true,
+        "axis": "0 0 0 0", "buttons": 0
+      }
+    },
+    {
+      "name": "malformed_short",
+      "descriptor": "usb16",
+      "transport": "usb",
+      "bytes": "01 81 01 0A 00",
+      "expect": {
+        "decoded": false, "connected": false,
+        "axis": "0 0 0 0", "buttons": 0
+      }
+    },
+    {
+      "name": "wrong_report_id",
+      "descriptor": "usb16",
+      "transport": "ble",
+      "bytes": "02 81 01 0A 00 F6 FF 00 80 FF 7F 03",
+      "expect": {
+        "decoded": false, "connected": false,
+        "axis": "0 0 0 0", "buttons": 0
+      }
+    },
+    {
+      "name": "unknown_layout_report",
+      "descriptor": "unknown_consumer",
+      "transport": "ble",
+      "bytes": "01 02",
+      "expect": {
+        "decoded": false, "connected": false,
+        "axis": "0 0 0 0", "buttons": 0
+      }
+    }
+  ],
+  "slot_sequence": [
+    {"op": "attach", "expect": 0},
+    {"op": "attach", "expect": 1},
+    {"op": "attach", "expect": 2},
+    {"op": "attach", "expect": 3},
+    {"op": "attach", "expect": 4},
+    {"op": "detach", "index": 1},
+    {"op": "attach", "expect": 1},
+    {"op": "state", "index": 1, "connected": false},
+    {"op": "update", "index": 1, "report": "ble8_full", "events_before": 0},
+    {"op": "state", "index": 1, "connected": true, "axis": "2560 -2560 0 0", "buttons": 129},
+    {"op": "raw_event", "index": 1, "kind": 3, "source": 4},
+    {"op": "state", "index": 0, "connected": false},
+    {"op": "state", "index": 99, "invalid": true}
+  ],
+  "subscription": {
+    "slots": 4,
+    "duplicate_refused": true,
+    "delivery_after_subscribe": true,
+    "unsubscribe_stops_delivery": true
+  },
+  "min_checks": 60
+}

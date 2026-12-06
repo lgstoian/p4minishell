@@ -20,19 +20,22 @@
 
 void test_shell_history_store(void)
 {
-    /* Store a simple command */
+    shell_history_clear();
     shell_store_command_history("help");
-    /* No crash = pass. History is internal and not directly inspectable
-     * without LVGL context, but store should not crash with NULL widgets. */
-    TEST_ASSERT_TRUE(1);
+    TEST_ASSERT_EQUAL(1, shell_history_get_count());
+    TEST_ASSERT_EQUAL_STRING("help", shell_history_get(0));
 }
 
 void test_shell_history_recall(void)
 {
-    /* Recall with no history should be safe */
+    shell_history_clear();
+    shell_store_command_history("alpha");
+    shell_store_command_history("beta");
     shell_recall_history(-1);
     shell_recall_history(1);
-    TEST_ASSERT_TRUE(1);
+    TEST_ASSERT_EQUAL(2, shell_history_get_count());
+    TEST_ASSERT_EQUAL_STRING("alpha", shell_history_get(0));
+    TEST_ASSERT_EQUAL_STRING("beta", shell_history_get(1));
 }
 
 /* ========================================================================
@@ -50,8 +53,10 @@ void test_shell_history_password_mask(void)
     /* Store a regular command */
     shell_store_command_history("help");
 
-    /* All should not crash */
-    TEST_ASSERT_TRUE(1);
+    TEST_ASSERT_EQUAL(3, shell_history_get_count());
+    TEST_ASSERT_EQUAL_STRING("wifi connect MyWiFi secret123", shell_history_get(0));
+    TEST_ASSERT_EQUAL_STRING("wifi connect MyWiFi", shell_history_get(1));
+    TEST_ASSERT_EQUAL_STRING("help", shell_history_get(2));
 }
 
 /* ========================================================================

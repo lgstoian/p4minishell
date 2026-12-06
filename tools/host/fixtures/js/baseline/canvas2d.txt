@@ -1,0 +1,6 @@
+# js-baseline-v1 fixture=canvas2d
+webapp.js.script canvas2d result=TOKEN_CANVAS
+webapp.js.timer name=tick fired=2 pending=1
+webapp.js.event type=click fired=1 hit=1
+webapp.js.dom text=FETCH_OK title=TITLE_CANVAS
+webapp.js.canvas digest=f844d4d5

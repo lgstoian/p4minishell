@@ -25,7 +25,7 @@ sign-off (harness.md 2.2).
 Usage
 -----
     python tools/make_web_screenshots.py --check      # committed PNGs == fresh render?
-    python tools/make_web_screenshots.py --update     # (re)write the four PNGs
+    python tools/make_web_screenshots.py --update     # (re)write the proof PNGs
     python tools/make_web_screenshots.py --self-test  # red canaries: --check can fail
 """
 from __future__ import annotations
@@ -57,6 +57,13 @@ FOOTER_Y = GRID_Y + ROWS * CELL_H
 CAPTIONS = {
     "wiki_esp32.png":
         "WIKI_ESP32 | first 25 rows, no tap links on host",
+    "docs_article.png": "DOCS ARTICLE | synthetic page, one DOS renderer",
+    "news_list.png": "NEWS LISTING | synthetic page, one DOS renderer",
+    "search_results.png": "SEARCH RESULTS | synthetic page, one DOS renderer",
+    "product_detail.png": "PRODUCT DETAIL | synthetic page, one DOS renderer",
+    "login_form.png": "LOGIN FORM | synthetic page, one DOS renderer",
+    "status_dashboard.png": "STATUS DASHBOARD | canvas, one DOS renderer",
+    "blog_thread.png": "BLOG THREAD | synthetic page, one DOS renderer",
 }
 
 # fixture -> (output, title bar, address bar, status token, expected text,
@@ -92,6 +99,48 @@ CASES = {
                         ("ESP32", "Espressif Systems", "240 MHz",
                          "official ESP-IDF page"),
                         ("webapp.meta ", "webapp.image ")),
+    "docs_article.html": ("docs_article.png", "P4.NET/DOCS.80COL",
+                          "http://p4.local/docs_article.html",
+                          "READY | documentation | F1 help",
+                          ("P4 GUIDE: DOM RENDERER", "OVERVIEW",
+                           "diagram unavailable", "API reference"),
+                          ("webapp.meta ", "webapp.events ", "webapp.image ")),
+    "news_list.html": ("news_list.png", "P4.NET/NEWS.80COL",
+                       "http://p4.local/news_list.html",
+                       "READY | 3 stories | F1 help",
+                       ("P4 NEWS WIRE", "LATEST", "3 stories", "Read story 01"),
+                       ("webapp.meta ", "webapp.events ", "webapp.image ")),
+    "search_results.html": ("search_results.png", "P4.NET/SEARCH.80COL",
+                            "http://p4.local/search_results.html",
+                            "READY | 3 results | F1 help",
+                            ('SEARCH RESULTS FOR "DOS"', "MATCHES 1-3 OF 3",
+                             "3 hits", "Open result 1"),
+                            ("webapp.meta ", "webapp.events ", "webapp.image ")),
+    "product_detail.html": ("product_detail.png", "P4.NET/PRODUCT.80COL",
+                            "http://p4.local/product_detail.html",
+                            "READY | product detail | F1 help",
+                            ("P4 TERMINAL MODEL 80", "SPECIFICATION",
+                             "Price: 80 credits", "Order now"),
+                            ("webapp.meta ", "webapp.events ", "webapp.image ")),
+    "login_form.html": ("login_form.png", "P4.NET/LOGIN.80COL",
+                        "http://p4.local/login_form.html",
+                        "READY | sign in | F1 help",
+                        ("SIGN IN TO P4 NET", "CREDENTIALS",
+                         "Reset password", "NOT SIGNED IN"),
+                        ("webapp.meta ", "webapp.events ")),
+    "status_dashboard.html": ("status_dashboard.png", "P4.NET/STATUS.80COL",
+                              "http://p4.local/status_dashboard.html",
+                              "READY | dashboard | F1 help",
+                              ("NETWORK STATUS BOARD", "SIGNAL", "NODE",
+                               "Full view"),
+                              ("webapp.meta ", "webapp.events ",
+                               "webapp.image ", "webapp.canvas ")),
+    "blog_thread.html": ("blog_thread.png", "P4.NET/BLOG.80COL",
+                         "http://p4.local/blog_thread.html",
+                         "READY | thread | F1 help",
+                         ("THREAD: ONE RENDERER", "POSTS 1-3", "3 posts",
+                          "Reply"),
+                         ("webapp.meta ", "webapp.events ", "webapp.image ")),
 }
 
 NOTICE = "HOST PROOF - NOT A DEVICE CAPTURE"

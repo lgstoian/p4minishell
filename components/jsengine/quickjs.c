@@ -31,8 +31,13 @@
 #include <time.h>
 #include <math.h>
 #if !defined(ESP_PLATFORM)
-#include <sys/time.h>
 #include <fenv.h>
+#endif
+/* The ESP-IDF linux host lane defines ESP_PLATFORM but still needs POSIX
+ * time declarations (js_random_init calls gettimeofday). A real ESP target
+ * does not define __linux__, so its include set is unchanged. */
+#if !defined(ESP_PLATFORM) || defined(__linux__)
+#include <sys/time.h>
 #endif
 #if defined(__APPLE__)
 #include <malloc/malloc.h>

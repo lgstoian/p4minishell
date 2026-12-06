@@ -112,7 +112,7 @@ These are the host-side systems behind [`AGENTS.md`](../AGENTS.md),
   dump and a duplicate and requires the audit to reject both (and accept a
   clean set), so a silently broken guard cannot stay green. Also wired into
   `tools/harness/verify.py`.
-- `make_web_screenshots.py` — renders the four functional HTML fixtures
+- `make_web_screenshots.py` — renders the twelve HTML fixtures
   (`portal.html`, `dashboard.html`, `article.html`, `form.html`) through the
   device's one DOM/CSS/JS engine into 1024x600 DOS-presentation PNGs under
   `screenshots/web/`, with byte-identical copies in `docs/assets/web/`.
@@ -164,7 +164,7 @@ These are the host-side systems behind [`AGENTS.md`](../AGENTS.md),
   41 assertions over the Q16 math and one `gfx_surface` raster path;
   `--self-test` runs 10 red canaries. Gate ids `engine3d`/`engine3d_canary`.
 
-`python tools/host_all_gates.py` now runs **49 gates / 22 canaries**; a pass is
+`python tools/host_all_gates.py` now runs **71 gates / 33 canaries**; a pass is
 a board-free pre-gate only, never hardware sign-off (`harness.md` §0/§2.2).
 
 The p4test runner also treats a zero-assertion `Checklist`/`SuiteResult` as a
@@ -265,7 +265,7 @@ holder per port.
   (`icon/icon-512.png`, `main/assets/icon_splash.c/.h`) from the git-ignored
   `icon/icon.png` master.
 - `make_sd_archive.py` - assemble the complete public SD payload
-  (`release/p4minishell-sd-v1.6.0.zip`) from the same `apps/app_manifest.py`
+  (`release/p4minishell-sd-v1.7.0.zip`) from the same `apps/app_manifest.py`
   list plus templates, dictionaries and the DejaVu reading fonts. No invented
   files; it mirrors what the pushers deploy.
 - `size_budget.py` - static DIRAM gate over the built ELF/map (fails above the
@@ -353,7 +353,7 @@ holder per port.
   host subset of the same Unity sources on ESP-IDF's `linux` target, parses the
   same summaries, and (with `--static`) enforces `host_test_manifest.json`:
   every `test_*.c` included or excluded-with-reason, and the case count
-  unchanged (375 cases in the current tree). The lane compiles the **real**
+  regenerated (382 cases in the v1.7 tree). The lane compiles the **real**
   batch interpreter (`batch.c`, `batch_trap.c`, `batch_dim.c`, `batch_str.c`,
   `batch_map.c`, `error_strings.c`), not a second implementation;
   `test/host/main/host_batch_bridge.c` supplies the firmware/board symbols it
@@ -380,11 +380,11 @@ holder per port.
   reference shim for the same `webapp` facade. See `harness.md` §2.2.
 - `host_browser_gate.py` — host-only **real-execution browser pre-gate, never
   hardware sign-off**: discovers the shipped `host_webapp_render.elf`, WSL-routes
-  the POSIX ELF on Windows and executes the ONE firmware DOM renderer on five
+  the POSIX ELF on Windows and executes the ONE firmware DOM renderer on twelve
   fixtures — `wiki_esp32.html` (H1, infobox, bright-cyan `Espressif Systems`
   anchor, `240 MHz`, both image outcomes) and the four DOS showcase pages.
   `--check` asserts 271 exact renderer baselines plus 11 labelled STATIC
-  wiring checks; `--self-test` runs 9 red canaries; `--renderer PATH` overrides
+  wiring checks; `--self-test` runs 105 red canaries; `--renderer PATH` overrides
   the ELF. The wiki PNG is a first-25-rows host proof, not live HTTPS or the
   full 2000-row device page; live input and glass taps are DEVICE-ONLY. Gate ids
   `browser`/`browser_canary` in `host_all_gates.py`. See `harness.md` §2.2 and
@@ -427,14 +427,14 @@ holder per port.
   the signed `NATIVE/<APP>.P4X` fixture in `tools/host/fixtures/native/`.
   `check` never maps or runs the payload; the throwaway P-256 key is test-only
   and never installed on a board (`SECURITY.md`).
-- `host_apps_gate.py` — v1.6 host-only **reference-app pre-gate**: drives all
-  **34 `.bat` apps** (33 updated ones plus the flagship showcase) through the
+- `host_apps_gate.py` — v1.7 host-only **reference-app pre-gate**: drives all
+  **36 `.bat` apps** (including the flagship showcase) through the
   SAME real interpreter ELF by loading `host_batch_run.py` as a library
   (fixtures in `tools/host/fixtures/apps/`, exact baselines in `baseline/`).
   Every app carries an additive `[M-RICH-*]` block; all pre-existing `[M-*]`
   markers are preserved. Current result:
-  **34 apps, 679 host assertions PASS, 45 hardware-dependent surfaces SKIP
-  with a named reason (gfx/TUI/modal/webapp/native — never faked), 7 canaries**.
+  **37 apps, 1060 host assertions PASS, 58 hardware-dependent surfaces SKIP
+  with a named reason (gfx/TUI/modal/webapp/native — never faked), 22 canaries**.
   The DOS-redesign pass adds per-app screen-structure assertions (panel/header
   counts, box-border rows and colour runs where available) and distinctness
   across apps; hardware surfaces still SKIP honestly. `--check` (default),

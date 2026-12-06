@@ -58,6 +58,8 @@ gosub %APPROOT%/APPLIB.BAT::tile 33 5 47 12 single "NOTE PAGER"
 gosub %APPROOT%/APPLIB.BAT::pager "LINKS" 8 6 NOTES.TXT
 gosub %APPROOT%/APPLIB.BAT::statusbar 21 "store=db  notes=live" "1 new  2 open  3 links  q quit"
 echo [M-DOS-NOTES] screen=NOTES-ZETTEL panels=2 head="ZETTELKASTEN" theme=amber bars=0 table=N spark=0 status=Y
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel NOTE
 draw run 52 2 "[M-RICH-NOTE] map/str/func" /fg 11 /bg 0
 draw text 5 2 "linked notes on the db store" 14
 echo [M-NOTE-MENU]

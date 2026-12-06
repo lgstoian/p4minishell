@@ -197,7 +197,7 @@ static void imgdec_case_fit_decode(void)
     static const uint8_t red[12] = {
         0,0,255, 0,0,255, 0,0,255, 0,0,255,
     };
-    gfx_surface_t out = {NULL, 0, 0};
+    gfx_surface_t out = {0};
 
     imgdec_bmp_2x2(buf, red);
     TEST_ASSERT_TRUE(imagefile_decode_fit(buf, sizeof(buf), 1, 1, &out));
@@ -220,7 +220,7 @@ static void imgdec_case_fit_decode(void)
  *  (dos_fg << 4) | ramp_level, exactly dom_image_t's byte format. */
 static void imgdec_case_cell_sampler(void)
 {
-    gfx_surface_t img = {NULL, 0, 0};
+    gfx_surface_t img = {0};
     imagefile_cell_grid_t grid;
     uint8_t cells[4] = {0, 0, 0, 0};
 

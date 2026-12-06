@@ -1,0 +1,42 @@
+{
+  "schema": "p4-native-api-contract/1",
+  "note": "Host-only expectation for tools/host_native_api_gate.py. Not a device key, not firmware configuration.",
+  "api_version": 2,
+  "v1_pointer_count": 6,
+  "v2_pointer_count": 26,
+  "envelope_format_version": 1,
+  "export_version": 1,
+  "bits": {
+    "console": 0,
+    "env": 1,
+    "state": 2,
+    "input": 3,
+    "tui": 4,
+    "modal": 5,
+    "db": 6,
+    "time": 7,
+    "webapp": 8,
+    "gfx": 9,
+    "audio": 10,
+    "fs": 11,
+    "mem": 12,
+    "time_us": 13
+  },
+  "supported": [
+    "console", "env", "state", "input", "time",
+    "gfx", "audio", "fs", "mem", "time_us"
+  ],
+  "legacy": ["console", "env", "state", "time"],
+  "pointer_order": [
+    "console_print", "env_get", "env_set", "state_get", "state_set", "time_ms",
+    "gfx_vram_mut", "gfx_dirty", "gfx_column", "gfx_palette_set", "gfx_present",
+    "frame_stats_sample", "key_poll", "event_poll", "pcm_stream", "now_us",
+    "delay_ms", "chunk_open", "chunk_read_at", "chunk_write_at", "chunk_close",
+    "save_put", "save_get", "alloc_psram", "free", "log"
+  ],
+  "config_macros": {
+    "P4_CONFIG_NATIVE_API_SUPPORTED_MASK": "0x3E8Fu",
+    "P4_CONFIG_NATIVE_MAP_CHUNK_BYTES": "4096u"
+  },
+  "expected_config_supported_mask": 16015
+}

@@ -54,6 +54,7 @@ typedef enum {
     AUDIO_PLAY_TONE,
     AUDIO_PLAY_WAV,
     AUDIO_PLAY_MIX,
+    AUDIO_PLAY_STREAM,
 } audio_play_kind_t;
 
 typedef struct {
@@ -81,11 +82,39 @@ static size_t s_mix_pcm_used;
 static int64_t s_mix_meter_sum_sq;
 static uint64_t s_mix_meter_samples;
 static int s_mix_meter_peak;
+/** One continuous-stream ring bound to s_mix; no second codec or task. */
+static audio_mix_t s_stream;
+static bool s_stream_ready;
+
+/** Board lock callbacks: feeds/status use the one mixer mutex; the task holds
+ *  it while rendering, so audio_mix_stream_render() never re-locks. */
+static void audio_stream_lock_cb(void *ctx)
+{
+    (void)ctx;
+    xSemaphoreTake(s_audio_mutex, portMAX_DELAY);
+}
+
+static void audio_stream_unlock_cb(void *ctx)
+{
+    (void)ctx;
+    xSemaphoreGive(s_audio_mutex);
+}
 
 static void audio_play_task(void *arg);
 static void audio_task_play_tone(const audio_request_t *req);
 static void audio_task_play_wav(const audio_request_t *req);
 static void audio_task_play_mix(const audio_request_t *req);
+static void audio_task_play_stream(const audio_request_t *req);
+esp_err_t audio_mix_stream_play(void);
+
+/** First accepted feed arms the ONE playback task (opaque native callers pass
+ *  a NULL handle and never see this helper). */
+static void audio_stream_kick_cb(void *ctx)
+{
+    (void)ctx;
+    (void)audio_mix_stream_play();
+}
+
 static bool audio_dma_room_for_playback(void);
 static void audio_amp_mute(void);
 static void audio_amp_apply_playback(void);
@@ -546,6 +575,73 @@ static void audio_task_play_mix(const audio_request_t *req)
                        (unsigned long)samples_total);
 }
 
+/**
+ * Continuous stream playback on the SAME codec handle, task and amp gate as
+ * `beep`/`tone`/`wavplay`/`audio mix`. Each chunk is drained from the bounded
+ * ring through the one mixer; the ring never grows and no second DMA path is
+ * opened. Exits when the ring is marked stopped or `audio stop` fires.
+ */
+static void audio_task_play_stream(const audio_request_t *req)
+{
+    esp_codec_dev_sample_info_t fs;
+    uint32_t chunk_samples = P4_CONFIG_TONE_CHUNK_SAMPLES;
+    int16_t *chunk;
+
+    (void)req;
+    audio_fill_speaker_info(&fs);
+    if (!audio_dma_room_for_playback() ||
+        audio_ensure_speaker() != ESP_OK ||
+        esp_codec_dev_open(s_speaker_dev, &fs) != ESP_CODEC_DEV_OK) {
+        shell_print_muted("stream: speaker unavailable (DMA/UI pressure)");
+        audio_mix_stream_stop(&s_stream);
+        return;
+    }
+    {
+        esp_err_t fixup = bsp_audio_codec_speaker_post_open(s_speaker_dev);
+
+        if (fixup != ESP_OK && fixup != ESP_ERR_NOT_SUPPORTED) {
+            shell_transcript_appendf_ansi(SH_ERR "stream: speaker fixup failed\n" SH_RST);
+            shell_record_errorf("audio", fixup, "stream speaker fixup failed");
+        }
+    }
+    (void)esp_codec_dev_set_out_mute(s_speaker_dev, false);
+    audio_amp_apply_playback();
+
+    chunk = malloc(chunk_samples * 2u * sizeof(int16_t));
+    if (chunk == NULL) {
+        audio_amp_mute();
+        esp_codec_dev_close(s_speaker_dev);
+        audio_mix_stream_stop(&s_stream);
+        return;
+    }
+    s_audio_started = true;
+
+    while (s_stream.status.active && !s_audio_stop) {
+        xSemaphoreTake(s_audio_mutex, portMAX_DELAY);
+        (void)audio_mix_stream_render(&s_stream, chunk, chunk_samples);
+        xSemaphoreGive(s_audio_mutex);
+        /* Underruns render honest silence: keep the clocks running rather than
+         * closing/reopening the codec (that would be a second DMA path). */
+        if (esp_codec_dev_write(s_speaker_dev, chunk,
+                                chunk_samples * 2u * sizeof(int16_t)) !=
+            ESP_CODEC_DEV_OK) {
+            shell_transcript_appendf_ansi(SH_ERR "stream: speaker write failed\n" SH_RST);
+            shell_record_errorf("audio", ESP_FAIL, "stream speaker write failed");
+            break;
+        }
+    }
+    (void)audio_mix_stream_flush(&s_stream);
+
+    free(chunk);
+    audio_amp_mute();
+    esp_codec_dev_close(s_speaker_dev);
+    shell_record_infof("audio", "stream done: %llu/%llu frames under=%lu over=%lu",
+                       (unsigned long long)s_stream.status.frames_rendered,
+                       (unsigned long long)s_stream.status.frames_accepted,
+                       (unsigned long)s_stream.status.underruns,
+                       (unsigned long)s_stream.status.overflows);
+}
+
 /** Playback task loop. */
 static void audio_play_task(void *arg)
 {
@@ -565,6 +661,8 @@ static void audio_play_task(void *arg)
             audio_task_play_wav(&req);
         } else if (req.kind == AUDIO_PLAY_MIX) {
             audio_task_play_mix(&req);
+        } else if (req.kind == AUDIO_PLAY_STREAM) {
+            audio_task_play_stream(&req);
         }
 
         xSemaphoreTake(s_audio_mutex, portMAX_DELAY);
@@ -1232,6 +1330,13 @@ static SemaphoreHandle_t audio_mix_lock(void)
     }
     if (!s_mix_ready) {
         audio_engine_init(&s_mix, P4_CONFIG_TONE_SAMPLE_RATE_HZ);
+        (void)audio_mix_stream_init(&s_stream, &s_mix);
+        s_stream.lock_cb = audio_stream_lock_cb;
+        s_stream.unlock_cb = audio_stream_unlock_cb;
+        s_stream.kick_cb = audio_stream_kick_cb;
+        s_stream.cb_ctx = NULL;
+        (void)audio_mix_stream_set_default(&s_stream);
+        s_stream_ready = true;
         s_mix_ready = true;
     }
     return s_audio_mutex;
@@ -1504,4 +1609,38 @@ void audio_mix_render_offline(int16_t *stereo_out, size_t frames,
     xSemaphoreTake(lock, portMAX_DELAY);
     audio_engine_render(&s_mix, stereo_out, frames, start_sample);
     xSemaphoreGive(lock);
+}
+
+audio_mix_t *audio_mix_stream_handle(void)
+{
+    if (audio_mix_lock() == NULL) {
+        return NULL;
+    }
+    return s_stream_ready ? &s_stream : NULL;
+}
+
+esp_err_t audio_mix_stream_play(void)
+{
+    SemaphoreHandle_t lock = audio_mix_lock();
+
+    if (lock == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    xSemaphoreTake(lock, portMAX_DELAY);
+    if (s_audio_playing) {
+        xSemaphoreGive(lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_stream.status.active = true;
+    s_audio_request.kind = AUDIO_PLAY_STREAM;
+    s_audio_request.freq_hz = 0;
+    s_audio_request.duration_ms = 0;
+    s_audio_request.wav_path[0] = '\0';
+    s_audio_playing = true;
+    s_audio_stop = false;
+    s_audio_started = false;
+    xSemaphoreGive(lock);
+
+    xSemaphoreGive(s_audio_sem);
+    return ESP_OK;
 }

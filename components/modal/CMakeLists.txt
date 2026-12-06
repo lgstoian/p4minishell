@@ -19,6 +19,8 @@ idf_component_register(
         font
         gfx
         imgdec
+        imagefile
+        video
         p4heap
         strutil
 )

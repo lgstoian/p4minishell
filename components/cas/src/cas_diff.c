@@ -39,6 +39,13 @@ cas_node_t *cas_diff(cas_expr_t *expr, cas_node_t *node, const char *var)
                 return cas_node_new_number(expr, 1);
             }
             return cas_node_new_number(expr, 0);
+
+        case CAS_NODE_NEGATE:
+            if (node->child_count >= 1) {
+                cas_node_t *child_diff = cas_diff(expr, node->children[0], var);
+                return cas_node_new_unary(expr, CAS_NODE_NEGATE, child_diff);
+            }
+            break;
         
         case CAS_NODE_ADD:
             if (node->child_count >= 2) {

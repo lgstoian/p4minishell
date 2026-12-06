@@ -22,6 +22,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Raw event types and the shell-side single sink live in the lower shell
+ * layer; the TUI only installs subscribers on that existing event path. */
+#include "shell.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -147,6 +151,7 @@ typedef enum {
     TUI_EVENT_TIMER,
     TUI_EVENT_SERIAL,
     TUI_EVENT_RESIZE,
+    TUI_EVENT_RAW,          /**< raw key/mouse/touch/HID event (one path) */
     TUI_EVENT_TYPE_COUNT
 } tui_event_type_t;
 
@@ -167,6 +172,21 @@ int tui_event_wait(int timeout_ms);
 
 /** Clear the event queue. */
 void tui_event_clear(void);
+
+/** Maximum number of raw input subscribers (bounded, no allocation). */
+#define TUI_RAW_INPUT_SUBSCRIBERS 4u
+
+/**
+ * Subscribe to the ONE raw input path. Bounded slots: returns false when the
+ * same callback is already installed or all slots are taken. The first
+ * subscription installs the single sink on the existing TUI event multiplexer;
+ * no second event loop is created.
+ */
+bool tui_raw_input_subscribe(tui_raw_input_cb_t cb, void *ctx);
+
+/** Remove a raw input subscriber by callback. The sink is cleared when the
+ *  last subscriber leaves. */
+void tui_raw_input_unsubscribe(tui_raw_input_cb_t cb);
 
 /* ========================================================================
  * KEY BINDINGS

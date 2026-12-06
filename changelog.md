@@ -12,6 +12,119 @@ release. For the current feature set see [`readme.md`](readme.md), for the
 grouped history and future direction see [`roadmap.md`](roadmap.md), and for
 open bugs see [`bugs.md`](bugs.md).
 
+## [v1.7.0] - 2026-11-28 (in progress, board-free RC)
+
+> **Phase 0 only so far.** Version frozen at v1.7.0 with ESP-IDF v5.5.6.
+> No hardware result is claimed; all passes below are host/static pre-gates
+> (`harness.md` 0/2.2). Browser, graphics and feature tracks run in
+> isolated worktrees and are integrated in later increments.
+
+### Added
+- `tools/config_yaml_gate.py`: parses `p4minishell_config.yaml`, rejects
+  duplicate keys, checks `config_version` against `P4_CONFIG_VERSION_*` and
+  flags stale `P4MiniShell/vX.Y.Z` stamps. Five red canaries; wired into CI
+  and `host_all_gates.py`.
+- `green_guard.py`: rejects tautological C/Unity assertions
+  (`TEST_ASSERT_TRUE(1)`, `TEST_ASSERT_EQUAL(x, x)`) with a red canary.
+- **Browser transport honesty (arbitrary URLs).** `networking_http_result_t`
+  carries the effective URL, Content-Encoding and redirect count; the redirect
+  cap is 6. `browser <url>` now uses the post-redirect URL as the render/link
+  base, sends browser-like Accept headers, rejects compressed bodies, applies a
+  MIME/charset gate (UTF-8/Latin-1/CP1252), renders bounded HTTP error pages,
+  fails on zero renderable cells, honours `<base href>`, fetches bounded
+  external scripts/stylesheets, and supports explicit `browser form <id>` POST.
+  A pure `browser_verdict.h` emits exactly 12 `browser.open.*` lines; a host
+  gate compiles it with `-Werror` and 6 red canaries prove the contract.
+- **DOM/CSS/render fidelity.** One parser now stores rel/action/method/name and
+  srcset/sizes/data-src/lazy; the C1 remap has one exported table; CSS skips
+  at-rule bodies without corrupting later rules and holds 96 rules; tables are
+  16x8/128 B with rowspan and explicit drop counters; nested lists, textarea
+  and cap counters replace silent truncation. All new state is host-testable.
+- **Seven synthetic common-webpage fixtures** (docs, news, search, product,
+  login, dashboard, blog) in all four independent proof layers: 16 webapp
+  fixtures / 1040 assertions, 15 real-render browser fixtures / 836 assertions,
+  12 proof PNGs, 14 visual proofs and 84 browser red canaries. Eight transport
+  failure emission cases prove an honest rejection is never a false green.
+- **Richer graphics without a second renderer.** 4x4 ordered dithering into
+  the one DOS palette for cell overlays, 8-stop 24-bit gradients, Q10 alpha and
+  bilinear scaled sprites all go through the one `gfx_surface` raster path.
+  `gfx gradientstops|compositeq|dither`, `/smooth` blits and the `RICH.BAT`
+  flagship demo ship; 7 new Unity cases and 48 host canaries.
+
+- **QuickJS on the host (real scripts).** One pure engine tier lets a new
+  `host_js.elf` run inline scripts, click handlers, repeating timers and canvas
+  rasterization in CI; 12 assertions and 11 red canaries. Firmware gains repeating
+  `setInterval`, one Promise `fetch`, single-fire document listeners and the
+  missing Canvas 2D methods on the ONE rasterizer.
+- **PIM completion.** Contacts/tasks on the one db store, `pim today` merging
+  alarm/cal/tasks/notes into one DOS panel, and CONTACTS/TASKS/TODAY batch apps;
+  host gate 18 checks + 6 canaries.
+- **Platform/MCP/power/USB.** MCP sends one Bearer header through the existing
+  networking caller-header path via a new additive `networking_http_request_ex`
+  seam; `mcp status` reports presence only. Extended power-wake, USB MSC host
+  state model and MCP host gates add 263 checks and 30 canaries; physical USB
+  attach is an explicit SKIP, never a fake PASS.
+- **Spreadsheet/calculator.** A1 refs and bounded recalculation through the ONE
+  calc evaluator, `#CYCLE!`/`#VALUE!` cells, SHEET and CALC DOS apps, and a host
+  gate with 70 assertions and 15 canaries. Apps gate is now 37 apps / 1060
+  assertions / 58 honest SKIPs.
+- **Stub cleanup.** `cas_from_string`/`cas_find_node_at`/bounded Taylor series
+  and small linear-system solving, a real ZIP writer through the ONE zip core,
+  all missing ANSI math render node kinds, and an honest "not implemented"
+  LVGL math path. Two latent CAS memory/negation bugs were fixed; 156 host
+  checks and 5 canaries. The duplicate `command.h` math declarations are gone.
+- **DOM event dispatch.** `dom_dispatch_event` now calls the one registered
+  hook once per event (inline handler + document listeners in one call); the
+  host Unity expectation was updated accordingly.
+- **Mode 13h-style indexed canvas inside the DOS UI.** `gfx vga` adds one
+  320x200 8bpp VRAM plane and one 256-entry palette (slots 0-15 = fixed CGA,
+  16-255 = the existing 6x6x6 cube/gray ramp) to the ONE RGB565 surface and
+  raster path. Shadow diff and VSYNC staged present are reused unchanged;
+  palette writes force a full refresh. Scale is computed dynamically from
+  BOARD_CFG_LCD_WIDTH/HEIGHT for current and future boards.
+- **All app surfaces can opt in.** Batch apps use `[M-VGA-*]` markers and
+  APPLIB :vga-panel; browser `browser live|vga`, video /vga, gfx3d vga,
+  modal/image /vga, editor preview, EPUB art and TUI `draw vga` use the ONE
+  shared quantiser/palette. The 80x25 DOS identity of every app is preserved.
+- **Browser substantially improved.** Responsive `srcset`/`sizes`/<picture>/
+  lazy candidates are actually selected, intrinsic sizes are fitted, PSRAM
+  caps are probed, `browser live <url>` is a named board-only opt-in with
+  explicit refusal reasons, and images/backgrounds/canvas can be presented
+  in the 256-colour canvas while text cells stay DOS.
+- **Indexed proof family.** A separate gate commits the raw index digest,
+  256 palette entries and 17 red canaries without weakening the DOS identity
+  proofs.
+### Changed
+- ESP-IDF baseline v5.5.5 -> v5.5.6 in CI containers, toolchain examples,
+  `sdkconfig*`, host tools, C6 lock file and current-state doc stamps.
+  Historical changelog entries keep their original version.
+- Version v1.6.0 -> v1.7.0 in config macros/YAML and current-state docs.
+
+### Fixed
+- `p4minishell_config.yaml` did not parse (`blitmany_max`/`font_extended`
+  indentation); removed a duplicate `host_defer_peer` key and a phantom
+  `epub:` AP section with no matching config macros; updated stale version,
+  boot-banner and User-Agent stamps.
+- Replaced eight tautological C tests in `test_chat.c`, `test_epub.c`,
+  `test_shell_history.c` and `test_wifi_state.c` with real assertions;
+  `test_epub.c` had also asserted chat config constants in an EPUB test.
+
+### Verified (host/static only)
+- `python tools/config_yaml_gate.py --check` and `--self-test`: PASS.
+- `python tools/green_guard.py --strict`: 850 tests, 0 errors, 0 warnings;
+  `--self-test`: PASS (14 canaries).
+- `python -m compileall tools apps`: clean.
+- CI now runs config/guard canaries, browser gate and visual proof gates.
+- Host Unity lane rebuilt from the v1.7 sources under IDF 5.5.5 (the local
+  install; CI uses the 5.5.6 container): **382 tests, 0 failures, 0 ignored**,
+  zero compiler warnings. `test_dom_event_dispatch_hook` was updated to the
+  corrected single-dispatch contract.
+- \host_all_gates.py\: **71 gates, 0 failures, 33 canaries**; host proofs only.
+- Full ESP-IDF 5.5.6 migration verified locally: firmware and test images for both boards build clean (only three benign Kconfig warnings from vendored esp_hosted); host Unity 382/0/0; all 69 host gates green.
+- The committed web baselines were re-checked against a freshly rebuilt
+  `host_webapp_render.elf` (19 fixtures / 1040 assertions, 15 browser fixtures /
+  836 assertions): no rebaseline was needed.
+
 ## [v1.6.0] - 2026-11-28
 
 > **DOS redesign + platform expansion.** Host pre-gates are green (49/49 gates,

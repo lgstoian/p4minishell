@@ -88,18 +88,25 @@ enum {
  *  byte stream needs three: header prefix, header suffix, payload. */
 #define NATIVE_PAY_SPANS_MAX       3u
 
-/** Required API set bits. Advisory to the future loader: they describe which
- *  applib facilities the payload expects, not a new execution surface. */
+/** Required API set bits. Advisory to the loader: they describe which
+ *  applib facilities the payload expects, not a new execution surface. Bit
+ *  values are frozen — new capabilities are appended, never inserted. The
+ *  INPUT bit is now supported (it was previously declared but unverified). */
 #define NATIVE_PAY_API_CONSOLE     (1u << 0)
 #define NATIVE_PAY_API_ENV         (1u << 1)
 #define NATIVE_PAY_API_STATE       (1u << 2)
-#define NATIVE_PAY_API_INPUT       (1u << 3)
+#define NATIVE_PAY_API_INPUT       (1u << 3)  /*< now supported */
 #define NATIVE_PAY_API_TUI         (1u << 4)
 #define NATIVE_PAY_API_MODAL       (1u << 5)
 #define NATIVE_PAY_API_DB          (1u << 6)
 #define NATIVE_PAY_API_TIME        (1u << 7)
 #define NATIVE_PAY_API_WEBAPP      (1u << 8)
-#define NATIVE_PAY_API_KNOWN_MASK  0x1FFu
+#define NATIVE_PAY_API_GFX         (1u << 9)
+#define NATIVE_PAY_API_AUDIO       (1u << 10)
+#define NATIVE_PAY_API_FS          (1u << 11)
+#define NATIVE_PAY_API_MEM         (1u << 12)
+#define NATIVE_PAY_API_TIME_US     (1u << 13)
+#define NATIVE_PAY_API_KNOWN_MASK  0x3FFFu
 
 /** Result codes. Zero only means "fully verified"; a missing verifier has its
  *  own code so a caller can never mistake degradation for a trust decision. */

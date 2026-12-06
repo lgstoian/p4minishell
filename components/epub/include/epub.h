@@ -37,6 +37,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
+#include "gfx.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -211,6 +212,17 @@ esp_err_t epub_render_chapter(const epub_handle_t *handle,
 esp_err_t epub_extract_resource(const epub_handle_t *handle,
                                 const char *href,
                                 const char *dest_path);
+
+/**
+ * Opt-in chapter-art panel: extract one image resource, decode it through the
+ * ONE imagefile decoder and quantise through gfx_vga_blit_rgb565() into a
+ * private 320x200 indexed canvas. Chapter text still goes through
+ * epub_render_chapter() and remains ANSI; nothing here changes it.
+ * @param out Indexed surface; caller owns it and releases it with
+ *            vga_adapter_free() (components/video).
+ */
+esp_err_t epub_render_chapter_art(const epub_handle_t *handle,
+                                  const char *href, gfx_surface_t *out);
 
 /* ------------------------------------------------------------------------- */
 /* Pure format core (unit-testable, no VFS)                                 */

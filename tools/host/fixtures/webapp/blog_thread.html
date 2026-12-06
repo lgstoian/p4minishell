@@ -1,0 +1,56 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Stoian Alexandru -->
+<!-- SPDX-License-Identifier: MIT -->
+<!--
+  Deterministic, project-authored synthetic common-webpage fixture. No third
+  party text is copied: every string below is original and offline. It is
+  rendered through the firmware's ONE dom_parse / CSS cascade / dom_render_tree
+  path by tools/host/main/host_webapp_render.c. No network, clock, randomness
+  or second renderer is involved.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BLOG</title>
+<style>
+  body { color: #cccccc; background-color: #0c0c0c; }
+  .bar { color: #f9f1a5; }
+  .dim { color: #767676; }
+  .ink { color: #f2f2f2; }
+  .cyan { color: #61d6d6; }
+  .tile { color: #61d6d6; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); }
+</style>
+</head>
+<body>
+<header><nav><a href="portal.html">Home</a> | <a href="dashboard.html">Dash</a> | <a href="article.html">Docs</a></nav></header>
+<main>
+<div class="screen">
+<span class="bar">┌─[P4.NET/BLOG.80COL]──────────────────────────────────────────────────────────┐<br></span>
+<span class="bar">├─Address:http://p4.local/blog_thread.html─────────────────────────────────────┤<br></span>
+<span class="bar">│ THREAD: ONE RENDERER                                                         │<br></span>
+<span class="bar">│ ┌─  POSTS 1-3  ────────────────────────────────────────────────────────────┐ │<br></span>
+<span class="bar">│ ada    The grid is the interface.                                            │<br></span>
+<span class="bar">│ bob    Agreed: one cascade, one pass.                                        │<br></span>
+<span class="bar">│ cy     A 1990s face on modern markup.                                        │<br></span>
+<span class="bar">│ └──────────────────────────────────────────────────────────────────────────┘ │<br></span>
+<img src="avatar-missing.bmp" alt="avatar unavailable">
+<span class="dim"><br></span>
+<a href="article.html">Reply</a> <a href="portal.html">Board</a><br>
+<button id="act" onclick="act()">OK</button><br>
+<span class="bar">│ STATUS Open | 3 posts | offline                                              │<br></span>
+<span class="bar">├─READY | thread | 2 links | F1 help───────────────────────────────────────────┤<br></span>
+<span class="bar">└──────────────────────────────────────────────────────────────────────────────┘<br></span>
+</div>
+</main>
+<footer>P4 NET - synthetic common-webpage fixture - host proof only</footer>
+<script>
+function act() {{
+  var r = document.getElementById('result');
+  if (r) r.textContent = 'RESULT: OK';
+}}
+setTimeout(function () {{ document.title = 'ready'; }}, 0);
+Promise.resolve().then(function () {{ document.title += ':micro'; }});
+</script>
+</body>
+</html>

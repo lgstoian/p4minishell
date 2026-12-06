@@ -4,7 +4,7 @@
  */
 /**
  * @file pim_commands.c
- * @brief `pim` — serial CardDAV-lite sync over the shared transfer engine.
+ * @brief `pim` — sync front door plus db-backed records and the agenda view.
  *
  * `pim get` renders vCard/iCalendar with sync identity (UID/REV/DTSTAMP)
  * and streams it as one PIMX frame through serial_xfer_stream_buffer (the
@@ -40,6 +40,8 @@ static void shell_command_pim_usage(void)
     shell_print_usage("Usage: pim get db <name> | pim get alarms");
     shell_print_usage("       pim put db <name> <size> [/crc] | pim put alarms <size> [/crc]");
     shell_print_usage("       pim net <pull|push|sync> <url> <user> <db> [/p:<pass>]");
+    shell_print_usage("       pim init | pim contact <add|list|get|update|del> ...");
+    shell_print_usage("       pim task <add|list|get|update|done|del> ... | pim today");
 }
 
 /* ========================================================================
@@ -675,6 +677,350 @@ static int pim_net_command(int argc, char **argv)
     return rc;
 }
 
+/* ========================================================================
+ * pim records / agenda — batch front doors over components/pim
+ *
+ * The apps (CONTACTS.BAT, TASKS.BAT, TODAY.BAT) call these verbs. They are
+ * thin: option parsing, printing and ERRORLEVEL only; all storage logic is
+ * the one db-backed implementation in components/pim. ERRORLEVEL 0 ok,
+ * 1 not found / empty, 2 usage or I/O.
+ * ======================================================================== */
+
+#define PIM_CMD_LIST_MAX 64
+
+/** Find a `/key:value` option (case-insensitive key, value may be empty). */
+static bool pim_cmd_option(int argc, char **argv, const char *key,
+                           char *out, size_t out_size)
+{
+    size_t n = strlen(key);
+    int i;
+
+    out[0] = '\0';
+    for (i = 0; i < argc; i++) {
+        if (strncasecmp(argv[i], key, n) == 0) {
+            snprintf(out, out_size, "%s", argv[i] + n);
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Parse a positive decimal record id. */
+static bool pim_cmd_id(const char *text, uint32_t *out)
+{
+    char *end = NULL;
+    unsigned long value;
+
+    if (text == NULL || *text == '\0') {
+        return false;
+    }
+    value = strtoul(text, &end, 10);
+    if (end == text || *end != '\0' || value == 0) {
+        return false;
+    }
+    *out = (uint32_t)value;
+    return true;
+}
+
+static int pim_cmd_contact_write(int argc, char **argv, int name_idx,
+                                 uint32_t id, bool update)
+{
+    pim_contact_t contact;
+    uint32_t stored = id;
+    char value[128];
+    esp_err_t error;
+
+    if (name_idx >= argc || argv[name_idx][0] == '\0') {
+        shell_command_pim_usage();
+        return 2;
+    }
+    memset(&contact, 0, sizeof(contact));
+    snprintf(contact.name, sizeof(contact.name), "%s", argv[name_idx]);
+    if (pim_cmd_option(argc, argv, "/phone:", value, sizeof(value))) {
+        snprintf(contact.phone, sizeof(contact.phone), "%.*s",
+                 (int)sizeof(contact.phone) - 1, value);
+    }
+    if (pim_cmd_option(argc, argv, "/email:", value, sizeof(value))) {
+        snprintf(contact.email, sizeof(contact.email), "%.*s",
+                 (int)sizeof(contact.email) - 1, value);
+    }
+    if (pim_cmd_option(argc, argv, "/org:", value, sizeof(value))) {
+        snprintf(contact.org, sizeof(contact.org), "%.*s",
+                 (int)sizeof(contact.org) - 1, value);
+    }
+    if (pim_cmd_option(argc, argv, "/note:", value, sizeof(value))) {
+        snprintf(contact.note, sizeof(contact.note), "%.*s",
+                 (int)sizeof(contact.note) - 1, value);
+    }
+    if (update) {
+        error = pim_contact_update(id, &contact);
+    } else {
+        error = pim_contact_add(&contact, &stored);
+    }
+    if (error != ESP_OK) {
+        shell_print_error("pim: contact %s failed (%s)",
+                          update ? "update" : "add", esp_err_to_name(error));
+        return error == ESP_ERR_NOT_FOUND ? 1 : 2;
+    }
+    shell_transcript_appendf("[M-PIM-CONTACT] id=%lu name=%s\n",
+                             (unsigned long)stored, contact.name);
+    shell_print_ok("pim: contact %s id=%lu", update ? "updated" : "added",
+                   (unsigned long)stored);
+    return 0;
+}
+
+static int pim_cmd_task_write(int argc, char **argv, int title_idx,
+                              uint32_t id, bool update)
+{
+    pim_task_t task;
+    uint32_t stored = id;
+    char value[128];
+    esp_err_t error;
+
+    if (title_idx >= argc || argv[title_idx][0] == '\0') {
+        shell_command_pim_usage();
+        return 2;
+    }
+    memset(&task, 0, sizeof(task));
+    snprintf(task.title, sizeof(task.title), "%s", argv[title_idx]);
+    if (pim_cmd_option(argc, argv, "/due:", value, sizeof(value))) {
+        snprintf(task.due, sizeof(task.due), "%.*s",
+                 (int)sizeof(task.due) - 1, value);
+    }
+    if (pim_cmd_option(argc, argv, "/pri:", value, sizeof(value))) {
+        unsigned long pri = strtoul(value, NULL, 10);
+        if (pri > 9) {
+            shell_print_error("pim: priority must be 0..9");
+            return 2;
+        }
+        task.priority = (uint8_t)pri;
+    }
+    if (update && pim_cmd_option(argc, argv, "/done:", value, sizeof(value))) {
+        task.done = (strcmp(value, "1") == 0);
+    }
+    if (update) {
+        error = pim_task_update(id, &task);
+    } else {
+        error = pim_task_add(&task, &stored);
+    }
+    if (error != ESP_OK) {
+        shell_print_error("pim: task %s failed (%s)",
+                          update ? "update" : "add", esp_err_to_name(error));
+        return error == ESP_ERR_NOT_FOUND ? 1 : 2;
+    }
+    shell_transcript_appendf("[M-PIM-TASK] id=%lu title=%s\n",
+                             (unsigned long)stored, task.title);
+    shell_print_ok("pim: task %s id=%lu", update ? "updated" : "added",
+                   (unsigned long)stored);
+    return 0;
+}
+
+static int pim_cmd_contact_list(void)
+{
+    pim_contact_t *items;
+    int count = 0;
+    int i;
+    esp_err_t error;
+
+    items = calloc(PIM_CMD_LIST_MAX, sizeof(*items));
+    if (items == NULL) {
+        return 2;
+    }
+    error = pim_contact_list(items, PIM_CMD_LIST_MAX, &count);
+    if (error != ESP_OK) {
+        free(items);
+        shell_print_error("pim: cannot list contacts (%s)", esp_err_to_name(error));
+        return 2;
+    }
+    for (i = 0; i < count; i++) {
+        shell_transcript_appendf("[M-PIM-CONTACT] id=%lu name=%s phone=%s email=%s\n",
+                                 (unsigned long)items[i].id, items[i].name,
+                                 items[i].phone, items[i].email);
+    }
+    free(items);
+    shell_print_ok("pim: %d contact(s)", count);
+    return count > 0 ? 0 : 1;
+}
+
+static int pim_cmd_task_list(void)
+{
+    pim_task_t *items;
+    int count = 0;
+    int i;
+    esp_err_t error;
+
+    items = calloc(PIM_CMD_LIST_MAX, sizeof(*items));
+    if (items == NULL) {
+        return 2;
+    }
+    error = pim_task_list(items, PIM_CMD_LIST_MAX, &count);
+    if (error != ESP_OK) {
+        free(items);
+        shell_print_error("pim: cannot list tasks (%s)", esp_err_to_name(error));
+        return 2;
+    }
+    for (i = 0; i < count; i++) {
+        shell_transcript_appendf("[M-PIM-TASK] id=%lu title=%s due=%s pri=%u done=%u\n",
+                                 (unsigned long)items[i].id, items[i].title,
+                                 items[i].due, (unsigned)items[i].priority,
+                                 items[i].done ? 1u : 0u);
+    }
+    free(items);
+    shell_print_ok("pim: %d task(s)", count);
+    return count > 0 ? 0 : 1;
+}
+
+/** Flip a task's done flag without losing its other fields. */
+static int pim_cmd_task_done(uint32_t id, bool done)
+{
+    pim_task_t task;
+    esp_err_t error;
+
+    error = pim_task_get(id, &task);
+    if (error == ESP_ERR_NOT_FOUND) {
+        shell_print_error("pim: no task %lu", (unsigned long)id);
+        return 1;
+    }
+    if (error != ESP_OK) {
+        shell_print_error("pim: cannot read task %lu", (unsigned long)id);
+        return 2;
+    }
+    task.done = done;
+    error = pim_task_update(id, &task);
+    if (error != ESP_OK) {
+        shell_print_error("pim: cannot update task %lu", (unsigned long)id);
+        return 2;
+    }
+    shell_transcript_appendf("[M-PIM-TASK] id=%lu title=%s done=%u\n",
+                             (unsigned long)id, task.title, done ? 1u : 0u);
+    return 0;
+}
+
+static int pim_cmd_today(void)
+{
+    size_t cap = 4096;
+    char *text = malloc(cap);
+    esp_err_t error;
+
+    if (text == NULL) {
+        return 2;
+    }
+    error = pim_today_text(text, cap);
+    if (error != ESP_OK) {
+        free(text);
+        shell_print_error("pim: cannot build today view (%s)", esp_err_to_name(error));
+        return 2;
+    }
+    shell_transcript_appendf("%s", text);
+    free(text);
+    return 0;
+}
+
+/** `pim contact <op> ...` / `pim task <op> ...` / `pim today` / `pim init`. */
+static int pim_cmd_records(int argc, char **argv)
+{
+    const char *group = argv[1];
+    const char *op = (argc > 2) ? argv[2] : "";
+    uint32_t id = 0;
+
+    if (shell_text_equals_ignore_case(group, "init")) {
+        esp_err_t error = pim_store_ensure();
+        if (error != ESP_OK) {
+            shell_print_error("pim: store init failed (%s)", esp_err_to_name(error));
+            return 2;
+        }
+        shell_print_ok("pim: store ready");
+        return 0;
+    }
+    if (shell_text_equals_ignore_case(group, "today")) {
+        return pim_cmd_today();
+    }
+    if (!shell_text_equals_ignore_case(group, "contact") &&
+        !shell_text_equals_ignore_case(group, "task")) {
+        shell_command_pim_usage();
+        return 2;
+    }
+
+    if (shell_text_equals_ignore_case(op, "list")) {
+        return shell_text_equals_ignore_case(group, "contact")
+               ? pim_cmd_contact_list() : pim_cmd_task_list();
+    }
+    if (shell_text_equals_ignore_case(op, "add")) {
+        return shell_text_equals_ignore_case(group, "contact")
+               ? pim_cmd_contact_write(argc, argv, 3, 0, false)
+               : pim_cmd_task_write(argc, argv, 3, 0, false);
+    }
+    if (shell_text_equals_ignore_case(op, "get")) {
+        pim_contact_t contact;
+        pim_task_t task;
+        esp_err_t error;
+
+        if (argc < 4 || !pim_cmd_id(argv[3], &id)) {
+            shell_command_pim_usage();
+            return 2;
+        }
+        if (shell_text_equals_ignore_case(group, "contact")) {
+            error = pim_contact_get(id, &contact);
+            if (error != ESP_OK) {
+                shell_print_error("pim: no contact %lu", (unsigned long)id);
+                return 1;
+            }
+            shell_transcript_appendf("[M-PIM-CONTACT] id=%lu name=%s phone=%s\n",
+                                     (unsigned long)id, contact.name, contact.phone);
+        } else {
+            error = pim_task_get(id, &task);
+            if (error != ESP_OK) {
+                shell_print_error("pim: no task %lu", (unsigned long)id);
+                return 1;
+            }
+            shell_transcript_appendf("[M-PIM-TASK] id=%lu title=%s due=%s done=%u\n",
+                                     (unsigned long)id, task.title, task.due,
+                                     task.done ? 1u : 0u);
+        }
+        return 0;
+    }
+    if (shell_text_equals_ignore_case(op, "update")) {
+        if (argc < 5 || !pim_cmd_id(argv[3], &id)) {
+            shell_command_pim_usage();
+            return 2;
+        }
+        return shell_text_equals_ignore_case(group, "contact")
+               ? pim_cmd_contact_write(argc, argv, 4, id, true)
+               : pim_cmd_task_write(argc, argv, 4, id, true);
+    }
+    if (shell_text_equals_ignore_case(op, "done") &&
+        shell_text_equals_ignore_case(group, "task")) {
+        if (argc < 5 || !pim_cmd_id(argv[3], &id)) {
+            shell_command_pim_usage();
+            return 2;
+        }
+        if (strcmp(argv[4], "1") != 0 && strcmp(argv[4], "0") != 0) {
+            shell_print_error("pim: done must be 0 or 1");
+            return 2;
+        }
+        return pim_cmd_task_done(id, strcmp(argv[4], "1") == 0);
+    }
+    if (shell_text_equals_ignore_case(op, "del")) {
+        esp_err_t error;
+
+        if (argc < 4 || !pim_cmd_id(argv[3], &id)) {
+            shell_command_pim_usage();
+            return 2;
+        }
+        error = shell_text_equals_ignore_case(group, "contact")
+                ? pim_contact_del(id, true) : pim_task_del(id, true);
+        if (error != ESP_OK) {
+            shell_print_error("pim: cannot delete %lu (%s)",
+                              (unsigned long)id, esp_err_to_name(error));
+            return 1;
+        }
+        shell_transcript_appendf("[M-PIM-DEL] id=%lu\n", (unsigned long)id);
+        return 0;
+    }
+    shell_command_pim_usage();
+    return 2;
+}
+
 int shell_command_pim(int argc, char **argv)
 {
     bool alarms = false;
@@ -683,6 +1029,15 @@ int shell_command_pim(int argc, char **argv)
     bool verify_crc = false;
     char *end = NULL;
 
+    /* Records/agenda front doors (including the two-arg `pim today|init`)
+     * are dispatched before the sync-form argc check. */
+    if (argc >= 2 &&
+        (shell_text_equals_ignore_case(argv[1], "today") ||
+         shell_text_equals_ignore_case(argv[1], "init") ||
+         shell_text_equals_ignore_case(argv[1], "contact") ||
+         shell_text_equals_ignore_case(argv[1], "task"))) {
+        return pim_cmd_records(argc, argv);
+    }
     if (argc < 3) {
         shell_command_pim_usage();
         return 2;

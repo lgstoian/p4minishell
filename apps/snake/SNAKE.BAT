@@ -44,6 +44,8 @@ set /a FOOT2=%FOOT%+2 > NUL
 draw box 1 2 %TUICOLS% %SH% double "SNAKE ★"
 set DOS_THEME=green
 echo [M-DOS-SNAKE] screen=SNAKE-ARENA panels=2 head="SNAKE" theme=green bars=0 table=N spark=0 status=Y
+rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel SNAKE
 gosub %APPROOT%/APPLIB.BAT::statusbar 23 "score=%score%  len=%len%" "wasd move  p snap  q quit"
 set dir=1
 set dc=d

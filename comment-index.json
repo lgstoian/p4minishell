@@ -497,6 +497,7 @@
         "filetype",
         "markdown",
         "modal",
+        "video",
         "p4heap",
         "espressif__esp_lvgl_port",
         "lvgl__lvgl"
@@ -543,6 +544,9 @@
         "storage",
         "strutil",
         "markdown",
+        "imagefile",
+        "video",
+        "gfx",
         "PRIV_REQUIRES",
         "expat",
         "zlib"
@@ -611,16 +615,18 @@
       "header": "components/gfx/gfx.h",
       "layer": "leaf",
       "path": "components/gfx",
-      "provides": "RGB565 raster, BMP parser/decoder, scaling, 8x8 font",
+      "provides": "RGB565 raster, BMP parser/decoder, scaling, 8x8 font,",
       "requires": [
-        "p4heap"
+        "p4heap",
+        "ansi"
       ],
       "rules": [
         "ai-context.md#image-support-rules"
       ],
       "status": "stable",
       "tests": [
-        "test/main/test_gfx.c"
+        "test/main/test_gfx.c",
+        "tools/gfx_toolkit_test.py"
       ]
     },
     "gfx3d": {
@@ -669,6 +675,7 @@
       "path": "components/imagefile",
       "provides": "decode BMP/PNG/JPEG bytes to a scaled RGB565 gfx surface",
       "requires": [
+        "ansi",
         "gfx",
         "imgdec",
         "p4heap"
@@ -742,6 +749,7 @@
       "requires": [
         "shell",
         "batch",
+        "applib",
         "storage",
         "markdown",
         "gfx",
@@ -840,7 +848,7 @@
       "header": "components/markdown/markdown.h",
       "layer": "leaf",
       "path": "components/markdown",
-      "provides": "Markdown/HTML renderers, DOM, CSS, print paginator",
+      "provides": "Markdown/HTML renderers, DOM, CSS, pure image selection, render-cap counters, print paginator",
       "requires": [
         "esp_system",
         "ansi",
@@ -883,7 +891,7 @@
       "header": "components/mcp/include/mcp.h",
       "layer": "leaf",
       "path": "components/mcp",
-      "provides": "MCP (Model Context Protocol) JSON-RPC client: initialize, tools/list, tools/call",
+      "provides": "MCP JSON-RPC client: initialize, tools/list, tools/call, bearer header construction",
       "requires": [
         "networking",
         "json",
@@ -922,6 +930,8 @@
         "font",
         "gfx",
         "imgdec",
+        "imagefile",
+        "video",
         "p4heap",
         "strutil"
       ],
@@ -947,7 +957,8 @@
       ],
       "status": "experimental",
       "tests": [
-        "test/main/test_native_exec.c"
+        "test/main/test_native_exec.c",
+        "tools/host_native_api_gate.py"
       ]
     },
     "nativepay": {
@@ -993,16 +1004,18 @@
         "pim",
         "portal",
         "storage",
-        "strutil"
+        "strutil",
+        "usb"
       ],
       "rules": [
         "ai-context.md#module-layering-rules"
       ],
-      "status": "stable",
+      "status": "experimental",
       "tests": [
         "test/main/test_wifi_state.c",
         "test/main/test_netsvc.c",
-        "test/main/test_tcpterm.c"
+        "test/main/test_tcpterm.c",
+        "test/main/test_httpget.c"
       ]
     },
     "p4heap": {
@@ -1023,7 +1036,7 @@
       "header": "components/pim/pim.h",
       "layer": "leaf",
       "path": "components/pim",
-      "provides": "vCard/iCalendar codecs + sync identity/merge",
+      "provides": "vCard/iCalendar codecs, sync merge, PIM records + agenda today view",
       "requires": [
         "db",
         "alarm",
@@ -1305,6 +1318,7 @@
       "provides": "USB host: MSC/HID/CDC + userial",
       "requires": [
         "ansi",
+        "applib",
         "audio",
         "display",
         "strutil",

@@ -533,6 +533,23 @@ def self_test() -> int:
     duplicates = check_distinct({"a.png": sig, "b.png": sig})
     checks["red: two identical apps rejected"] = bool(duplicates)
 
+    # The opt-in VGA panel is not part of the DOS cell grid. Its marker
+    # contract lives in host_apps_gate; a fake success or a wrong scene token
+    # must never satisfy it, even when the cell proof is otherwise honest.
+    ag = load_apps_gate()
+    vs, vsc, vd = ag.vga_markers("CANARY")
+    try:
+        ag.check_vga_transcript([vd], "CANARY", "CANARY")
+        checks["red: fake VGA success rejected"] = False
+    except ag.GateError:
+        checks["red: fake VGA success rejected"] = True
+    try:
+        ag.check_vga_transcript([vs, vsc + " bogus-token", vd],
+                                "CANARY", "CANARY")
+        checks["red: wrong VGA token rejected"] = False
+    except ag.GateError:
+        checks["red: wrong VGA token rejected"] = True
+
     # The cell report parser must reject a grid with no colour runs.
     htg = load_tui_gate()
     try:
