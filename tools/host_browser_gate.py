@@ -50,6 +50,7 @@ import argparse
 import importlib.util
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -95,7 +96,14 @@ FIXTURES: Tuple[str, ...] = (
     "wiki_esp32.html", "portal.html", "dashboard.html",
     "article.html", "form.html",
 ) + COMMON_WEB_FIXTURES
-SHOWCASE = frozenset(FIXTURES[1:])
+# Strict XML / XHTML proofs: one Expat tokenizer, no tag-soup repair. The
+# malformed canary is a red canary for the parser's honest rejection.
+XML_FIXTURES: Tuple[str, ...] = (
+    "xml_wellformed.xhtml", "xml_namespaces.xml", "xml_malformed.xhtml",
+)
+XML_MALFORMED = frozenset(("xml_malformed.xhtml",))
+FIXTURES = FIXTURES + XML_FIXTURES
+SHOWCASE = frozenset(FIXTURES[1:]) - XML_MALFORMED
 
 # Exact canonical emission of the ONE shipped host renderer, captured from a
 # real run (not authored here). Regenerate with --print-baselines if the
@@ -1009,6 +1017,189 @@ BASELINES = {
         'webapp.canvas id=vga w=64 h=8 pixel0=ff5555ff pixel1=55ffffff grad0=ff0000ff grad1=0000ffff round_corner=00 round_centre=ff shadow=ff0000ff',
         'webapp.render.end fixture=canvas_vga.html rows=25 runs=25',
     ],
+    # XML / XHTML: the strict Expat parser path (components/markdown/dom_xml.c),
+    # captured from the same real renderer. The malformed canary proves the gate
+    # can see an honest well-formedness rejection.
+    'xml_wellformed.xhtml': [
+        'webapp.image kind=img src=esp32-module.bmp state=resized native=64x8 fit=32x2 alt=module',
+        'webapp.render.begin fixture=xml_wellformed.xhtml cols=80 rows=25',
+        'tui.dump cols=80 from=1 to=25',
+        '001|',
+        '001@1-80:7',
+        '002|XML & XHTML',
+        '002@1-11:12 12-80:7',
+        '003|===========',
+        '003@1-11:12 12-80:7',
+        '004|',
+        '004@1-80:7',
+        '005|Entities: <tag>A&"done".',
+        '005@1-24:11 25-80:7',
+        '006|',
+        '006@1-80:7',
+        '007|Self-closed image: +--------------------------------+',
+        '007@1-53:16 54-80:7',
+        '008||..=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-|',
+        '008@1-1:16 2-3:0 4-33:8 34-34:16 35-80:7',
+        '009||.........-  .........  .........|',
+        '009@1-1:16 2-10:0 11-11:8 12-13:0 14-22:8 23-24:0 25-25:8 26-33:0 34-34:16 35-80:7',
+        '010|+--------------------------------+',
+        '010@1-34:16 35-80:7',
+        '011|',
+        '011@1-80:7',
+        '012|',
+        '012@1-80:7',
+        '013|  if (a < b) { x(); }',
+        '013@1-2:7 3-21:15 22-80:7',
+        '014|',
+        '014@1-80:7',
+        '015|Namespace URI: http://www.w3.org/1999/xhtml',
+        '015@1-43:16 44-80:7',
+        '016|',
+        '016@1-80:7',
+        '017|',
+        '017@1-80:7',
+        '018|  - One parser for HTML and XML',
+        '018@1-2:7 3-31:16 32-80:7',
+        '019|  - One DOM for both',
+        '019@1-2:7 3-20:16 21-80:7',
+        '020|  - One renderer for both',
+        '020@1-2:7 3-25:16 26-80:7',
+        '021|  - No tag-soup repair',
+        '021@1-2:7 3-22:16 23-80:7',
+        '022|  - Namespaces resolved',
+        '022@1-2:7 3-23:16 24-80:7',
+        '023|',
+        '023@1-80:7',
+        '024|  | Strict input, honest errors.',
+        '024@1-2:7 3-32:8 33-80:7',
+        '025|',
+        '025@1-80:7',
+        'tui.dump.end',
+        'webapp.meta semantic=0 controls=0 grids=0 canvases=0',
+        'webapp.events handlers=0',
+        'webapp.cascade h1_color=h1 spec=0.0.1 imp=0 order=0 fg=12',
+        'webapp.entity &amp;=0026/5 &reg=00AE/4 &#x41;=0041/6 &#1114112;=FFFD/10 &#x80;=20AC/6 &hellip;=2026/8',
+        'webapp.xml ok=1 ns=2',
+        'webapp.render.end fixture=xml_wellformed.xhtml rows=25 runs=25',
+    ],
+    'xml_namespaces.xml': [
+        'webapp.render.begin fixture=xml_namespaces.xml cols=80 rows=25',
+        'tui.dump cols=80 from=1 to=25',
+        '001|',
+        '001@1-80:7',
+        '002|Namespaced Feed & Chains',
+        '002@1-24:15 25-80:7',
+        '003|========================',
+        '003@1-24:15 25-80:7',
+        '004|',
+        '004@1-80:7',
+        '005|Entities: <tag>A&"done".',
+        '005@1-24:16 25-80:7',
+        '006|3',
+        '006@1-1:16 2-80:7',
+        '007|Numeric: ABC predefined: &<>.',
+        '007@1-29:16 30-80:7',
+        '008|',
+        '008@1-80:7',
+        '009|',
+        '009@1-80:7',
+        '010|  - Namespace resolved to a URI',
+        '010@1-2:7 3-31:16 32-80:7',
+        '011|  - Prefix kept in the qname',
+        '011@1-2:7 3-28:16 29-80:7',
+        '012|  - CDATA preserved',
+        '012@1-2:7 3-19:16 20-80:7',
+        '013|  - No tag-soup repair',
+        '013@1-2:7 3-22:16 23-80:7',
+        '014|',
+        '014@1-80:7',
+        '015|  a < b && c > d',
+        '015@1-2:7 3-16:15 17-80:7',
+        '016|',
+        '016@1-80:7',
+        '017|  | Strict input, honest errors.',
+        '017@1-2:7 3-32:8 33-80:7',
+        '018|',
+        '018@1-80:7',
+        '019|The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor',
+        '019@1-80:16',
+        '020|jugs.',
+        '020@1-5:16 6-80:7',
+        '021|',
+        '021@1-80:7',
+        '022|Second paragraph: how vexingly quick daft zebras jump. Digits 0123456789.',
+        '022@1-73:16 74-80:7',
+        '023|',
+        '023@1-80:7',
+        '024|',
+        '024@1-80:7',
+        '025|',
+        '025@1-80:7',
+        'tui.dump.end',
+        'webapp.meta semantic=0 controls=0 grids=0 canvases=0',
+        'webapp.events handlers=0',
+        'webapp.entity &amp;=0026/5 &reg=00AE/4 &#x41;=0041/6 &#1114112;=FFFD/10 &#x80;=20AC/6 &hellip;=2026/8',
+        'webapp.xml ok=1 ns=2',
+        'webapp.render.end fixture=xml_namespaces.xml rows=25 runs=25',
+    ],
+    'xml_malformed.xhtml': [
+        'webapp.render.begin fixture=xml_malformed.xhtml cols=80 rows=25',
+        'webapp.xml ok=0 reason=xml not well-formed: mismatched tag line=5 col=16',
+        'tui.dump cols=80 from=1 to=25',
+        '001|',
+        '001@1-80:7',
+        '002|',
+        '002@1-80:7',
+        '003|',
+        '003@1-80:7',
+        '004|',
+        '004@1-80:7',
+        '005|',
+        '005@1-80:7',
+        '006|',
+        '006@1-80:7',
+        '007|',
+        '007@1-80:7',
+        '008|',
+        '008@1-80:7',
+        '009|',
+        '009@1-80:7',
+        '010|',
+        '010@1-80:7',
+        '011|',
+        '011@1-80:7',
+        '012|',
+        '012@1-80:7',
+        '013|',
+        '013@1-80:7',
+        '014|',
+        '014@1-80:7',
+        '015|',
+        '015@1-80:7',
+        '016|',
+        '016@1-80:7',
+        '017|',
+        '017@1-80:7',
+        '018|',
+        '018@1-80:7',
+        '019|',
+        '019@1-80:7',
+        '020|',
+        '020@1-80:7',
+        '021|',
+        '021@1-80:7',
+        '022|',
+        '022@1-80:7',
+        '023|',
+        '023@1-80:7',
+        '024|',
+        '024@1-80:7',
+        '025|',
+        '025@1-80:7',
+        'tui.dump.end',
+        'webapp.render.end fixture=xml_malformed.xhtml rows=25 runs=25',
+    ],
+
 }
 
 RUN_ITEM_RE = re.compile(r"^(\d+)-(\d+):(\d+)$")
@@ -1026,12 +1217,15 @@ FG_BG = 16            # transparent/background: not an inked foreground
 # Static wiring facts (STATIC only: no runtime/device claim is made here).
 WIRING_PATHS = {
     "commands": ROOT / "components" / "command" / "browser_commands.c",
+    "engine": ROOT / "components" / "browser" / "src" / "browser_engine.c",
     "dom": ROOT / "components" / "markdown" / "dom_render.c",
+    "domxml": ROOT / "components" / "markdown" / "dom_xml.c",
     "tui": ROOT / "components" / "tui" / "tui.c",
     "modal": ROOT / "components" / "modal" / "modal_surf.h",
     "shell": ROOT / "components" / "command" / "command.c",
     "browserapi": ROOT / "components" / "browser" / "include" / "browser.h",
     "browsercache": ROOT / "components" / "browser" / "src" / "browser_cache.c",
+    "render": ROOT / "tools" / "host" / "main" / "host_webapp_render.c",
 }
 
 
@@ -1087,6 +1281,33 @@ def image_states(result) -> List[str]:
         if match is not None:
             states.append(match.group(3))
     return states
+
+
+def xml_fails(result, fixture: str) -> List[str]:
+    """Assert the strict XML path: a well-formed document rendered through the
+    ONE DOM/renderer, or a malformed document rejected with a specific reason
+    and no tag-soup repair. No second parser is involved on the host lane."""
+    fails: List[str] = []
+    xml_lines = [line for line in result.lines if line.startswith("webapp.xml ")]
+    if len(xml_lines) != 1:
+        fails.append("expected exactly one webapp.xml report, got %d" % len(xml_lines))
+        return fails
+    line = xml_lines[0]
+    if fixture in XML_MALFORMED:
+        if "webapp.xml ok=0" not in line:
+            fails.append("malformed XML was not rejected: %s" % line)
+        if "reason=xml not well-formed" not in line:
+            fails.append("malformed XML reason is not the strict-parser reason: %s" % line)
+        if "line=" not in line or "col=" not in line:
+            fails.append("malformed XML report lacks a line/column: %s" % line)
+        if any(text.strip() for text in result.rows.values()):
+            fails.append("malformed XML was repaired into page content")
+    else:
+        if "webapp.xml ok=1" not in line:
+            fails.append("well-formed XML was not accepted: %s" % line)
+        if "ns=" not in line:
+            fails.append("well-formed XML report lacks a namespace count: %s" % line)
+    return fails
 
 
 def shape_fails(result) -> List[str]:
@@ -1263,15 +1484,17 @@ def static_wiring_checks(sources: Optional[Dict[str, str]] = None
 
     require("STATIC dom_render emits put_link regions", "dom",
             r"c->ops->put_link\(")
-    require("STATIC browser installs put_link sink", "commands",
+    require("STATIC dom_render link-command seam exists", "dom",
+            r"->link_command\(")
+    require("STATIC browser installs put_link sink", "engine",
             r"ops\.put_link\s*=\s*browser_put_link")
-    require("STATIC browser_put_link reaches tui_link_register", "commands",
+    require("STATIC browser_put_link reaches tui_link_register", "engine",
             r"tui_link_register\(")
-    require("STATIC browser_init installs link callback", "commands",
+    require("STATIC browser_init installs link callback", "engine",
             r"tui_set_link_callback\(browser_link_run\)")
     require("STATIC tui hit-tests with scroll offset", "tui",
             r"tui_link_hit_test\(col,\s*s_scroll_offset\s*\+\s*row")
-    require("STATIC link command lookup exists", "commands",
+    require("STATIC link command lookup exists", "engine",
             r"tui_link_command_at\(")
     require("STATIC shell calls browser_init", "shell", r"browser_init\(\);")
 
@@ -1283,10 +1506,10 @@ def static_wiring_checks(sources: Optional[Dict[str, str]] = None
         window = "\n".join(lines[idx:idx + 5]) if idx is not None else ""
         sign = "-" if name == "PageUp" else ""
         ok = ("tui_viewport_scroll_by(%stui_viewport_get_page_rows())" % sign
-              in window and "browser_page_present()" in window)
+              in window and "browser_engine_repaint()" in window)
         evidence = ("browser_commands.c:%d" % (idx + 1)) if idx is not None \
             else "NOT FOUND"
-        checks.append(("STATIC %s uses %s + page-row scroll + present"
+        checks.append(("STATIC %s uses %s + page-row scroll + repaint"
                        % (name, constant), ok, evidence))
 
     for constant in ("MODAL_KEY_PAGE_UP", "MODAL_KEY_PAGE_DOWN"):
@@ -1295,7 +1518,7 @@ def static_wiring_checks(sources: Optional[Dict[str, str]] = None
 
     # Responsive/VGA/live wiring. STATIC only: this proves the one code path is
     # present in the shipped source; it claims no board or live-network result.
-    require("STATIC browser uses the one dom_image selector", "commands",
+    require("STATIC browser uses the one dom_image selector", "engine",
             r"dom_image_best_src\(")
     require("STATIC browser registers responsive source aliases", "browsercache",
             r"browser_image_alias_set\(")
@@ -1303,16 +1526,29 @@ def static_wiring_checks(sources: Optional[Dict[str, str]] = None
             r"browser_image_fetch_cap\(")
     require("STATIC browser vga verb exists", "commands",
             r"shell_text_equals_ignore_case\(argv\[1\], \"vga\"\)")
-    require("STATIC images and canvases share one gfx_vga blit", "commands",
+    require("STATIC images and canvases share one gfx_vga blit", "engine",
             r"browser_vga_blit_surface\(")
-    require("STATIC canvas snapshots use the same blit path", "commands",
+    require("STATIC canvas snapshots use the same blit path", "engine",
             r"browser_vga_blit_pixels\(")
-    require("STATIC VGA quantiser is gfx_vga_blit_rgb565", "commands",
+    require("STATIC VGA quantiser is gfx_vga_blit_rgb565", "engine",
             r"gfx_vga_blit_rgb565\(")
-    require("STATIC browser live opt-in exists", "commands",
+    require("STATIC browser live opt-in exists", "engine",
             r"browser_live_load\(")
-    require("STATIC live opt-in names the P4_WIFI_LIVE board gate", "commands",
+    require("STATIC live opt-in names the P4_WIFI_LIVE board gate", "engine",
             r"P4_WIFI_LIVE")
+
+    # XML / XHTML: one Expat tokenizer, strict (no repair), honest error page.
+    require("STATIC XML parser uses Expat", "domxml", r"XML_ParserCreate\(")
+    require("STATIC XML parser rejects malformed input", "domxml",
+            r"xml not well-formed")
+    require("STATIC XML namespaces are resolved", "domxml",
+            r"dom_ns_intern\(")
+    require("STATIC engine selects the XML parser", "engine",
+            r"dom_parse_xml\(")
+    require("STATIC engine emits the xml_not_well_formed reason", "engine",
+            r"BROWSER_REASON_XML_NOT_WELL_FORMED")
+    require("STATIC host renderer reports the DOM byte budget", "render",
+            r"webapp\.budget used=")
     return checks
 
 
@@ -1443,9 +1679,13 @@ def evaluate(raw: str, fixture: str) -> int:
     """One fixture: exact baseline + real emitted content contract."""
     result = parse(raw, fixture)
     hwg.compare_lines(result.lines, BASELINES[fixture], fixture)
-    fails = shape_fails(result)
-    fails += wiki_fails(result) if fixture == "wiki_esp32.html" \
-        else showcase_fails(result, fixture)
+    fails = [] if fixture in XML_MALFORMED else shape_fails(result)
+    if fixture in XML_FIXTURES:
+        fails += xml_fails(result, fixture)
+    elif fixture == "wiki_esp32.html":
+        fails += wiki_fails(result)
+    else:
+        fails += showcase_fails(result, fixture)
     if fixture in COMMON_WEB_FIXTURES:
         fails.extend(hwg.check_emission_order(raw, fixture))
         fails.extend(hwg.check_render_contract(raw, result))
@@ -1454,6 +1694,8 @@ def evaluate(raw: str, fixture: str) -> int:
     extra = 1 + len(REQUIRED_IMAGE_STATES.get(fixture, ()))
     if fixture in COMMON_WEB_FIXTURES:
         extra += 2  # forward-order + palette/inventory contract checks
+    if fixture in XML_FIXTURES:
+        extra += 1  # the webapp.xml verdict line
     return len(result.rows) + len(result.runs) + len(result.images) + extra
 
 
@@ -1468,6 +1710,58 @@ def renderer_output(renderer: Path, fixture: str) -> str:
                 continue
             raise
     raise GateError("cannot run renderer for %s" % fixture)
+
+
+def budget_check(used: int, limit: int) -> List[str]:
+    """Pure budget contract: the accounted bytes must respect the configured
+    limit, and a generated wide page must actually reach it (otherwise the
+    assertion proves nothing)."""
+    fails: List[str] = []
+    if limit <= 0:
+        fails.append("non-positive DOM byte limit %d" % limit)
+    if used < 0:
+        fails.append("negative DOM byte usage %d" % used)
+    if used > limit:
+        fails.append("DOM byte budget bypassed: used=%d limit=%d" % (used, limit))
+    if limit > 0 and used < limit // 2:
+        fails.append("wide page did not reach the budget: used=%d limit=%d"
+                     % (used, limit))
+    return fails
+
+
+def budget_assertions(renderer: Path) -> List[Tuple[str, bool, str]]:
+    """Generated wide page: prove the configured DOM byte budget is enforced.
+
+    The page has 5000 blocks, far more than the arena+fallback budget can
+    hold, so a parser that bypasses the limit (the old per-node calloc fallback)
+    would report an unbounded `used`. The real renderer reports the accounted
+    bytes through `dom_budget_used()`.
+    """
+    rows: List[Tuple[str, bool, str]] = []
+    with tempfile.TemporaryDirectory(prefix="p4-browser-budget-") as tmp:
+        fixture = Path(tmp) / "wide_budget.html"
+        with fixture.open("w", encoding="utf-8") as fh:
+            fh.write("<html><body><h1>Wide</h1>\n")
+            for i in range(5000):
+                fh.write("<p>%d</p>\n" % i)
+            fh.write("</body></html>\n")
+        raw = hwg.run_renderer(renderer, fixture, Path(tmp))
+    match = re.search(r"^webapp\.budget used=(\d+) limit=(\d+)$", raw, re.M)
+    if match is None:
+        rows.append(("wide page reports the DOM byte budget", False,
+                     "no webapp.budget line"))
+        return rows
+    used, limit = int(match.group(1)), int(match.group(2))
+    fails = budget_check(used, limit)
+    rows.append(("wide page reports the DOM byte budget", True,
+                 "used=%d limit=%d" % (used, limit)))
+    rows.append(("DOM byte budget is not bypassed", not fails,
+                 "used=%d limit=%d%s" % (used, limit,
+                                         "" if not fails else " (%s)" % fails[0])))
+    rows.append(("wide page actually reaches the budget",
+                 not any("did not reach" in item for item in fails),
+                 "used=%d limit=%d" % (used, limit)))
+    return rows
 
 
 def run_gate(renderer: Path) -> int:
@@ -1487,6 +1781,12 @@ def run_gate(renderer: Path) -> int:
         if not ok:
             raise GateError("broken wiring: %s (%s)" % (label, evidence))
     assertions += len(wiring)
+    budget = budget_assertions(renderer)
+    for label, ok, evidence in budget:
+        print("  [%s] %s (%s)" % ("PASS" if ok else "FAIL", label, evidence))
+        if not ok:
+            raise GateError("budget: %s (%s)" % (label, evidence))
+    assertions += len(budget)
     print("browser gate: %d fixture(s), %d assertion(s), %d static wiring "
           "check(s) -> OK" % (len(FIXTURES), assertions, len(wiring)))
     for track, status, evidence in cross_track_contracts():
@@ -1581,12 +1881,46 @@ def self_test() -> int:
                 checks, "PageDown")
 
     broken2 = dict(sources)
-    broken2["commands"] = sources["commands"].replace(
+    broken2["engine"] = sources["engine"].replace(
         "tui_link_register(x, y, w, h, url);", "")
     _expect_red("broken link-register wiring rejected",
                 lambda: [item for item in static_wiring_checks(broken2)
                          if not item[1]],
                 checks, "tui_link_register")
+
+    broken3 = dict(sources)
+    broken3["domxml"] = sources["domxml"].replace("XML_ParserCreate(NULL)", "")
+    _expect_red("broken XML tokenizer wiring rejected",
+                lambda: [item for item in static_wiring_checks(broken3)
+                         if not item[1]],
+                checks, "Expat")
+
+    broken4 = dict(sources)
+    broken4["render"] = sources["render"].replace("webapp.budget used=", "")
+    _expect_red("broken DOM budget report rejected",
+                lambda: [item for item in static_wiring_checks(broken4)
+                         if not item[1]],
+                checks, "budget")
+
+    malformed_raw = baseline_raw("xml_malformed.xhtml")
+    _expect_red("malformed XML accepted-as-ok rejected",
+                lambda: xml_fails(parse(
+                    malformed_raw.replace("webapp.xml ok=0",
+                                          "webapp.xml ok=1"),
+                    "xml_malformed.xhtml"), "xml_malformed.xhtml"),
+                checks, "not well-formed")
+    _expect_red("missing XML verdict rejected",
+                lambda: xml_fails(parse(
+                    malformed_raw.replace(
+                        "webapp.xml ok=0 reason=xml not well-formed: mismatched tag line=5 col=16",
+                        "webapp.other x=1"),
+                    "xml_malformed.xhtml"), "xml_malformed.xhtml"),
+                checks, "webapp.xml")
+
+    _expect_red("DOM budget bypass rejected",
+                lambda: budget_check(8000000, 4000000), checks, "bypassed")
+    _expect_red("wide page not reaching budget rejected",
+                lambda: budget_check(10, 4000000), checks, "did not reach")
 
 
     # Seven project-authored common-webpage fixtures: exact baselines in BOTH

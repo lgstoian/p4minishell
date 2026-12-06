@@ -54,6 +54,10 @@ set(EXTRA_COMPONENT_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/markdown
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/nativepay
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/nativeexec
+    # expat backs the ONE XML/XHTML parser in components/markdown/dom_xml.c.
+    # The managed component supports the linux target (its CMakeLists branches
+    # on IDF_TARGET != linux for the entropy probe).
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../managed_components/espressif__expat
 )
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)

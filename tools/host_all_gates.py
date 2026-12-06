@@ -211,6 +211,14 @@ GATES: Tuple[Gate, ...] = (
     Gate("browser_verdict_canary", "browser verdict canary",
          ("host_browser_verdict_gate.py", "--self-test"), "selftest",
          "missing/duplicate lines, blank success, missing reason, cap order"),
+    Gate("browser_app", "browser modal app chrome contract",
+         ("host_browser_app_gate.py", "--check"), "host",
+         "pure tui_frame scene (address/content/status + CP437 panel) and "
+         "modal/engine wiring; no board"),
+    Gate("browser_app_canary", "browser app gate canary",
+         ("host_browser_app_gate.py", "--self-test"), "selftest",
+         "missing panel, short bands, duplicate/colliding glyphs, no dirty rect, "
+         "abort_cancels tamper, unbounded tab table"),
     Gate("js", "QuickJS script/event/timer contract",
          ("host_js_gate.py", "--check"), "host",
          "real QuickJS host ELF: inline script, click dispatch, repeating timers "

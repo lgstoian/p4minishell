@@ -623,6 +623,9 @@
  *  the cell grid and link regions by memcpy - no fetch, parse or render. */
 #define P4_CONFIG_BROWSER_PAGE_CACHE_MAX        6
 
+/** Tabs kept by the browser modal app; each tab reuses the one page cache. */
+#define P4_CONFIG_BROWSER_TAB_MAX               8
+
 /** Arena block size for parsed DOM nodes (PSRAM). A page builds hundreds of
  *  ~3.6 KB nodes; handing them from a few large blocks keeps the heap out of it. */
 #define P4_CONFIG_DOM_ARENA_BLOCK_BYTES         (256 * 1024)
@@ -630,6 +633,9 @@
 /** Upper bound on arena memory per parsed document. Past it, nodes fall back to
  *  plain calloc so a pathological page still renders instead of failing. */
 #define P4_CONFIG_DOM_ARENA_LIMIT_BYTES         (4 * 1024 * 1024)
+
+/** Bounded namespace table per parsed XML/XHTML document. */
+#define P4_CONFIG_DOM_NS_MAX                    16
 
 /** Hard cap on DOM nodes per parsed document, arena or not. */
 #define P4_CONFIG_DOM_MAX_NODES                 20000

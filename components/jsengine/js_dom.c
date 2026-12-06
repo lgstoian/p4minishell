@@ -20,12 +20,15 @@
 #include "js_canvas_js.h"
 #include "p4minishell_config.h"
 #include "dom.h"
+#include "dom_xml.h"
 #include "css.h"
 #include "shell.h"
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
+#include <ctype.h>
 
 /* The browser binds the page's DOM here for the duration of <script>
  * execution (jsengine_set_dom_tree). There is no second DOM registry. */
@@ -88,7 +91,15 @@ static void node_set_html(dom_node_t *node, const char *html)
     dom_node_t *src;
 
     node_clear_children(node);
-    t = dom_parse(html);
+    /* An XML/XHTML page mutates with the strict parser; an HTML page keeps the
+     * forgiving one. Same selection the browser's open path uses. */
+    if (node->tree != NULL && dom_tree_is_xml(node->tree)) {
+        dom_xml_result_t result;
+
+        t = dom_parse_xml(html, strlen(html), &result);
+    } else {
+        t = dom_parse(html);
+    }
     if (t == NULL) return;
     src = (t->body != NULL) ? t->body : t->root;
     while (src->first_child != NULL) {
@@ -383,6 +394,62 @@ static JSValue js_node_click(JSContext *ctx, JSValueConst this_val,
     return JS_TRUE;
 }
 
+static JSValue js_node_get_tag_name(JSContext *ctx, JSValueConst this_val,
+                                    int argc, JSValueConst *argv)
+{
+    dom_node_t *node = js_node_of(ctx, this_val);
+
+    (void)argc;
+    (void)argv;
+    return JS_NewString(ctx, node != NULL ? dom_node_qname(node) : "");
+}
+
+static JSValue js_node_get_local_name(JSContext *ctx, JSValueConst this_val,
+                                      int argc, JSValueConst *argv)
+{
+    dom_node_t *node = js_node_of(ctx, this_val);
+
+    (void)argc;
+    (void)argv;
+    return JS_NewString(ctx, (node != NULL && node->type == DOM_NODE_ELEMENT)
+                                 ? node->tag : "");
+}
+
+static JSValue js_node_get_ns(JSContext *ctx, JSValueConst this_val,
+                              int argc, JSValueConst *argv)
+{
+    dom_node_t *node = js_node_of(ctx, this_val);
+
+    (void)argc;
+    (void)argv;
+    if (node == NULL || node->tree == NULL) return JS_NewString(ctx, "");
+    return JS_NewString(ctx, dom_ns_uri(node->tree, node->ns));
+}
+
+static JSValue js_node_get_prefix(JSContext *ctx, JSValueConst this_val,
+                                  int argc, JSValueConst *argv)
+{
+    dom_node_t *node = js_node_of(ctx, this_val);
+    const char *qname;
+    const char *colon;
+    static char prefix[32];
+
+    (void)argc;
+    (void)argv;
+    prefix[0] = '\0';
+    if (node == NULL) return JS_NewString(ctx, "");
+    qname = dom_node_qname(node);
+    colon = strchr(qname, ':');
+    if (colon != NULL) {
+        size_t n = (size_t)(colon - qname);
+
+        if (n >= sizeof(prefix)) n = sizeof(prefix) - 1;
+        memcpy(prefix, qname, n);
+        prefix[n] = '\0';
+    }
+    return JS_NewString(ctx, prefix);
+}
+
 static JSValue js_dom_node_obj(JSContext *ctx, dom_node_t *node)
 {
     JSValue obj = JS_NewObjectClass(ctx, (int)s_dom_node_class_id);
@@ -438,6 +505,357 @@ static JSValue js_dom_node_obj(JSContext *ctx, dom_node_t *node)
                             JS_NewCFunction(ctx, js_node_set_style, "style", 1),
                             JS_PROP_CONFIGURABLE);
     JS_FreeAtom(ctx, atom);
+
+    atom = JS_NewAtom(ctx, "tagName");
+    JS_DefinePropertyGetSet(ctx, obj, atom,
+                            JS_NewCFunction(ctx, js_node_get_tag_name, "tagName", 0),
+                            JS_UNDEFINED, JS_PROP_CONFIGURABLE);
+    JS_FreeAtom(ctx, atom);
+    atom = JS_NewAtom(ctx, "localName");
+    JS_DefinePropertyGetSet(ctx, obj, atom,
+                            JS_NewCFunction(ctx, js_node_get_local_name, "localName", 0),
+                            JS_UNDEFINED, JS_PROP_CONFIGURABLE);
+    JS_FreeAtom(ctx, atom);
+    atom = JS_NewAtom(ctx, "namespaceURI");
+    JS_DefinePropertyGetSet(ctx, obj, atom,
+                            JS_NewCFunction(ctx, js_node_get_ns, "namespaceURI", 0),
+                            JS_UNDEFINED, JS_PROP_CONFIGURABLE);
+    JS_FreeAtom(ctx, atom);
+    atom = JS_NewAtom(ctx, "prefix");
+    JS_DefinePropertyGetSet(ctx, obj, atom,
+                            JS_NewCFunction(ctx, js_node_get_prefix, "prefix", 0),
+                            JS_UNDEFINED, JS_PROP_CONFIGURABLE);
+    JS_FreeAtom(ctx, atom);
+    return obj;
+}
+
+static JSValue js_document_getElementById(JSContext *ctx, JSValueConst this_val,
+                                          int argc, JSValueConst *argv);
+
+/* ---- Document wrapper and DOMParser --------------------------------- *
+ * DOMParser.parseFromString(text, mimeType) builds a tree with the SAME ONE
+ * parser selected by the MIME type: an XML flavour goes to dom_parse_xml()
+ * (strict, no tag-soup repair), anything else to the forgiving dom_parse().
+ * A malformed XML document returns a document object marked ok=false with the
+ * parser reason; it never throws into the page. */
+
+static JSClassID s_dom_doc_class_id;
+
+static void js_dom_doc_finalizer(JSRuntime *rt, JSValue val)
+{
+    dom_tree_t *tree = (dom_tree_t *)JS_GetOpaque(val, s_dom_doc_class_id);
+
+    (void)rt;
+    if (tree != NULL) {
+        dom_free(tree);
+    }
+}
+
+static JSClassDef s_dom_doc_class = {
+    "DOMDocument",
+    .finalizer = js_dom_doc_finalizer,
+};
+
+/** The tree behind a document object: the opaque for a DOMParser document, or
+ *  the page's global tree for the global `document` object. */
+static dom_tree_t *js_doc_tree_of(JSValueConst this_val)
+{
+    extern dom_tree_t *g_dom_tree;
+    dom_tree_t *tree = (dom_tree_t *)JS_GetOpaque(this_val, s_dom_doc_class_id);
+
+    return tree != NULL ? tree : g_dom_tree;
+}
+
+static JSValue js_doc_get_element(JSContext *ctx, JSValueConst this_val,
+                                  int argc, JSValueConst *argv)
+{
+    dom_tree_t *tree = js_doc_tree_of(this_val);
+
+    (void)argc;
+    (void)argv;
+    if (tree == NULL || tree->root == NULL) return JS_NULL;
+    return js_dom_node_obj(ctx, tree->root);
+}
+
+static JSValue js_doc_get_body(JSContext *ctx, JSValueConst this_val,
+                               int argc, JSValueConst *argv)
+{
+    dom_tree_t *tree = js_doc_tree_of(this_val);
+
+    (void)argc;
+    (void)argv;
+    if (tree == NULL || tree->body == NULL) return JS_NULL;
+    return js_dom_node_obj(ctx, tree->body);
+}
+
+static JSValue js_doc_create_element(JSContext *ctx, JSValueConst this_val,
+                                     int argc, JSValueConst *argv)
+{
+    dom_tree_t *tree = js_doc_tree_of(this_val);
+    const char *tag;
+    dom_node_t *node;
+
+    (void)argc;
+    if (argc < 1 || tree == NULL) return JS_NULL;
+    tag = JS_ToCString(ctx, argv[0]);
+    if (tag == NULL) return JS_NULL;
+    node = dom_node_new(DOM_NODE_ELEMENT);
+    if (node != NULL) {
+        size_t i;
+
+        for (i = 0; tag[i] != '\0' && i < sizeof(node->tag) - 1; i++) {
+            node->tag[i] = (char)tolower((unsigned char)tag[i]);
+        }
+        node->tag[i] = '\0';
+        snprintf(node->qname, sizeof(node->qname), "%s", node->tag);
+        node->tree = tree;
+    }
+    JS_FreeCString(ctx, tag);
+    if (node == NULL) return JS_NULL;
+    return js_dom_node_obj(ctx, node);
+}
+
+static JSValue js_doc_create_element_ns(JSContext *ctx, JSValueConst this_val,
+                                        int argc, JSValueConst *argv)
+{
+    dom_tree_t *tree = js_doc_tree_of(this_val);
+    const char *ns;
+    const char *qname;
+    dom_node_t *node;
+    char prefix[32];
+    char local[48];
+    const char *colon;
+
+    (void)argc;
+    if (argc < 2 || tree == NULL) return JS_NULL;
+    ns = JS_ToCString(ctx, argv[0]);
+    qname = JS_ToCString(ctx, argv[1]);
+    if (ns == NULL || qname == NULL) {
+        if (ns != NULL) JS_FreeCString(ctx, ns);
+        if (qname != NULL) JS_FreeCString(ctx, qname);
+        return JS_NULL;
+    }
+    colon = strchr(qname, ':');
+    if (colon != NULL) {
+        size_t n = (size_t)(colon - qname);
+
+        if (n >= sizeof(prefix)) n = sizeof(prefix) - 1;
+        memcpy(prefix, qname, n);
+        prefix[n] = '\0';
+        snprintf(local, sizeof(local), "%s", colon + 1);
+    } else {
+        prefix[0] = '\0';
+        snprintf(local, sizeof(local), "%s", qname);
+    }
+    node = dom_node_new(DOM_NODE_ELEMENT);
+    if (node != NULL) {
+        snprintf(node->tag, sizeof(node->tag), "%s", local);
+        snprintf(node->qname, sizeof(node->qname), "%s", qname);
+        node->ns = dom_ns_intern(tree, prefix, ns);
+        node->tree = tree;
+    }
+    JS_FreeCString(ctx, ns);
+    JS_FreeCString(ctx, qname);
+    if (node == NULL) return JS_NULL;
+    return js_dom_node_obj(ctx, node);
+}
+
+/** Collect elements whose local name matches @p tag (case-insensitive for the
+ *  HTML parser; "*" matches every element). Iterative, bounded by a heap stack
+ *  so a deep tree cannot overflow the worker stack. */
+static void js_collect_by_tag(dom_tree_t *tree, const char *tag, bool ns_query,
+                              const char *local, JSContext *ctx, JSValue arr)
+{
+    dom_node_t **stack;
+    int sp = 0;
+    int count = 0;
+
+    if (tree == NULL || tree->root == NULL || tag == NULL) return;
+    stack = malloc(2048 * sizeof(*stack));
+    if (stack == NULL) return;
+    stack[sp++] = tree->root;
+    while (sp > 0 && count < 512) {
+        dom_node_t *node = stack[--sp];
+        dom_node_t *child;
+
+        if (node->type == DOM_NODE_ELEMENT) {
+            bool hit;
+
+            if (ns_query) {
+                const char *uri = node->tree != NULL
+                                      ? dom_ns_uri(node->tree, node->ns) : "";
+
+                hit = (node->ns == 0) ? (uri[0] == '\0')
+                                      : (strcmp(uri, tag) == 0);
+                if (hit && local[0] != '*') {
+                    hit = strcmp(node->tag, local) == 0;
+                }
+            } else if (tag[0] == '*') {
+                hit = true;
+            } else {
+                hit = strcasecmp(node->tag, tag) == 0;
+            }
+            if (hit) {
+                JSValue wrapped = js_dom_node_obj(ctx, node);
+
+                if (!JS_IsException(wrapped)) {
+                    JS_SetPropertyInt64(ctx, arr, count++, wrapped);
+                } else {
+                    JS_FreeValue(ctx, wrapped);
+                }
+            }
+        }
+        for (child = node->first_child;
+             child != NULL && sp < 2048;
+             child = child->next_sibling) {
+            stack[sp++] = child;
+        }
+    }
+    free(stack);
+}
+
+static JSValue js_doc_get_by_tag(JSContext *ctx, JSValueConst this_val,
+                                 int argc, JSValueConst *argv)
+{
+    dom_tree_t *tree = js_doc_tree_of(this_val);
+    const char *tag;
+    JSValue arr;
+
+    (void)argc;
+    if (argc < 1) return JS_NewArray(ctx);
+    tag = JS_ToCString(ctx, argv[0]);
+    if (tag == NULL) return JS_NewArray(ctx);
+    arr = JS_NewArray(ctx);
+    js_collect_by_tag(tree, tag, false, "", ctx, arr);
+    JS_FreeCString(ctx, tag);
+    return arr;
+}
+
+static JSValue js_doc_get_by_tag_ns(JSContext *ctx, JSValueConst this_val,
+                                    int argc, JSValueConst *argv)
+{
+    dom_tree_t *tree = js_doc_tree_of(this_val);
+    const char *ns;
+    const char *local;
+    char uri[80];
+    JSValue arr;
+
+    (void)argc;
+    if (argc < 2) return JS_NewArray(ctx);
+    ns = JS_ToCString(ctx, argv[0]);
+    local = JS_ToCString(ctx, argv[1]);
+    if (ns == NULL || local == NULL) {
+        if (ns != NULL) JS_FreeCString(ctx, ns);
+        if (local != NULL) JS_FreeCString(ctx, local);
+        return JS_NewArray(ctx);
+    }
+    snprintf(uri, sizeof(uri), "%s", ns);
+    arr = JS_NewArray(ctx);
+    js_collect_by_tag(tree, uri, true, local, ctx, arr);
+    JS_FreeCString(ctx, ns);
+    JS_FreeCString(ctx, local);
+    return arr;
+}
+
+static JSValue js_dom_doc_obj(JSContext *ctx, dom_tree_t *tree)
+{
+    JSValue obj = JS_NewObjectClass(ctx, (int)s_dom_doc_class_id);
+    JSAtom atom;
+
+    if (JS_IsException(obj)) return obj;
+    JS_SetOpaque(obj, tree);
+    atom = JS_NewAtom(ctx, "documentElement");
+    JS_DefinePropertyGetSet(ctx, obj, atom,
+                            JS_NewCFunction(ctx, js_doc_get_element, "documentElement", 0),
+                            JS_UNDEFINED, JS_PROP_CONFIGURABLE);
+    JS_FreeAtom(ctx, atom);
+    atom = JS_NewAtom(ctx, "body");
+    JS_DefinePropertyGetSet(ctx, obj, atom,
+                            JS_NewCFunction(ctx, js_doc_get_body, "body", 0),
+                            JS_UNDEFINED, JS_PROP_CONFIGURABLE);
+    JS_FreeAtom(ctx, atom);
+    JS_SetPropertyStr(ctx, obj, "getElementById",
+                      JS_NewCFunction(ctx, js_document_getElementById, "getElementById", 1));
+    JS_SetPropertyStr(ctx, obj, "createElement",
+                      JS_NewCFunction(ctx, js_doc_create_element, "createElement", 1));
+    JS_SetPropertyStr(ctx, obj, "createElementNS",
+                      JS_NewCFunction(ctx, js_doc_create_element_ns, "createElementNS", 2));
+    JS_SetPropertyStr(ctx, obj, "getElementsByTagName",
+                      JS_NewCFunction(ctx, js_doc_get_by_tag, "getElementsByTagName", 1));
+    JS_SetPropertyStr(ctx, obj, "getElementsByTagNameNS",
+                      JS_NewCFunction(ctx, js_doc_get_by_tag_ns, "getElementsByTagNameNS", 2));
+    JS_SetPropertyStr(ctx, obj, "ok", JS_TRUE);
+    JS_SetPropertyStr(ctx, obj, "reason", JS_NewString(ctx, ""));
+    return obj;
+}
+
+static JSValue js_dom_parser_parse(JSContext *ctx, JSValueConst this_val,
+                                   int argc, JSValueConst *argv)
+{
+    const char *text;
+    const char *mime = NULL;
+    dom_tree_t *tree = NULL;
+    JSValue doc;
+    bool xml = false;
+
+    (void)this_val;
+    if (argc < 1) return JS_NULL;
+    text = JS_ToCString(ctx, argv[0]);
+    if (argc >= 2) {
+        mime = JS_ToCString(ctx, argv[1]);
+    }
+    if (mime != NULL) {
+        char lower[64];
+
+        snprintf(lower, sizeof(lower), "%s", mime);
+        for (size_t i = 0; lower[i] != '\0'; i++) {
+            lower[i] = (char)tolower((unsigned char)lower[i]);
+        }
+        if (strstr(lower, "xml") != NULL) {
+            xml = true;
+        }
+    }
+    if (text != NULL) {
+        if (xml) {
+            dom_xml_result_t result;
+
+            tree = dom_parse_xml(text, strlen(text), &result);
+            if (tree == NULL) {
+                doc = js_dom_doc_obj(ctx, NULL);
+                JS_SetPropertyStr(ctx, doc, "ok", JS_FALSE);
+                JS_SetPropertyStr(ctx, doc, "reason",
+                                  JS_NewString(ctx, result.reason[0] != '\0'
+                                                       ? result.reason
+                                                       : "xml not well-formed"));
+                JS_FreeCString(ctx, text);
+                if (mime != NULL) JS_FreeCString(ctx, mime);
+                return doc;
+            }
+        } else {
+            tree = dom_parse(text);
+        }
+    }
+    JS_FreeCString(ctx, text);
+    if (mime != NULL) JS_FreeCString(ctx, mime);
+    doc = js_dom_doc_obj(ctx, tree);
+    if (tree == NULL) {
+        JS_SetPropertyStr(ctx, doc, "ok", JS_FALSE);
+        JS_SetPropertyStr(ctx, doc, "reason", JS_NewString(ctx, "parse failed"));
+    }
+    return doc;
+}
+
+static JSValue js_dom_parser_ctor(JSContext *ctx, JSValueConst new_target,
+                                  int argc, JSValueConst *argv)
+{
+    JSValue obj = JS_NewObject(ctx);
+
+    (void)new_target;
+    (void)argc;
+    (void)argv;
+    if (JS_IsException(obj)) return obj;
+    JS_SetPropertyStr(ctx, obj, "parseFromString",
+                      JS_NewCFunction(ctx, js_dom_parser_parse, "parseFromString", 2));
     return obj;
 }
 
@@ -445,14 +863,18 @@ static JSValue js_document_getElementById(JSContext *ctx, JSValueConst this_val,
                                           int argc, JSValueConst *argv)
 {
     extern dom_tree_t *g_dom_tree;
+    dom_tree_t *tree = (dom_tree_t *)JS_GetOpaque(this_val, s_dom_doc_class_id);
     const char *id;
     dom_node_t *node;
 
     (void)this_val;
     if (argc < 1) return JS_NULL;
+    if (tree == NULL) {
+        tree = g_dom_tree;   /* the page's global `document` object */
+    }
     id = JS_ToCString(ctx, argv[0]);
     if (id == NULL) return JS_NULL;
-    node = g_dom_tree ? dom_find_by_id(g_dom_tree, id) : NULL;
+    node = tree ? dom_find_by_id(tree, id) : NULL;
     JS_FreeCString(ctx, id);
     if (node == NULL) return JS_NULL;
     return js_dom_node_obj(ctx, node);
@@ -728,11 +1150,25 @@ void js_dom_bindings_register(JSContext *ctx, struct dom_tree *tree)
     if (!JS_IsRegisteredClass(JS_GetRuntime(ctx), s_dom_node_class_id)) {
         JS_NewClass(JS_GetRuntime(ctx), s_dom_node_class_id, &s_dom_node_class);
     }
+    if (s_dom_doc_class_id == 0) {
+        JS_NewClassID(&s_dom_doc_class_id);
+    }
+    if (!JS_IsRegisteredClass(JS_GetRuntime(ctx), s_dom_doc_class_id)) {
+        JS_NewClass(JS_GetRuntime(ctx), s_dom_doc_class_id, &s_dom_doc_class);
+    }
 
     global = JS_GetGlobalObject(ctx);
     document = JS_NewObject(ctx);
     JS_SetPropertyStr(ctx, document, "getElementById",
                       JS_NewCFunction(ctx, js_document_getElementById, "getElementById", 1));
+    JS_SetPropertyStr(ctx, document, "createElement",
+                      JS_NewCFunction(ctx, js_doc_create_element, "createElement", 1));
+    JS_SetPropertyStr(ctx, document, "createElementNS",
+                      JS_NewCFunction(ctx, js_doc_create_element_ns, "createElementNS", 2));
+    JS_SetPropertyStr(ctx, document, "getElementsByTagName",
+                      JS_NewCFunction(ctx, js_doc_get_by_tag, "getElementsByTagName", 1));
+    JS_SetPropertyStr(ctx, document, "getElementsByTagNameNS",
+                      JS_NewCFunction(ctx, js_doc_get_by_tag_ns, "getElementsByTagNameNS", 2));
     JS_SetPropertyStr(ctx, document, "write",
                       JS_NewCFunction(ctx, js_document_write, "write", 1));
     JS_SetPropertyStr(ctx, document, "addEventListener",
@@ -766,6 +1202,8 @@ void js_dom_bindings_register(JSContext *ctx, struct dom_tree *tree)
     }
     JS_SetPropertyStr(ctx, global, "Event",
                       JS_NewCFunction(ctx, js_make_event, "Event", 1));
+    JS_SetPropertyStr(ctx, global, "DOMParser",
+                      JS_NewCFunction(ctx, js_dom_parser_ctor, "DOMParser", 0));
     /* `fetch` is installed by the hardware tier (Promise-based transport) or
      * by the host gate's fixture-backed hook, never here. A synchronous DOM
      * fetch used to shadow the Promise one and lose `.then()`. */

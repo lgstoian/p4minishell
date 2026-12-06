@@ -30,9 +30,27 @@ typedef enum {
     DOM_DISPLAY_FLEX,    /* inline flow subset */
 } dom_display_t;
 
+/** Bounded namespace table size (prefix + URI pairs). A page that declares
+ *  more namespaces than this keeps parsing; the surplus namespaces resolve to
+ *  id 0 and the drop is reported. Proposed config macro:
+ *  P4_CONFIG_DOM_NS_MAX. */
+#ifndef P4_CONFIG_DOM_NS_MAX
+#define P4_CONFIG_DOM_NS_MAX 16
+#endif
+#define DOM_NS_MAX P4_CONFIG_DOM_NS_MAX
+
+/** Maximum element nesting the parser accepts before a subtree is dropped.
+ *  Parsing is recursive, so an unbounded document would otherwise consume the
+ *  whole command-worker stack. Shared by the HTML and XML parsers. */
+#define DOM_MAX_DEPTH 64
+
 typedef struct dom_node {
     dom_node_type_t type;
-    char tag[32];
+    char tag[32];       /**< local name; HTML lowercases it, XML keeps case */
+    char qname[64];     /**< qualified name exactly as written ("svg:rect").
+                             HTML sets it equal to the lowercased local name so
+                             every renderer/CSS/JS comparison is unchanged. */
+    int ns;             /**< namespace id into dom_tree_t::ns (0 = none) */
     char id[64];
     char class[128];
     char href[512];
@@ -104,6 +122,7 @@ typedef struct dom_node {
     struct dom_node *last_child;
     struct dom_node *next_sibling;
     struct dom_node *prev_sibling;
+    struct dom_tree *tree;       /**< owning tree (for namespace URI lookups) */
     dom_arena_t *arena;      /**< non-NULL when the node came from an arena; such a
                                   node is released by unlinking, not by free(). */
 } dom_node_t;
@@ -114,6 +133,12 @@ typedef struct dom_tree {
     dom_node_t *body;
     char title[256];
     dom_arena_t *arena;      /**< the arena the parsed nodes came from, or NULL */
+    /* XML namespace table. id 0 always means "no namespace"; ids 1.. are
+     * prefix/URI pairs declared by the document. HTML keeps ns_count == 0. */
+    char ns_prefix[DOM_NS_MAX][16];
+    char ns_uri[DOM_NS_MAX][64];
+    int ns_count;
+    bool is_xml;             /**< true when dom_parse_xml() built this tree */
     /* Computed-style cache bookkeeping. No second style store: the resolved
      * values live in dom_node_t. These four fields only say which stylesheet
      * version / DOM mutation epoch those values came from. */
@@ -135,6 +160,30 @@ void dom_node_remove_child(dom_node_t *parent, dom_node_t *child);
 
 dom_tree_t *dom_parse(const char *html);
 void dom_free(dom_tree_t *tree);
+
+/** True when @p tree was built by the XML parser (dom_parse_xml). */
+bool dom_tree_is_xml(const dom_tree_t *tree);
+
+/** Namespace id for @p uri, interning it when new. @return the id, or 0 when
+ *  the table is full (the caller records a bounded drop; 0 == no namespace). */
+int dom_ns_intern(dom_tree_t *tree, const char *prefix, const char *uri);
+
+/** URI for a namespace id ("" for 0 / unknown). */
+const char *dom_ns_uri(const dom_tree_t *tree, int id);
+
+/** Prefix for a namespace id ("" for 0 / unknown). */
+const char *dom_ns_prefix(const dom_tree_t *tree, int id);
+
+/** Number of interned namespaces (0..DOM_NS_MAX). */
+int dom_ns_count(const dom_tree_t *tree);
+
+/** Qualified name of @p node (falls back to the local name). */
+const char *dom_node_qname(const dom_node_t *node);
+
+/** Total DOM node bytes currently accounted for @p arena (arena bytes plus the
+ *  globally accounted per-node fallback). Pure read; used by host gates to prove
+ *  the configured byte budget is enforced. */
+size_t dom_budget_used(const dom_arena_t *arena);
 
 dom_node_t *dom_find_by_id(dom_tree_t *tree, const char *id);
 dom_node_t *dom_find_by_tag(dom_tree_t *tree, const char *tag);

@@ -32,6 +32,9 @@ static const filetype_entry_t s_filetype_table[] = {
     { ".dib", FILETYPE_IMAGE },
     { ".html", FILETYPE_HTML },
     { ".htm", FILETYPE_HTML },
+    { ".xhtml", FILETYPE_XHTML },
+    { ".xht", FILETYPE_XHTML },
+    { ".xml", FILETYPE_XML },
     { ".js", FILETYPE_SCRIPT },
 };
 
@@ -82,6 +85,8 @@ const char *filetype_name(filetype_t type)
     case FILETYPE_TEXT: return "text";
     case FILETYPE_IMAGE: return "image";
     case FILETYPE_HTML: return "html";
+    case FILETYPE_XHTML: return "xhtml";
+    case FILETYPE_XML: return "xml";
     default: return "unknown";
     }
 }
@@ -104,6 +109,11 @@ bool filetype_is_image(filetype_t type)
 bool filetype_is_html(filetype_t type)
 {
     return type == FILETYPE_HTML;
+}
+
+bool filetype_is_xml(filetype_t type)
+{
+    return type == FILETYPE_XHTML || type == FILETYPE_XML;
 }
 
 bool filetype_has_extension(const char *path, const char *ext)

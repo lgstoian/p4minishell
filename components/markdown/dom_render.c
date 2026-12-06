@@ -90,6 +90,33 @@ typedef struct {
 #define DOM_TEXTAREA_MAX_ROWS 4
 #define DOM_TEXTAREA_MAX_COLS 72
 
+/** Register one tappable region. The command spelling comes from the optional
+ *  dom_render_ops_t::link_command seam; when it is NULL the historical
+ *  `browser <href>` / `browser js <id>` strings are kept, so the ANSI reader
+ *  and every existing surface stay byte-identical. */
+static void render_link_command(render_ctx_t *c, int x, int y, int w, int h,
+                                const char *target, int kind)
+{
+    char cmd[600];
+    const char *out = NULL;
+
+    if (c->ops->put_link == NULL || target == NULL || target[0] == '\0') {
+        return;
+    }
+    if (c->ops->link_command != NULL) {
+        out = c->ops->link_command(c->ops->ctx, target, kind);
+    }
+    if (out == NULL) {
+        if (kind == DOM_LINK_JS) {
+            snprintf(cmd, sizeof(cmd), "browser js %s", target);
+        } else {
+            snprintf(cmd, sizeof(cmd), "browser %s", target);
+        }
+        out = cmd;
+    }
+    c->ops->put_link(c->ops->ctx, x, y, w, h, out);
+}
+
 typedef struct {
     char cells[DOM_TABLE_MAX_ROWS][DOM_TABLE_MAX_COLS][DOM_TABLE_CELL_BYTES];
     style_t cell_styles[DOM_TABLE_MAX_ROWS][DOM_TABLE_MAX_COLS];
@@ -829,13 +856,8 @@ static void render_inline_node(render_ctx_t *c, dom_node_t *node, style_t st,
         }
         if (node->disabled) st.fg = 8;
         emit_text(c, label, &st);
-        if (c->ops->put_link != NULL && node->id[0] != '\0') {
-            char cmd[600];
-
-            snprintf(cmd, sizeof(cmd), "browser js %s", node->id);
-            c->ops->put_link(c->ops->ctx, c->col - (int)strlen(label), c->row,
-                             (int)strlen(label), 1, cmd);
-        }
+        render_link_command(c, c->col - (int)strlen(label), c->row,
+                            (int)strlen(label), 1, node->id, DOM_LINK_JS);
         return;
     }
     if (strcmp(node->tag, "select") == 0) {
@@ -874,12 +896,9 @@ static void render_inline_node(render_ctx_t *c, dom_node_t *node, style_t st,
             render_inline_node(c, ch, st, depth + 1);
         }
         emit_text(c, " ]", &st);
-        if (c->ops->put_link != NULL && node->id[0] != '\0' &&
-            c->row == start_row && c->col > start_col) {
-            char cmd[600];
-            snprintf(cmd, sizeof(cmd), "browser js %s", node->id);
-            c->ops->put_link(c->ops->ctx, start_col, start_row,
-                             c->col - start_col, 1, cmd);
+        if (c->row == start_row && c->col > start_col) {
+            render_link_command(c, start_col, start_row, c->col - start_col, 1,
+                                node->id, DOM_LINK_JS);
         }
         return;
     }
@@ -891,11 +910,9 @@ static void render_inline_node(render_ctx_t *c, dom_node_t *node, style_t st,
         for (dom_node_t *ch = node->first_child; ch != NULL; ch = ch->next_sibling) {
             render_inline_node(c, ch, st, depth + 1);
         }
-        if (c->ops->put_link != NULL && c->row == start_row && c->col > start_col) {
-            char cmd[600];
-            snprintf(cmd, sizeof(cmd), "browser %s", node->href);
-            c->ops->put_link(c->ops->ctx, start_col, start_row,
-                             c->col - start_col, 1, cmd);
+        if (c->row == start_row && c->col > start_col) {
+            render_link_command(c, start_col, start_row, c->col - start_col, 1,
+                                node->href, DOM_LINK_HREF);
         }
         if (c->ops->ansi_links) {
             char suffix[540];
@@ -1428,12 +1445,8 @@ static void render_textarea(render_ctx_t *c, dom_node_t *node, style_t st,
     for (int i = 0; i < width; i++) emit_text(c, "-", &st);
     emit_text(c, "+", &st);
     newline(c);
-    if (c->ops->put_link != NULL && node->id[0] != '\0') {
-        char cmd[600];
-
-        snprintf(cmd, sizeof(cmd), "browser js %s", node->id);
-        c->ops->put_link(c->ops->ctx, col0, row0, width + 2, rows + 2, cmd);
-    }
+    render_link_command(c, col0, row0, width + 2, rows + 2, node->id,
+                        DOM_LINK_JS);
 }
 
 static void render_block(render_ctx_t *c, dom_node_t *node, style_t st, int indent)

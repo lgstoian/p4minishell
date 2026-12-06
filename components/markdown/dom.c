@@ -49,11 +49,37 @@ static void dom_node_defaults(dom_node_t *node, dom_node_type_t type)
     node->fg_alpha = 255;
     node->bg_alpha = 255;
     node->opacity = 255;
+    node->ns = 0;
+    node->qname[0] = '\0';
+}
+
+/** Individually-owned (calloc fallback) node bytes currently live. The arena
+ *  accounts for its own bytes through dom_arena_used(); this counter covers the
+ *  per-node fallback so the configured DOM byte limit cannot be bypassed by an
+ *  arena-exhausted page allocating node-by-node without bound. */
+static size_t s_dom_fallback_bytes;
+
+/** The one DOM byte budget: arena bytes + fallback bytes must stay within the
+ *  configured arena limit. */
+static bool dom_budget_allows(const dom_arena_t *arena, size_t need)
+{
+    size_t used = (arena != NULL) ? dom_arena_used(arena) : 0;
+
+    used += s_dom_fallback_bytes;
+    return used <= (size_t)P4_CONFIG_DOM_ARENA_LIMIT_BYTES &&
+           need <= (size_t)P4_CONFIG_DOM_ARENA_LIMIT_BYTES - used;
 }
 
 dom_node_t *dom_node_new(dom_node_type_t type) {
-    dom_node_t *node = calloc(1, sizeof(dom_node_t));
+    dom_node_t *node;
+
+    if (!dom_budget_allows(NULL, sizeof(dom_node_t))) {
+        return NULL;    /* bounded: the page drops the node instead of growing
+                           without limit past the configured DOM budget */
+    }
+    node = calloc(1, sizeof(dom_node_t));
     if (!node) return NULL;
+    s_dom_fallback_bytes += sizeof(dom_node_t);
     dom_node_defaults(node, type);
     return node;
 }
@@ -62,15 +88,21 @@ dom_node_t *dom_node_new_in(dom_arena_t *arena, dom_node_type_t type) {
     dom_node_t *node;
 
     if (arena != NULL) {
-        node = (dom_node_t *)dom_arena_alloc(arena, sizeof(dom_node_t));
-        if (node != NULL) {
-            memset(node, 0, sizeof(*node));
-            dom_node_defaults(node, type);
-            node->arena = arena;
-            return node;
+        if (dom_budget_allows(arena, sizeof(dom_node_t))) {
+            node = (dom_node_t *)dom_arena_alloc(arena, sizeof(dom_node_t));
+            if (node != NULL) {
+                memset(node, 0, sizeof(*node));
+                dom_node_defaults(node, type);
+                node->arena = arena;
+                return node;
+            }
         }
-        /* Arena exhausted: fall back to an individually-owned node so the page
-         * still renders instead of truncating at the arena boundary. */
+        /* Arena exhausted or at the budget edge: the accounted per-node
+         * fallback shares the SAME total budget, so re-check with the arena
+         * bytes included before dropping the node. */
+        if (!dom_budget_allows(arena, sizeof(dom_node_t))) {
+            return NULL;
+        }
     }
     return dom_node_new(type);
 }
@@ -123,6 +155,11 @@ void dom_node_free(dom_node_t *node) {
     }
     node->first_child = NULL;
     node->last_child = NULL;
+    if (s_dom_fallback_bytes >= sizeof(dom_node_t)) {
+        s_dom_fallback_bytes -= sizeof(dom_node_t);
+    } else {
+        s_dom_fallback_bytes = 0;
+    }
     free(node);
 }
 
@@ -130,6 +167,9 @@ void dom_node_append_child(dom_node_t *parent, dom_node_t *child) {
     if (!parent || !child) return;
     dom_mark_style_dirty();     /* a new subtree needs the cascade/inherit pass */
     child->parent = parent;
+    if (parent->tree != NULL && child->tree == NULL) {
+        child->tree = parent->tree;
+    }
     child->next_sibling = NULL;
     if (parent->last_child) {
         parent->last_child->next_sibling = child;
@@ -160,12 +200,8 @@ void dom_node_remove_child(dom_node_t *parent, dom_node_t *child) {
     child->prev_sibling = NULL;
 }
 
-/* Maximum element nesting accepted by the parser. Parsing is recursive, so a
- * malformed document with thousands of unclosed tags used to consume the whole
- * command-worker stack (the 64 B parse_element frame times the nesting depth).
- * Real pages stay well under this; deeper content is kept as a leaf element so
- * rendering still shows the text but the stack stays bounded. */
-#define DOM_MAX_DEPTH 64
+/* Maximum element nesting accepted by the parser (DOM_MAX_DEPTH lives in
+ * dom.h so the HTML and XML parsers share one bound). */
 
 static void skip_whitespace(const char **p) {
     while (**p && isspace((unsigned char)**p)) (*p)++;
@@ -489,6 +525,7 @@ static dom_node_t *parse_element(const char **p, int depth,
     if (!node) return NULL;
     (*node_count)++;
     parse_tag_name(p, node->tag, sizeof(node->tag));
+    snprintf(node->qname, sizeof(node->qname), "%s", node->tag);
     parse_attributes(p, node);
     if (is_block_element(node->tag)) {
         node->display = DOM_DISPLAY_BLOCK;
@@ -677,6 +714,8 @@ static dom_tree_t *dom_parse_impl(const char *html) {
     }
     node_count++;
     strcpy(tree->root->tag, "#document");
+    snprintf(tree->root->qname, sizeof(tree->root->qname), "%s", tree->root->tag);
+    tree->root->tree = tree;
     const char *p = html;
     while (*p) {
         skip_whitespace(&p);
@@ -771,6 +810,68 @@ dom_tree_t *dom_parse(const char *html)
     tree = dom_parse_impl(buf);
     p4heap_free(buf);
     return tree;
+}
+
+bool dom_tree_is_xml(const dom_tree_t *tree)
+{
+    return tree != NULL && tree->is_xml;
+}
+
+int dom_ns_intern(dom_tree_t *tree, const char *prefix, const char *uri)
+{
+    if (tree == NULL || uri == NULL || uri[0] == '\0') {
+        return 0;
+    }
+    for (int i = 1; i <= tree->ns_count; i++) {
+        if (strcmp(tree->ns_uri[i], uri) == 0 &&
+            (prefix == NULL || strcmp(tree->ns_prefix[i], prefix) == 0)) {
+            return i;
+        }
+    }
+    if (tree->ns_count >= DOM_NS_MAX) {
+        return 0;   /* bounded: surplus namespaces resolve to "none" */
+    }
+    tree->ns_count++;
+    snprintf(tree->ns_prefix[tree->ns_count],
+             sizeof(tree->ns_prefix[tree->ns_count]), "%s",
+             prefix != NULL ? prefix : "");
+    snprintf(tree->ns_uri[tree->ns_count],
+             sizeof(tree->ns_uri[tree->ns_count]), "%s", uri);
+    return tree->ns_count;
+}
+
+const char *dom_ns_uri(const dom_tree_t *tree, int id)
+{
+    if (tree == NULL || id <= 0 || id > tree->ns_count) {
+        return "";
+    }
+    return tree->ns_uri[id];
+}
+
+const char *dom_ns_prefix(const dom_tree_t *tree, int id)
+{
+    if (tree == NULL || id <= 0 || id > tree->ns_count) {
+        return "";
+    }
+    return tree->ns_prefix[id];
+}
+
+int dom_ns_count(const dom_tree_t *tree)
+{
+    return tree != NULL ? tree->ns_count : 0;
+}
+
+const char *dom_node_qname(const dom_node_t *node)
+{
+    if (node == NULL) {
+        return "";
+    }
+    return node->qname[0] != '\0' ? node->qname : node->tag;
+}
+
+size_t dom_budget_used(const dom_arena_t *arena)
+{
+    return (arena != NULL ? dom_arena_used(arena) : 0) + s_dom_fallback_bytes;
 }
 
 void dom_free(dom_tree_t *tree) {

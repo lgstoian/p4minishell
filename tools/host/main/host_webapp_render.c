@@ -34,6 +34,7 @@
  */
 
 #include "dom.h"
+#include "dom_xml.h"
 #include "dom_render.h"
 #include "css.h"
 #include "html.h"
@@ -47,6 +48,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define WEBAPP_COLS 80
 #define WEBAPP_ROWS 25
@@ -74,6 +76,7 @@ static char s_css_line[192];
 static char s_events_line[192];
 static char s_cascade_line[192];
 static char s_entity_line[192];
+static char s_xml_line[192];
 static char s_fixture_dir[512];
 static js_canvas_t *s_chart_canvas = NULL;
 static int s_last_native_w = 0;
@@ -678,14 +681,46 @@ int main(int argc, char **argv)
     memset(&s_rules, 0, sizeof(s_rules));
     s_canvas_line[0] = '\0';
     s_meta_line[0] = s_css_line[0] = s_events_line[0] = '\0';
-    s_cascade_line[0] = s_entity_line[0] = '\0';
+    s_cascade_line[0] = s_entity_line[0] = s_xml_line[0] = '\0';
     js_canvas_clear_registry();
 
-    tree = dom_parse(html);
+    /* XML / XHTML fixtures go through the strict Expat parser (no repair); a
+     * malformed document is reported honestly and renders no page. */
+    {
+        const char *ext = strrchr(base_name(argv[1]), '.');
+        bool xml = ext != NULL &&
+                   (strcasecmp(ext, ".xml") == 0 ||
+                    strcasecmp(ext, ".xhtml") == 0 ||
+                    strcasecmp(ext, ".xht") == 0);
+
+        if (xml) {
+            dom_xml_result_t result;
+
+            tree = dom_parse_xml(html, strlen(html), &result);
+            if (tree == NULL) {
+                snprintf(s_xml_line, sizeof(s_xml_line),
+                         "webapp.xml ok=0 reason=%s line=%d col=%d",
+                         result.reason[0] != '\0' ? result.reason
+                                                  : "xml not well-formed",
+                         result.line, result.column);
+            } else {
+                snprintf(s_xml_line, sizeof(s_xml_line),
+                         "webapp.xml ok=1 ns=%d", result.ns_count);
+            }
+        } else {
+            tree = dom_parse(html);
+        }
+    }
     free(html);
     if (tree == NULL) {
-        fprintf(stderr, "host_webapp_render: dom_parse failed\n");
-        return 2;
+        name = base_name(argv[1]);
+        printf("webapp.render.begin fixture=%s cols=%d rows=%d\n",
+               name, WEBAPP_COLS, WEBAPP_ROWS);
+        printf("%s\n", s_xml_line);
+        print_dump();
+        printf("webapp.render.end fixture=%s rows=%d runs=%d\n",
+               name, WEBAPP_ROWS, WEBAPP_ROWS);
+        return 0;
     }
 
     /* The <style> block is the stylesheet source; css_compute_styles() applies
@@ -725,7 +760,15 @@ int main(int argc, char **argv)
     if (s_events_line[0] != '\0') printf("%s\n", s_events_line);
     if (s_cascade_line[0] != '\0') printf("%s\n", s_cascade_line);
     if (s_entity_line[0] != '\0') printf("%s\n", s_entity_line);
+    if (s_xml_line[0] != '\0') printf("%s\n", s_xml_line);
     if (s_canvas_line[0] != '\0') printf("%s\n", s_canvas_line);
+    /* Generated wide-page probe: prove the configured DOM byte budget is
+     * enforced (arena + accounted fallback), never bypassed by calloc. */
+    if (strstr(name, "wide_") != NULL) {
+        printf("webapp.budget used=%u limit=%u\n",
+               (unsigned)dom_budget_used(tree->arena),
+               (unsigned)P4_CONFIG_DOM_ARENA_LIMIT_BYTES);
+    }
     printf("webapp.render.end fixture=%s rows=%d runs=%d\n",
            name, WEBAPP_ROWS, WEBAPP_ROWS);
 

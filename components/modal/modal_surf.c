@@ -18,6 +18,7 @@
 #include "selection.h"
 #include "markdown.h"
 #include "html.h"
+#include "dom_xml.h"
 #include "filetype.h"
 #include "gfx.h"
 #include "imgdec.h"
@@ -1436,13 +1437,19 @@ static bool viewer_surface_open(void *ctx_ptr, EventGroupHandle_t eg)
             filetype_t kind = filetype_of(ctx->path);
             bool is_md = filetype_is_markdown(kind);
             bool is_html = filetype_is_html(kind);
+            bool is_xml = filetype_is_xml(kind);
 
-            if (is_md || is_html) {
+            if (is_md || is_html || is_xml) {
                 size_t cap = ctx->content_size * 2 + 64;
                 char *rendered = malloc(cap);
                 char *plain = malloc(cap);
                 if (rendered != NULL && plain != NULL) {
-                    if (is_html) {
+                    if (is_xml) {
+                        if (dom_xml_render_ansi(ctx->content, ctx->content_size, rendered, cap,
+                                                NULL, 0) == 0) {
+                            rendered[0] = '\0';
+                        }
+                    } else if (is_html) {
                         html_render_ansi(ctx->content, rendered, cap);
                     } else {
                         markdown_render_doc(ctx->content, rendered, cap);

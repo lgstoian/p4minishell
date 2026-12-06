@@ -306,7 +306,14 @@ void editor_doc_pick_syntax(editor_doc_t *doc)
         doc->syntax = EDITOR_SYNTAX_JSON;
         break;
     case FILETYPE_HTML:
+    case FILETYPE_XHTML:
+        /* XHTML is HTML syntax (elements/attributes); the XML well-formedness
+         * rules are the parser's job, not the lexer's. */
         doc->syntax = EDITOR_SYNTAX_HTML;
+        break;
+    case FILETYPE_XML:
+        /* No XML lexer yet: plain text, never a mis-labelled HTML lexer. */
+        doc->syntax = EDITOR_SYNTAX_PLAIN;
         break;
     default:
         doc->syntax = EDITOR_SYNTAX_PLAIN;

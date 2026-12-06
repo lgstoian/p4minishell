@@ -31,7 +31,10 @@ ROOT = Path(__file__).resolve().parent.parent
 # satisfy the gate.
 CONTRACTS: Dict[str, dict] = {
     "full_frame_canvas": {
-        "sources": ("components/command/browser_commands.c",),
+        "sources": (
+            "components/browser/src/browser_engine.c",
+            "components/command/browser_commands.c",
+        ),
         "need": (
             "gfx_vga_vram_mut(", "gfx_vga_dirty(",
             "gfx_vga_column(", "gfx_present_vsync_subscribe(",
@@ -48,6 +51,7 @@ CONTRACTS: Dict[str, dict] = {
     "pcm_audio": {
         "sources": (
             "components/jsengine/js_bindings.c",
+            "components/browser/src/browser_engine.c",
             "components/command/browser_commands.c",
         ),
         "need": (
@@ -79,7 +83,7 @@ CONTRACTS: Dict[str, dict] = {
         ),
     },
     "chunked_page": {
-        "sources": ("components/command/browser_commands.c",),
+        "sources": ("components/browser/src/browser_engine.c",),
         "need": (
             "storage_chunk_open(", "storage_chunk_read_at(",
             "storage_chunk_write_at(", "storage_chunk_close(",
@@ -98,7 +102,7 @@ CONTRACTS: Dict[str, dict] = {
     "gamepad_input": {
         "sources": (
             "components/jsengine/js_bindings.c",
-            "components/command/browser_commands.c",
+            "components/browser/src/browser_engine.c",
             "components/command/webapp_commands.c",
         ),
         "need": (
@@ -114,7 +118,7 @@ CONTRACTS: Dict[str, dict] = {
         ),
     },
     "save_slots": {
-        "sources": ("components/command/browser_commands.c",),
+        "sources": ("components/browser/src/browser_engine.c",),
         "need": (
             "app_save_slot_put(", "app_save_slot_get(",
             "snapshot save", "snapshot load", "crc", "version",

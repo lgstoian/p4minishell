@@ -37,6 +37,8 @@ typedef enum {
     FILETYPE_TEXT,        /**< .txt/.log/.sys/.ini — plain viewer */
     FILETYPE_IMAGE,       /**< .bmp/.dib — BMP image viewer / canvas / TUI */
     FILETYPE_HTML,        /**< .html/.htm — rendered reader + editor highlight */
+    FILETYPE_XHTML,       /**< .xhtml/.xht — XML parser, rendered reader */
+    FILETYPE_XML,         /**< .xml — XML parser (data or rendered reader) */
     FILETYPE_SCRIPT,      /**< .js — JavaScript (view/edit/run via jsengine) */
     FILETYPE_COUNT
 } filetype_t;
@@ -59,6 +61,9 @@ bool filetype_is_image(filetype_t type);
 
 /** True for HTML types (.html/.htm — rendered reader + editor highlight). */
 bool filetype_is_html(filetype_t type);
+
+/** True for XML family types (.xhtml/.xht/.xml — the XML parser). */
+bool filetype_is_xml(filetype_t type);
 
 /** True when @p path ends in @p ext (case-insensitive, ext with dot).
  * Used for one-off checks outside the registry (e.g. "%~x" parity). */

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Generic XML proof: namespaced elements, CDATA, numeric/predefined entities.
+     Local names still drive the ONE renderer, so the page reads as HTML. -->
+<x:page xmlns:x="http://example.org/x" xmlns:m="http://example.org/meta">
+  <x:h1>Namespaced Feed &amp; Chains</x:h1>
+  <x:p>Entities: &lt;tag&gt; &#65; &amp; &quot;done&quot;.</x:p>
+  <m:count>3</m:count>
+  <x:p>Numeric: &#x41; &#x42; &#x43; predefined: &amp; &lt; &gt;.</x:p>
+  <x:ul>
+    <x:li>Namespace resolved to a URI</x:li>
+    <x:li>Prefix kept in the qname</x:li>
+    <x:li>CDATA preserved</x:li>
+    <x:li>No tag-soup repair</x:li>
+  </x:ul>
+  <x:pre><![CDATA[a < b && c > d]]></x:pre>
+  <x:blockquote>Strict input, honest errors.</x:blockquote>
+  <x:p>The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs.</x:p>
+  <x:p>Second paragraph: how vexingly quick daft zebras jump. Digits 0123456789.</x:p>
+</x:page>

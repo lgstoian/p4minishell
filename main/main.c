@@ -702,6 +702,11 @@ static void shell_keyboard_event_cb(lv_event_t *event)
         return;
     }
 
+    /* A modal app (the browser address bar) may own the OSK while active. */
+    if (modal_osk_handle(txt)) {
+        return;
+    }
+
     /* While the modal editor is open every OSK button drives the editor. */
     if (editor_view_is_open()) {
         editor_view_handle_osk(txt);
@@ -718,7 +723,7 @@ static void shell_keyboard_event_cb(lv_event_t *event)
  * held, so it only reads editor state. */
 static uint32_t shell_keyboard_caps_cb(void)
 {
-    return editor_view_is_open() ? KEYBOARD_CAP_NAV : 0u;
+    return (editor_view_is_open() || modal_osk_handler_active()) ? KEYBOARD_CAP_NAV : 0u;
 }
 
 /* ========================================================================

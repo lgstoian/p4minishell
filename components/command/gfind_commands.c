@@ -407,7 +407,7 @@ bool gfind_name_allowed(const char *name, bool is_dir, bool include_hidden,
 
         return kind == FILETYPE_TEXT || kind == FILETYPE_MARKDOWN ||
                kind == FILETYPE_JSON || kind == FILETYPE_BATCH ||
-               kind == FILETYPE_HTML;
+               kind == FILETYPE_HTML || filetype_is_xml(kind);
     }
 }
 

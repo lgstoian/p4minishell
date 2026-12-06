@@ -19,6 +19,7 @@
 #include "shell.h"
 #include "batch.h"
 #include "browser.h"
+#include "browser_engine.h"
 #include "jsengine.h"
 #include <string.h>
 
@@ -26,10 +27,8 @@
 
 /* The browser owns the last rendered page's image outcomes; this facade only
  * prints them, exactly as `webapp dump` prints the browser's cell grid. */
-extern int browser_image_report_count(void);
-extern const char *browser_image_report_line(int index);
 /* Explicit form submit, never auto-submitted on page load. */
-extern int browser_submit_form(const char *id);
+extern int browser_engine_submit_form(const char *id);
 
 static int webapp_call_html(int argc, char **argv, int from)
 {
@@ -122,12 +121,12 @@ int shell_command_webapp(int argc, char **argv)
             batch_set_errorlevel(2);
             return 2;
         }
-        rc = browser_dispatch_dom_event(argv[2], argv[3]);
+        rc = browser_engine_dispatch_event(argv[2], argv[3]);
         batch_set_errorlevel((uint8_t)rc);
         return rc;
     }
     if (strcmp(argv[1], "tick") == 0) {
-        int fired = browser_tick_timers();
+        int fired = browser_engine_tick_timers();
 
         shell_transcript_appendf("webapp: %d timer(s) fired\n", fired);
         batch_set_errorlevel(0);
@@ -141,7 +140,7 @@ int shell_command_webapp(int argc, char **argv)
             batch_set_errorlevel(2);
             return 2;
         }
-        rc = browser_submit_form(argv[2]);
+        rc = browser_engine_submit_form(argv[2]);
         batch_set_errorlevel((uint8_t)rc);
         return rc;
     }
@@ -176,10 +175,10 @@ int shell_command_webapp(int argc, char **argv)
         return shell_command_browser(4, args);
     }
     if (strcmp(argv[1], "images") == 0) {
-        int count = browser_image_report_count();
+        int count = browser_engine_image_report_count();
 
         for (int i = 0; i < count; i++) {
-            const char *line = browser_image_report_line(i);
+            const char *line = browser_engine_image_report_line(i);
 
             if (line != NULL) shell_transcript_appendf("%s\n", line);
         }

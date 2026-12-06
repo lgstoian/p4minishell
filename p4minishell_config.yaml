@@ -3397,6 +3397,11 @@ browser:
     type: int
     description: "Rendered pages kept in the browser PSRAM back/forward cache (a hit restores by memcpy)"
     range: "1..64"
+  browser_tab_max:
+    value: 8
+    type: int
+    description: "Tabs kept by the browser modal app; each reuses the one page cache (P4_CONFIG_BROWSER_TAB_MAX)"
+    range: "1..16"
   dom_arena_block_bytes:
     value: 262144
     type: int
@@ -3407,6 +3412,11 @@ browser:
     type: int
     description: "Upper bound on arena memory per parsed document; beyond it nodes fall back to calloc"
     range: "65536..33554432"
+  dom_ns_max:
+    value: 16
+    type: int
+    description: "Bounded namespace table per parsed XML/XHTML document (P4_CONFIG_DOM_NS_MAX)"
+    range: "1..64"
   dom_max_nodes:
     value: 20000
     type: int

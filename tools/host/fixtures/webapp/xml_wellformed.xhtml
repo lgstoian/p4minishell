@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Well-formed XHTML5 proof: one Expat tokenizer, one DOM, one renderer. -->
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:svg="http://www.w3.org/2000/svg">
+<head>
+  <title>XML and XHTML proof</title>
+  <style>
+    h1 { color: #ff5555; }
+    .note { color: #55ffff; }
+  </style>
+</head>
+<body>
+  <h1>XML &amp; XHTML</h1>
+  <p class="note">Entities: &lt;tag&gt; &#65; &amp; &quot;done&quot;.</p>
+  <p>Self-closed image: <img src="esp32-module.bmp" alt="module"/></p>
+  <svg:svg width="8" height="2">
+    <svg:rect width="8" height="2"/>
+  </svg:svg>
+  <pre><![CDATA[if (a < b) { x(); }]]></pre>
+  <?render instruction ignored?>
+  <p>Namespace URI: http://www.w3.org/1999/xhtml</p>
+  <ul>
+    <li>One parser for HTML and XML</li>
+    <li>One DOM for both</li>
+    <li>One renderer for both</li>
+    <li>No tag-soup repair</li>
+    <li>Namespaces resolved</li>
+  </ul>
+  <blockquote>Strict input, honest errors.</blockquote>
+  <p>The quick brown fox jumps over the lazy dog. Pack my box with five dozen
+     liquor jugs. How vexingly quick daft zebras jump.</p>
+  <p>Numeric: &#x41; &#66; &#67; and predefined: &amp; &lt; &gt; &quot;.</p>
+</body>
+</html>

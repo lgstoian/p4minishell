@@ -22,7 +22,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HEADER_DIRS = (
-    os.path.join(ROOT, "components", "command"),
+    os.path.join(ROOT, "components", "browser", "include"),
     os.path.join(ROOT, "components", "markdown"),
 )
 

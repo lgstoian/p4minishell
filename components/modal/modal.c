@@ -39,6 +39,10 @@ static SemaphoreHandle_t s_modal_mutex = NULL;
  * build time while both inputs still call the same switch helper below. */
 static void (*s_switcher_view)(const char *const *names, int count, int focus) = NULL;
 
+/* The one OSK routing handler (owned by the active modal app). */
+static modal_osk_handler_t s_osk_handler = NULL;
+static void *s_osk_ctx = NULL;
+
 static bool modal_runtime_lock(void)
 {
     if (s_modal_mutex == NULL) {
@@ -155,6 +159,41 @@ bool modal_runtime_handle_serial_line(const char *line)
     }
     modal_runtime_unlock();
     return consumed;
+}
+
+void modal_register_osk_handler(modal_osk_handler_t handler, void *ctx)
+{
+    if (modal_runtime_lock()) {
+        s_osk_handler = handler;
+        s_osk_ctx = ctx;
+        modal_runtime_unlock();
+    }
+}
+
+bool modal_osk_handle(const char *text)
+{
+    bool consumed = false;
+    if (text == NULL) {
+        return false;
+    }
+    if (modal_runtime_lock()) {
+        if (s_osk_handler != NULL) {
+            consumed = s_osk_handler(text, s_osk_ctx);
+        }
+        modal_runtime_unlock();
+    }
+    return consumed;
+}
+
+bool modal_osk_handler_active(void)
+{
+    bool active;
+    if (!modal_runtime_lock()) {
+        return false;
+    }
+    active = (s_osk_handler != NULL);
+    modal_runtime_unlock();
+    return active;
 }
 
 /* Aliases expected by shell_command_ops_t */

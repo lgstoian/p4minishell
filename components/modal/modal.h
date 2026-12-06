@@ -143,6 +143,19 @@ bool modal_runtime_handle_usb_key(uint8_t key_code, uint8_t modifiers, char asci
 bool modal_runtime_handle_serial_line(const char *line);
 
 /**
+ * @brief On-screen-keyboard routing seam.
+ *
+ * A modal app registers one handler for OSK button labels (the same strings
+ * `editor_view_handle_osk` receives). main.c consults it before the editor and
+ * the shell input line, so the app's text field owns the keyboard while it is
+ * active. One handler at a time; the app clears it on close.
+ */
+typedef bool (*modal_osk_handler_t)(const char *text, void *ctx);
+void modal_register_osk_handler(modal_osk_handler_t handler, void *ctx);
+bool modal_osk_handle(const char *text);
+bool modal_osk_handler_active(void);
+
+/**
  * @brief Signal the active surface from a timer or another task.
  *
  * Sets @p bits on the event group owned by the currently running modal

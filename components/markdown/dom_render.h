@@ -80,6 +80,12 @@ typedef struct {
     const char *alt;        /**< NULL or "" when the element has no alt text */
 } dom_image_report_t;
 
+/** Link-command kinds for the dom_render_ops_t::link_command seam. */
+typedef enum {
+    DOM_LINK_HREF = 0,   /**< target is an href: a navigation command */
+    DOM_LINK_JS = 1,     /**< target is an element id: run its click handler */
+} dom_link_kind_t;
+
 /** Output sinks. Set exactly one of the cell/ANSI paths. */
 typedef struct {
     /** TUI cell sink (1-based col/row). NULL for ANSI. */
@@ -122,6 +128,11 @@ typedef struct {
      *  drawn and an oversized image reports its fitted size, so a host gate or
      *  a batch caller can prove nothing was dropped silently. */
     void (*report_image)(void *ctx, const dom_image_report_t *report);
+    /** Optional link-command seam. Given the link target (an href or an
+     *  element id) and its kind, return the command a tap would run, or NULL
+     *  to use the legacy `browser <href>` / `browser js <id>` strings. This
+     *  keeps the renderer free of any one surface's command spelling. */
+    const char *(*link_command)(void *ctx, const char *target, int kind);
     void *ctx;
     int cols;             /**< TUI columns / ANSI wrap width. */
     int rows;             /**< TUI rows. */
