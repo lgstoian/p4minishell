@@ -314,7 +314,17 @@ bool shell_command_draw(int argc, char **argv)
             return true;
         }
 
-        /* Simple horizontal/vertical lines only for now */
+        /* Simple horizontal/vertical lines only for now. Clamp to the cell
+         * grid: this path runs when TUI init failed, and an unbounded loop
+         * would emit billions of glyphs for a large coordinate. */
+        if (x1 < 0 || y1 < 0 || x2 < 0 || y2 < 0 ||
+            x1 >= P4_CONFIG_TUI_COLS || x2 >= P4_CONFIG_TUI_COLS ||
+            y1 >= P4_CONFIG_TUI_ROWS || y2 >= P4_CONFIG_TUI_ROWS) {
+            shell_transcript_appendf_ansi(SH_ERR "draw line: coordinates outside 0..%d x 0..%d\n" SH_RST,
+                                          P4_CONFIG_TUI_COLS - 1, P4_CONFIG_TUI_ROWS - 1);
+            batch_set_errorlevel(2);
+            return false;
+        }
         if (y1 == y2) {
             shell_transcript_appendf_ansi("\033[s");
             shell_transcript_appendf_ansi("\033[%d;%dH#%06X#%06X", y1, x1, fg, bg);

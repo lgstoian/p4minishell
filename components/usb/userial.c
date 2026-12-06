@@ -113,6 +113,11 @@ bool userial_parse_id(const char *text, uint16_t *vid_out, uint16_t *pid_out)
         strchr(colon + 1, ':') != NULL) {
         return false;
     }
+    /* Cap the digit count before strtoul: on a 32-bit `long` a token like
+     * "10000000" wraps to 0 and would otherwise pass the range check. */
+    if ((size_t)(colon - text) > 4 || strlen(colon + 1) > 4) {
+        return false;
+    }
     vid = strtoul(text, &end, 16);
     if (end != colon || vid > 0xFFFF) {
         return false;

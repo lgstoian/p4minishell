@@ -26,7 +26,8 @@ from collections import Counter
 
 import cv2
 import numpy as np
-import serial
+
+from shell_session import open_port
 
 RES = (640, 480)
 REF_CMDS = {
@@ -37,7 +38,9 @@ REF_CMDS = {
 
 class Led:
     def __init__(self, port, camera):
-        self.s = serial.Serial(port, 115200, timeout=0.5)
+        # DTR/RTS are pre-set low by open_port so opening the port never resets
+        # the board (a raw serial.Serial open asserts DTR and reboots it).
+        self.s = open_port(port, 115200, timeout=0.5)
         time.sleep(0.5)
         self.s.reset_input_buffer()
         self.cap = cv2.VideoCapture(camera, cv2.CAP_DSHOW)

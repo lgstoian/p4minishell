@@ -156,7 +156,9 @@ void usb_host_scroll_transcript(int32_t pixels)
 {
     /* The USB module task is not the LVGL task; queue the scroll onto the LVGL
      * task exactly like the USB keyboard injection path does. */
-    lv_async_call(shell_mouse_scroll_cb, (void *)(intptr_t)pixels);
+    if (lv_async_call(shell_mouse_scroll_cb, (void *)(intptr_t)pixels) != LV_RESULT_OK) {
+        shell_record_warningf("usb", "mouse scroll dispatch failed");
+    }
     /* A USB mouse scroll is user activity for the power idle clock. */
     shell_power_notify_activity();
 }

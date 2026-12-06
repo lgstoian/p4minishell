@@ -829,17 +829,37 @@ static bool shell_disk_parse_partition_number(const char *text, int *index_1base
     return true;
 }
 
-/** Parse a hex byte token (00-FF, optional 0x prefix) for `disk type`. */
+/** Parse a hex byte token (00-FF, optional 0x prefix) for `disk type`.
+ *  The digit count is capped before strtoul: on a 32-bit `long` a token like
+ *  "1000000FF" wraps to 0xFF and would otherwise pass. */
 static bool shell_disk_parse_hex_byte(const char *text, uint8_t *byte_out)
 {
     char *end;
     unsigned long value;
+    size_t len;
+    size_t i;
 
     if (text == NULL || byte_out == NULL) {
         return false;
     }
+    len = strlen(text);
+    if (len >= 3 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) {
+        text += 2;
+        len -= 2;
+    }
+    if (len == 0 || len > 2) {
+        shell_print_error("disk: type must be a hex byte 00-FF");
+        return false;
+    }
+    for (i = 0; i < len; i++) {
+        char c = text[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) {
+            shell_print_error("disk: type must be a hex byte 00-FF");
+            return false;
+        }
+    }
     value = strtoul(text, &end, 16);
-    if (end == text || *end != '\0' || value > 0xFF) {
+    if (end != text + len || value > 0xFF) {
         shell_print_error("disk: type must be a hex byte 00-FF");
         return false;
     }

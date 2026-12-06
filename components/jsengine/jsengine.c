@@ -30,6 +30,9 @@ esp_err_t shell_fs_resolve_path(const char *input, char *output, size_t output_s
 #endif
 #include <string.h>
 #include <stdlib.h>
+#if defined(JSENGINE_HOST_LANE)
+#include <malloc.h> /* malloc_usable_size */
+#endif
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
 
@@ -56,47 +59,144 @@ void jsengine_set_dom_tree(struct dom_tree *tree)
 
 /* The host lane has no PSRAM cap; it still compiles this production file but
  * selects libc allocation at build time. Firmware keeps the PSRAM allocator
- * byte-for-byte, so no behaviour changes when every tier is enabled. */
+ * byte-for-byte, so no behaviour changes when every tier is enabled.
+ *
+ * QuickJS only enforces JS_SetMemoryLimit() when the allocator maintains
+ * malloc_size/malloc_count (its default allocator does; see js_def_malloc in
+ * quickjs.c). This allocator must do the same, otherwise the documented
+ * P4_CONFIG_JS_HEAP_MAX_BYTES cap is not enforced and a page script can drive
+ * PSRAM to exhaustion instead of throwing a bounded OOM. */
+#define JS_P4_MALLOC_OVERHEAD sizeof(void *)
+
+static size_t js_p4_malloc_usable_size(const void *ptr)
+{
+    if (ptr == NULL) {
+        return 0;
+    }
+#if defined(JSENGINE_HOST_LANE)
+    return malloc_usable_size((void *)ptr);
+#else
+    return heap_caps_get_allocated_size(ptr);
+#endif
+}
+
 #if defined(JSENGINE_HOST_LANE)
 static void *js_psram_malloc(JSMallocState *s, size_t size)
 {
-    (void)s;
-    return malloc(size);
+    void *ptr;
+
+    if (size == 0) {
+        size = 1; /* QuickJS treats a zero request as platform-dependent */
+    }
+    if (s->malloc_size + size > s->malloc_limit) {
+        return NULL;
+    }
+    ptr = malloc(size);
+    if (ptr == NULL) {
+        return NULL;
+    }
+    s->malloc_count++;
+    s->malloc_size += js_p4_malloc_usable_size(ptr) + JS_P4_MALLOC_OVERHEAD;
+    return ptr;
 }
 static void js_psram_free(JSMallocState *s, void *ptr)
 {
-    (void)s;
+    if (ptr == NULL) {
+        return;
+    }
+    s->malloc_count--;
+    s->malloc_size -= js_p4_malloc_usable_size(ptr) + JS_P4_MALLOC_OVERHEAD;
     free(ptr);
 }
 static void *js_psram_realloc(JSMallocState *s, void *ptr, size_t size)
 {
-    (void)s;
-    return realloc(ptr, size);
+    size_t old_size;
+
+    if (ptr == NULL) {
+        if (size == 0) {
+            return NULL;
+        }
+        return js_psram_malloc(s, size);
+    }
+    old_size = js_p4_malloc_usable_size(ptr);
+    if (size == 0) {
+        s->malloc_count--;
+        s->malloc_size -= old_size + JS_P4_MALLOC_OVERHEAD;
+        free(ptr);
+        return NULL;
+    }
+    if (s->malloc_size + size - old_size > s->malloc_limit) {
+        return NULL;
+    }
+    ptr = realloc(ptr, size);
+    if (ptr == NULL) {
+        return NULL;
+    }
+    s->malloc_size += js_p4_malloc_usable_size(ptr) - old_size;
+    return ptr;
 }
 static size_t js_psram_malloc_usable_size(const void *ptr)
 {
-    (void)ptr;
-    return 0;
+    return js_p4_malloc_usable_size(ptr);
 }
 #else
 static void *js_psram_malloc(JSMallocState *s, size_t size)
 {
-    (void)s;
-    return heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+    void *ptr;
+
+    if (size == 0) {
+        size = 1; /* QuickJS treats a zero request as platform-dependent */
+    }
+    if (s->malloc_size + size > s->malloc_limit) {
+        return NULL;
+    }
+    ptr = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+    if (ptr == NULL) {
+        return NULL;
+    }
+    s->malloc_count++;
+    s->malloc_size += js_p4_malloc_usable_size(ptr) + JS_P4_MALLOC_OVERHEAD;
+    return ptr;
 }
 static void js_psram_free(JSMallocState *s, void *ptr)
 {
-    (void)s;
+    if (ptr == NULL) {
+        return;
+    }
+    s->malloc_count--;
+    s->malloc_size -= js_p4_malloc_usable_size(ptr) + JS_P4_MALLOC_OVERHEAD;
     heap_caps_free(ptr);
 }
 static void *js_psram_realloc(JSMallocState *s, void *ptr, size_t size)
 {
-    (void)s;
-    return heap_caps_realloc(ptr, size, MALLOC_CAP_SPIRAM);
+    size_t old_size;
+
+    if (ptr == NULL) {
+        if (size == 0) {
+            return NULL;
+        }
+        return js_psram_malloc(s, size);
+    }
+    old_size = js_p4_malloc_usable_size(ptr);
+    if (size == 0) {
+        s->malloc_count--;
+        s->malloc_size -= old_size + JS_P4_MALLOC_OVERHEAD;
+        heap_caps_free(ptr);
+        return NULL;
+    }
+    if (s->malloc_size + size - old_size > s->malloc_limit) {
+        return NULL;
+    }
+    ptr = heap_caps_realloc(ptr, size, MALLOC_CAP_SPIRAM);
+    if (ptr == NULL) {
+        return NULL;
+    }
+    s->malloc_size += js_p4_malloc_usable_size(ptr) - old_size;
+    return ptr;
 }
 static size_t js_psram_malloc_usable_size(const void *ptr)
 {
-    return 0;
+    return js_p4_malloc_usable_size(ptr);
 }
 #endif
 

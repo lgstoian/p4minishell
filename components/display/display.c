@@ -900,7 +900,9 @@ void display_schedule_ui_rebuild(void)
      * the rotation path does. The mutex is recursive, so an LVGL-task caller
      * stays safe. */
     if (lvgl_port_lock(0)) {
-        (void)lv_async_call(display_async_rebuild_ui, NULL);
+        if (lv_async_call(display_async_rebuild_ui, NULL) != LV_RESULT_OK) {
+            ESP_LOGW(DISPLAY_TAG, "async UI rebuild dispatch failed");
+        }
         lvgl_port_unlock();
     }
 }
@@ -1259,7 +1261,9 @@ void display_mouse_report(int dx, int dy, uint8_t buttons)
     }
     xSemaphoreGive(s_mouse_mutex);
     if (fire_secondary && lvgl_port_lock(10)) {
-        (void)lv_async_call(display_mouse_secondary_async, NULL);
+        if (lv_async_call(display_mouse_secondary_async, NULL) != LV_RESULT_OK) {
+            ESP_LOGW(DISPLAY_TAG, "secondary-click dispatch failed");
+        }
         lvgl_port_unlock();
     }
     /* The box follows motion reports; without a mouse nothing moves and
