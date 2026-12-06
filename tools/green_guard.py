@@ -312,6 +312,48 @@ def scan_c_suite():
     return errors, warnings, all_tests
 
 
+HELP_TABLE_RE = re.compile(
+    r"shell_core_help_entries\[\]\s*=\s*\{(.*?)\n\};", re.DOTALL)
+DISPATCH_RE = re.compile(
+    r'shell_text_equals_ignore_case\(\s*argv\[0\]\s*,\s*"([^"]+)"\s*\)')
+COMMAND_C = os.path.join(ROOT, "components", "command", "command.c")
+SHELL_CORE_C = os.path.join(ROOT, "components", "shell", "shell_core.c")
+
+
+def help_table_missing(core_text, cmd_text):
+    """Dispatched verbs the on-device help table never mentions."""
+    match = HELP_TABLE_RE.search(core_text)
+    if not match:
+        return None
+    table = match.group(1)
+    verbs = sorted(set(DISPATCH_RE.findall(cmd_text)))
+    return [v for v in verbs if not re.search(r"\b%s\b" % re.escape(v), table)]
+
+
+def scan_help_table():
+    """Every dispatched verb must be discoverable from the on-device help table.
+
+    `help /all` and first-token Tab completion both read this table, so a verb
+    missing from it is undiscoverable even though it works.
+    """
+    try:
+        with open(SHELL_CORE_C, "r", encoding="utf-8", errors="replace") as fh:
+            core = fh.read()
+        with open(COMMAND_C, "r", encoding="utf-8", errors="replace") as fh:
+            cmd = fh.read()
+    except OSError as exc:
+        return ["green_guard: cannot read help sources: %s" % exc]
+
+    missing = help_table_missing(core, cmd)
+    if missing is None:
+        return ["green_guard: shell_core_help_entries table not found"]
+    return [
+        "components/command/command.c: '%s' is dispatched but absent from the "
+        "on-device help table (undiscoverable: help /all + Tab completion)" % v
+        for v in missing
+    ]
+
+
 _COMPARE_OPS = {
     ast.Eq: operator.eq, ast.NotEq: operator.ne,
     ast.Lt: operator.lt, ast.LtE: operator.le,
@@ -679,6 +721,18 @@ def self_test():
     finally:
         TEST_DIR = saved_test_dir
 
+    # Canary: a dispatched verb absent from the help table must be reported.
+    fake_core = ("const shell_help_entry_t shell_core_help_entries[] = {\n"
+                 '    { "known", "known - documented" },\n'
+                 "};\n")
+    fake_cmd = ('if (shell_text_equals_ignore_case(argv[0], "known") ||\n'
+                '    shell_text_equals_ignore_case(argv[0], "secretverb")) {}\n')
+    missing = help_table_missing(fake_core, fake_cmd)
+    ok = missing == ["secretverb"]
+    print("canary: dispatched verb missing from help table rejected %s"
+          % ("OK" if ok else "FAIL"))
+    checks.append(("dispatched verb missing from help table rejected", ok))
+
     gate_e, _gw = scan_host_gate_text("def check():\n    return 0\n",
                                       "host_gate_selftest.py")
     checks.append(("host gate without a red path rejected",
@@ -719,7 +773,7 @@ def main(argv=None):
     py_errors, py_warnings = scan_python_suite()
     host_errors = scan_host_manifest()
     gate_errors, gate_warnings = scan_host_gate_scripts()
-    errors = c_errors + py_errors + host_errors + gate_errors
+    errors = c_errors + py_errors + host_errors + gate_errors + scan_help_table()
     warnings = c_warnings + py_warnings + gate_warnings
 
     if not args.quiet:
