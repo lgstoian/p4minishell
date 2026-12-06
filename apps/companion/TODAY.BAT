@@ -14,14 +14,17 @@ echo [M-TODAY]
 title "Agenda / Today"
 pim init
 if errorlevel 2 dialog "Agenda" "PIM store unavailable." "OK" & goto :eof
+echo [M-RICH-TODAY] agenda language tour
+gosub %APPROOT%/APPLIB.BAT::rich TODAY
 
 :menu
 draw clear screen
 set DOS_THEME=ice
 gosub %APPROOT%/APPLIB.BAT::header "AGENDA / TODAY" "alarms, tasks and notes on one screen"
-gosub %APPROOT%/APPLIB.BAT::tile 1 5 77 12 double "TODAY"
+gosub %APPROOT%/APPLIB.BAT::tile 1 5 55 12 double "TODAY"
+gosub %APPROOT%/APPLIB.BAT::tile 58 5 21 12 single "SOURCES"
 gosub %APPROOT%/APPLIB.BAT::statusbar 21 "sources=alarm+cal+tasks+notes" "1 refresh  2 contacts  3 tasks  q back"
-echo [M-DOS-TODAY] screen=AGENDA-TODAY panels=1 head="AGENDA / TODAY" theme=ice bars=0 table=N spark=0 status=Y
+echo [M-DOS-TODAY] screen=AGENDA-TODAY panels=2 head="AGENDA / TODAY" theme=ice bars=0 table=N spark=0 status=Y
 rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
 if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel TODAY
 rem The C renderer emits the [M-PIM-TODAY*] lines; the panel above is the

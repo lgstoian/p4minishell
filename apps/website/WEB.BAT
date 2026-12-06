@@ -18,6 +18,7 @@ rem  back with `tui dump` so the suite can assert the event fired.
 rem =====================================================================
 setlocal
 if "%P4_APP_FEATURES%"=="1" gosub %APPROOT%/APPLIB.BAT::probe
+set DOS_THEME=amber
 echo [M-WEB] 
 echo [M-DOS-WEB] screen=WEB-SITE panels=2 head="P4 MINISHELL WEB" theme=amber bars=0 table=Y spark=0 status=Y
 rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
@@ -49,6 +50,7 @@ rem ---- v1.6 webapp facade showcase --------------------------------------
 rem [M-RICH-WEB] dispatches the SAME button event through the webapp facade
 rem and runs the page's JS timer via webapp tick - no second engine.
 echo [M-RICH-WEB] event+tick
+gosub %APPROOT%/APPLIB.BAT::rich WEB
 webapp event go click
 webapp tick
 webapp dump 3 16 /a

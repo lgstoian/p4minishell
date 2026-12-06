@@ -4,6 +4,7 @@
 title=Network Tools
 description=Wi-Fi status, connect, ping, DNS, fetch and the MQTT messaging view
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent tools page + modal scrim.
 alpha=95%
 scrim=45%

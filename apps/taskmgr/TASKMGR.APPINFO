@@ -3,6 +3,7 @@
 title=Task Manager
 description=Batch task manager: pool jobs, priorities, services, events; pool view reports mem incl. PSRAM
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent manager page + modal scrim.
 alpha=93%
 scrim=45%

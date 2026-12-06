@@ -22,7 +22,7 @@ rem 80-column positions: the grid keeps 80 columns on every supported panel.
 :tui_banner
 if "%TUICOLS%"=="" set TUICOLS=80
 draw clear screen
-set DOS_THEME=mono
+set DOS_THEME=ice
 gosub %APPROOT%/APPLIB.BAT::header "COMPANION LIB" "[M-RICH-LIB-COMPANION] shared routines"
 gosub %APPROOT%/APPLIB.BAT::tile 2 5 76 12 double "ROUTINE INDEX"
 draw text 5 8 "banner / tui_banner / prompt / list helpers" 7
@@ -65,14 +65,10 @@ pause
 goto :eof
 
 rem ---- draw status bar ------------------------------------------------
-rem %1 = left, %2 = right. Both ride the grid's bottom row, the right label
-rem on the last 20 columns (col 60 on the 80-column grid).
+rem %1 = left, %2 = right. Delegates to the ONE APPLIB status band (the same
+rem palette/box path every app uses); LIB keeps no second drawing code.
 :status
-if "%TUICOLS%"=="" set TUICOLS=80
-if "%TUIROWS%"=="" set TUIROWS=25
-set /a SX=%TUICOLS%-20 > NUL
-draw text 1 %TUIROWS% "%~1" 7
-draw text %SX% %TUIROWS% "%~2" 7
+gosub %APPROOT%/APPLIB.BAT::statusbar 23 %1 %2
 goto :eof
 
 rem ---- selftest: %~ modifiers -------------------------------------------
@@ -130,20 +126,8 @@ rem [M-RICH-LIB-COMPANION] proves str /rev|/count|/pad, map /set + for /K
 rem and func/return publish %RESULT% through the ONE interpreter.
 :rich
 echo [M-RICH-LIB-COMPANION] str/map/forK/func
-set LWORD=companion
-str /rev LWORD LR
-str /count LWORD n LN
-str /pad LWORD 12 LP -
-map /set LMAP lib LIB
-map /set LMAP menu COMPANION
-for /K %%k in (LMAP) do echo [M-RICH-LIB-COMPANION-K] %%k=%%l
-func :libhalf 24
-echo [M-RICH-LIB-COMPANION-F] half=%RESULT%
-echo [M-RICH-LIB-COMPANION-S] rev=%LR% n=%LN% pad=%LP%
+gosub %APPROOT%/APPLIB.BAT::rich LIB-COMPANION
 goto :eof
-
-:libhalf
-return %1/2
 
 :selftest_all
 rem Library calls keep an app's APPROOT, but a headless shell call has none:

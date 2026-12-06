@@ -1,0 +1,7 @@
+; APPINFO metadata for the ambient memory-logging service (INI, `launch`).
+; Copied to <drive>/APPS/MEMLOG.APPINFO by apps/push_apps.py. Install it as a
+; service with: service install memlog "MEMLOG" /restart
+title=Memory Logger Service
+description=Appends one date,time,heap-free CSV line per tick under the memlog mutex (bounded, rotated)
+version=1.0
+min_fw=1.7.0

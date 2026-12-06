@@ -4,5 +4,6 @@
 title=Agenda / Today
 description=One DOS panel merging alarms, calendar, tasks and notes
 version=1.0
+min_fw=1.7.0
 alpha=96%
 scrim=40%

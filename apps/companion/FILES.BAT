@@ -5,6 +5,7 @@ rem =====================================================================
 rem  FILES.BAT - File Tools: browse, view, hexview, trash, clipboard, notes.
 rem  Enhanced TUI with draw boxes, fullscreen, and window management.
 rem =====================================================================
+setlocal
 
 :main
 if "%P4_APP_FEATURES%"=="1" gosub %APPROOT%/APPLIB.BAT::probe
@@ -15,19 +16,8 @@ rem [M-RICH-FILES] lists file tools with map /set + for /K, str /count|/pad
 rem and func/return. It never touches the browser or note files.
 :rich_files
 echo [M-RICH-FILES] tools language tour
-map /set FTOOLS view view
-map /set FTOOLS hex hexview
-for /K %%k in (FTOOLS) do echo [M-RICH-FILES-K] %%k=%%l
-set FW=files
-str /count FW e CF
-str /pad FW 10 FP .
-func :ftotal 3 6
-echo [M-RICH-FILES-F] total=%RESULT%
-echo [M-RICH-FILES-S] e=%CF% pad=%FP%
+gosub %APPROOT%/APPLIB.BAT::rich FILES
 return
-
-:ftotal
-return %1*%2
 
 :files_menu
 title "File Tools"
@@ -107,7 +97,10 @@ goto files_menu
 :search
 ask /v:pat "Search pattern (e.g. *.txt)" "*.txt"
 if errorlevel 1 goto files_menu
-find /NAME:%pat% > %APPDRIVE%/_search.txt
+rem `find` is not redirect-clean: its `---------- path` header and
+rem `find: N match(es)` summary land in the file too. Pipe through findstr /V
+rem (the ONE text-search core) so the viewer gets matches only.
+find /NAME:%pat% | findstr /V /C:"----------" /C:"find:" > %APPDRIVE%/_search.txt
 view %APPDRIVE%/_search.txt
 del /p %APPDRIVE%/_search.txt > NUL
 goto files_menu
@@ -200,6 +193,7 @@ goto notes
 :back
 echo [M-FILES-BACK]
 draw clear screen
+endlocal
 goto :eof
 
 :tcmd

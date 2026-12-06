@@ -1,0 +1,7 @@
+; APPINFO metadata for the Companion background service demo (INI, `launch`).
+; Copied to <drive>/APPS/SVC.APPINFO by apps/push_apps.py. Install it as a
+; service with: service install svc "SVC" /restart
+title=Companion Service
+description=Resident background service demo: schedule checks and DB maintenance while the shell stays live
+version=1.0
+min_fw=1.7.0

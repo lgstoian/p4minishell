@@ -12,6 +12,7 @@ rem  files + the `moodtick` event (no shared handles to rendezvous, and the
 rem  job-private environment cannot leak into the dashboard either way).
 rem  Runs headless (mem/for/set/signal/delay only). Markers: [M-MOODSVC].
 rem =====================================================================
+setlocal
 echo [M-MOODSVC]  sampler started
 echo [M-DOS-MOODSVC] screen=MOODSVC-HEADLESS panels=0 head="NONE" theme=mono bars=0 table=N spark=0 status=N
 rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
@@ -20,14 +21,7 @@ rem ---- v1.6 richer-language showcase -----------------------------------
 rem [M-RICH-MOODSVC] one-shot headless str/map/forK/func tour; the sampling
 rem loop and the SD-only store are unchanged.
 echo [M-RICH-MOODSVC] headless language tour
-set SW=sampler
-str /rev SW WS
-str /pad SW 9 SP .
-map /set MSAMPLE pct 0
-for /K %%k in (MSAMPLE) do echo [M-RICH-MOODSVC-K] %%k=%%l
-func :msum 20 30
-echo [M-RICH-MOODSVC-F] sum=%RESULT%
-echo [M-RICH-MOODSVC-S] rev=%WS% pad=%SP%
+gosub %APPROOT%/APPLIB.BAT::rich MOODSVC
 :loop
 rem Scratch follows the app/service drive; MOODLAST.INI stays on SD because
 rem the service registry and its published store are SD-only by design.
@@ -35,15 +29,8 @@ mem > %APPDRIVE%/_moods.txt
 set heapf=0
 set heapt=1
 set pct=0
-rem `for /f` does not expand variables in its file list: cd to the app drive
-rem and read the scratch file by name. Accept one or two leading spaces.
-set OLDDIR=%CD%
-cd %APPDRIVE%/
-for /f "eol= tokens=1,2,5 delims==,b" %%a in (_moods.txt) do if "%%a"=="  mem.heap: free" set heapf=%%b
-for /f "eol= tokens=1,2,5 delims==,b" %%a in (_moods.txt) do if "%%a"==" mem.heap: free" set heapf=%%b
-for /f "eol= tokens=1,2,5 delims==,b" %%a in (_moods.txt) do if "%%a"=="  mem.heap: free" set heapt=%%c
-for /f "eol= tokens=1,2,5 delims==,b" %%a in (_moods.txt) do if "%%a"==" mem.heap: free" set heapt=%%c
-cd %OLDDIR%
+rem ONE shared mem.heap parser (APPLIB) publishes heapf/heapt into this scope.
+gosub %APPROOT%/APPLIB.BAT::memfree %APPDRIVE%/_moods.txt heapf heapt
 if %heapt% GTR 100 set /a hunit=%heapt% / 100
 if %heapt% GTR 100 set /a pct=%heapf% / %hunit%
 write sd:/MOODLAST.INI heap_free=%heapf%
@@ -57,7 +44,5 @@ if errorlevel 1 goto stopped
 goto loop
 :stopped
 echo [M-MOODSVC] sampler stopped
+endlocal
 goto :eof
-
-:msum
-return %1+%2

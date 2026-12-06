@@ -17,18 +17,8 @@ rem [M-RICH-COMPANION] exercises map /set + for /K, str /pad and func/return
 rem through the real interpreter; no menu state is changed.
 :rich_companion
 echo [M-RICH-COMPANION] menu language tour
-map /set CENTRY system SYS
-map /set CENTRY files FILES
-for /K %%k in (CENTRY) do echo [M-RICH-COMPANION-K] %%k=%%l
-set CW=companion
-str /pad CW 12 CP .
-func :csplit 20 4
-echo [M-RICH-COMPANION-F] value=%RESULT%
-echo [M-RICH-COMPANION-S] pad=%CP%
+gosub %APPROOT%/APPLIB.BAT::rich COMPANION
 return
-
-:csplit
-return %1/%2
 
 :main_menu
 draw clear screen

@@ -4,6 +4,7 @@
 title=Live System
 description=Live dashboard: memory (heap + PSRAM), tasks, services, packages
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent dashboard + modal scrim.
 alpha=94%
 scrim=45%

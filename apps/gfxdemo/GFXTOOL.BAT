@@ -16,6 +16,7 @@ rem  Markers: [M-GFXTOOL] / [M-GFXTOOL-IMG|NOIMG] / [M-GFXTOOL-DONE] plus
 rem  [M-GFXTOOL-UI|KEY|SELECT|PARAM|VIEW|SNAP]. Needs PHOTO.BMP and BALL.BMP
 rem  (apps/push_assets.py).
 rem =====================================================================
+setlocal
 echo [M-GFXTOOL]
 echo [M-DOS-GFXTOOL] screen=GFXTOOL-HEADLESS panels=0 head="NONE" theme=mono bars=0 table=N spark=0 status=N
 if "%P4_APP_FEATURES%"=="1" gosub %APPROOT%/APPLIB.BAT::probe
@@ -26,12 +27,11 @@ gfx clear 0x101820
 rem [M-RICH-GFXTOOL] v1.6 toolkit tour: smooth edges, a linear gradient,
 rem a keyed translucent composite and a sprite-sheet blitmany /a atlas.
 echo [M-RICH-GFXTOOL] smooth toolkit tour
+gosub %APPROOT%/APPLIB.BAT::rich GFXTOOL area 12*30
 gfx gradient 0 0 320 200 0x101820 0x1B3A5C h
 gfx lineaa 4 196 316 4 0x00FFFF
 gfx circleaa 160 100 70 0x555555
 gfx rectaa 2 2 318 198 0x3A6EA5
-func :gfxsum 12 30
-echo [M-RICH-GFXTOOL-F] area=%RESULT%
 gfx rect 4 4 312 192 0x3A6EA5
 gfx triangle 20 30 140 30 20 150 0xFF5555 fill
 gfx ellipse 185 95 65 50 0x55FF55 fill
@@ -256,15 +256,14 @@ screenshot %APPDRIVE%/GFXTOOL_SCREEN.BMP
 gfx save %APPDRIVE%/GFXTOOL.BMP
 gfx close
 rem ---- opt-in 320x200 256-colour VGA scene (P4_VGA=1), after the gfx output.
-if "%P4_VGA%"=="1" gosub :vga_scene
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-scene GFXTOOL
 echo [M-GFXTOOL-DONE]
+endlocal
 return
 
 rem Stop here: a label body that follows is still reachable by fall-through.
 goto :eof
 
-:gfxsum
-return %1*%2
 
 :stamp
 rem %1 = 0..3; %so% = the rotation for this step, sx/sy slide across the row.
@@ -278,27 +277,5 @@ return
 echo gfx: canvas unavailable (TUI active or out of memory)
 echo [M-GFXTOOL-FAIL]
 echo [M-GFXTOOL-DONE]
+endlocal
 
-:vga_scene
-echo [M-VGA-GFXTOOL] mode=320x200 colors=256
-gfx vga init
-if errorlevel 1 goto vga_scene_fail
-gfx vga palette 0 0x000000
-gfx vga palette 1 0x00FFFF
-gfx vga palette 2 0x101820
-gfx vga palette 3 0x3A6EA5
-gfx vga fill 2 2 316 196 2
-gfx vga pixel 8 8 1
-gfx vga pixel 312 192 1
-gfx vga image %APPDRIVE%/BALL.BMP 144 92
-gfx vga scale 1
-gfx vga present
-gfx vga stats
-gfx vga close
-echo [M-VGA-GFXTOOL-SCENE] frame+fill+pixel+image+present+scale+stats
-echo [M-VGA-GFXTOOL-DONE]
-return
-:vga_scene_fail
-echo [M-VGA-GFXTOOL-SCENE] unavailable
-echo [M-VGA-GFXTOOL-DONE]
-return

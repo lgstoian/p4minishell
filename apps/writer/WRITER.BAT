@@ -83,21 +83,17 @@ echo WRITER: share over LAN  -> httpd start, then open /WRITERDEMO.HTML
 if "%ERR%"=="1" (echo WRITER: one or more steps failed) else (echo WRITER: all steps passed)
 gosub :rich_writer_report
 echo [M-WRITER-DONE]
-endlocal
-exit /b %ERR%
+rem `endlocal` restores the caller's environment, so the exit code must be
+rem captured before it runs (endlocal does not clear ERRORLEVEL, but keeping
+rem the code on one line makes the ordering explicit and order-independent).
+endlocal & exit /b %ERR%
 
 rem ---- v1.6 richer-language showcase -----------------------------------
 rem [M-RICH-WRITER] word/length stats via str /count|/pad, map /incr and
 rem func/return. Runs headless; no editor state is touched.
 :rich_writer
 echo [M-RICH-WRITER] draft word tour
-set WT=writer
-str /count WT e CE
-str /pad WT 10 WP .
-map /set WRDK words 0
-map /incr WRDK words 42
-for /K %%k in (WRDK) do echo [M-RICH-WRITER-K] %%k=%%l
-echo [M-RICH-WRITER-S] e=%CE% pad=%WP%
+gosub %APPROOT%/APPLIB.BAT::rich WRITER
 return
 
 :rich_writer_report

@@ -3,6 +3,7 @@
 title=P4 Companion
 description=A pure-batch system helper: dashboard, files, network, games, settings
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent menu/dashboard + modal scrim.
 ; The sub-apps inherit these values while they run inside Companion; each also
 ; ships its own APPINFO for a standalone `launch SYS|FILES|NET|FUN|SET`.

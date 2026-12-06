@@ -15,7 +15,10 @@ rem  [M-FEAT-*] markers s19_app_features.py asserts.
 rem
 rem  Routines (call with `gosub %APPROOT%/APPLIB.BAT::<name> [args]`):
 rem    :probe          feature exercise, opt-in via P4_APP_FEATURES=1
-rem    :rich           v1.6 language showcase, unconditional, [M-RICH-LIB-*]
+rem    :rich <TAG>     v1.6 language showcase, unconditional, [M-RICH-<TAG>-K/F/S/T]
+rem    :memfree <file> <freevar> <totalvar>   parse the `mem` heap row into
+rem                    the caller's two named variables (the one helper that
+rem                    publishes into the caller's scope)
 rem    :paths          default APPDRIVE/APPROOT when a script runs outside
 rem                    the shell's .bat launcher (apps use %APPDRIVE% instead
 rem                    of a hardcoded sd:/ so they run from SD or USB)
@@ -74,29 +77,62 @@ goto :eof
 
 rem ---- v1.6 richer-language showcase ----------------------------------
 rem Deliberately SEPARATE from :probe: the opt-in probe above is unchanged.
-rem Any app can call `gosub %APPROOT%/APPLIB.BAT::rich <TAG>` and get a visible
-rem [M-RICH-LIB-*] proof that the new batch surfaces are live: str, map,
-rem for /K, func/return and %RESULT%. All values are library-scope temporaries.
+rem ONE shared tour: `gosub %APPROOT%/APPLIB.BAT::rich <TAG>` emits the
+rem [M-RICH-<TAG>-K/F/S/T] markers through the additive batch surfaces (str,
+rem map, for /K, func/return and the wired trap /on errorlevel). Every app
+rem delegates here, so there is no per-app copy of the tour; each app keeps its
+rem own [M-RICH-<TAG>] intro line. All values are library-scope temporaries.
 :rich
-echo [M-RICH-LIB]
-echo [M-DOS-APPLIB] screen=APPLIB-HEADLESS panels=0 head="NONE" theme=mono bars=0 table=N spark=0 status=N
 set RTAG=%1
-if "%RTAG%"=="" set RTAG=APP
+rem Optional per-app `-F` proof: `:rich <TAG> <label> <expr>` publishes
+rem `[M-RICH-<TAG>-F] <label>=<value>` (the on-board suites assert a few of
+rem these exact values); with no args the generic `result=` proof is emitted.
+set RF_LABEL=result
+if not "%2"=="" set RF_LABEL=%2
 set RWORD=p4mini
 str /rev RWORD RR
 str /count RWORD i RC
 str /pad RWORD 10 RP -
 map /set RCFG host p4
 map /set RCFG port 80
-for /K %%k in (RCFG) do echo [M-RICH-LIB-K] %%k=%%l
+for /K %%k in (RCFG) do echo [M-RICH-%RTAG%-K] %%k=%%l
 map /values RCFG RV
 func :libscore 7 6
-echo [M-RICH-LIB-F] result=%RESULT%
-echo [M-RICH-LIB-S] %RTAG% rev=%RR% count=%RC% pad=%RP% vals=%RV[0]%,%RV[1]%
+set RF_VAL=%RESULT%
+if not "%3"=="" set /a RF_VAL=%3
+echo [M-RICH-%RTAG%-F] %RF_LABEL%=%RF_VAL%
+echo [M-RICH-%RTAG%-S] %RTAG% rev=%RR% count=%RC% pad=%RP% vals=%RV[0]%,%RV[1]%
+trap /on errorlevel :rich_trap
+trap /raise 4 "apps probe"
+echo [M-RICH-%RTAG%] handler skipped WRONG
+:rich_after
+trap /clear
 goto :eof
+:rich_trap
+echo [M-RICH-%RTAG%-T] code=%TRAP_CODE% msg=%TRAP_MSG%
+goto :rich_after
 
 :libscore
 return %1*10+%2
+
+rem ---- mem heap parser --------------------------------------------------
+rem ONE parser for the `mem` heap row, shared by MOOD/MOODSVC/MEMLOG:
+rem   gosub %APPROOT%/APPLIB.BAT::memfree <mem-file> <free-var> <total-var>
+rem The mem row's first token can carry one or two leading spaces; accept
+rem either spelling. `for /f` does not expand a variable inside its file list,
+rem so the file is read through the command form (`type`), which does. This is
+rem the one APPLIB helper that publishes into the caller's scope: a library
+rem call pushes an automatic environment scope, so the routine drops it with
+rem `endlocal` before assigning the two named variables (the assignments then
+rem land in the caller's globals). %1..%3 are frame arguments, so they survive
+rem the scope drop.
+:memfree
+endlocal
+for /f "eol= tokens=1,2,5 delims==,b" %%a in ('type %1') do if "%%a"=="  mem.heap: free" set %2=%%b
+for /f "eol= tokens=1,2,5 delims==,b" %%a in ('type %1') do if "%%a"==" mem.heap: free" set %2=%%b
+for /f "eol= tokens=1,2,5 delims==,b" %%a in ('type %1') do if "%%a"=="  mem.heap: free" set %3=%%c
+for /f "eol= tokens=1,2,5 delims==,b" %%a in ('type %1') do if "%%a"==" mem.heap: free" set %3=%%c
+goto :eof
 
 rem ---- app paths -------------------------------------------------------
 rem The shell publishes APPDRIVE ("sd:" or "usb:") and APPROOT (the app's
@@ -133,7 +169,9 @@ rem
 rem A library call runs in its own environment scope (the shell restores the
 rem caller on return), so a helper cannot export variables: each one takes the
 rem classic 25-row coordinates it would have been authored with and resolves
-rem them against %TUICOLS%/%TUIROWS% itself. With TUIROWS=25 every helper
+rem them against %TUICOLS%/%TUIROWS% itself. The ONE exception is :memfree,
+rem which drops the library scope with `endlocal` so it can publish the parsed
+rem heap values into the caller's named variables. With TUIROWS=25 every helper
 rem draws exactly the authored 80x25 geometry, so landscape screens do not
 rem move; on a portrait panel the same call fills the panel. A script run
 rem outside the shell launcher (no %TUICOLS%) assumes the 80x25 reference.

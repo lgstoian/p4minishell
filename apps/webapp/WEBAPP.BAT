@@ -6,6 +6,7 @@ setlocal
 rem ---- vga subcommand: the facade has no second canvas, it routes to the
 rem same browser verb that gates the one gfx_vga blit path. No second quantiser.
 if /i "%~1"=="vga" goto vga_verb
+set DOS_THEME=ice
 echo [M-WEBAPP] starting
 echo [M-DOS-WEBAPP] screen=WEBAPP-FORMS panels=2 head="WEBAPP FORMS" theme=ice bars=0 table=N spark=0 status=Y
 rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
@@ -29,6 +30,7 @@ if not exist "%WEBAPP_RICH%" set WEBAPP_RICH=sd:/WEB/RICH.HTML
 webapp open /no "%WEBAPP_RICH%"
 if errorlevel 1 goto rich_failed
 echo [M-RICH-WEBAPP] forms+canvas+timers live
+gosub %APPROOT%/APPLIB.BAT::rich WEBAPP
 webapp js "console.log('p4-rich')"
 webapp event p4run click
 webapp tick

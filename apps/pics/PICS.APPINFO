@@ -3,6 +3,7 @@
 title=Pictures
 description=BMP image viewer, TUI draw, and gfx canvas blit on the app drive (needs PHOTO.BMP)
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent picture page + modal scrim.
 alpha=94%
 scrim=40%

@@ -6,6 +6,7 @@ rem  PKGTEST.BAT - minimal package-management demo app. Installed from the
 rem  bundle PKGS/PKGTEST by `pkg install PKGTEST`; uninstalled with
 rem  `pkg remove PKGTEST`. Markers: [M-PKGTEST] / [M-PKGTEST-DONE].
 rem =====================================================================
+setlocal
 echo [M-PKGTEST] 
 echo [M-DOS-PKGTEST] screen=PKGTEST-HEADLESS panels=0 head="NONE" theme=mono bars=0 table=N spark=0 status=N
 rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
@@ -17,17 +18,7 @@ rem ---- v1.6 richer-language showcase -----------------------------------
 rem [M-RICH-PKGTEST] lists the manifest with map /set + for /K and computes
 rem a checksum-like value with func/return and str /pad.
 echo [M-RICH-PKGTEST] manifest language tour
-set PKG=PKGTEST
-str /count PKG T CT
-str /pad PKG 10 PP .
-map /set MANIFEST app PKGTEST
-map /set MANIFEST type hybrid
-for /K %%k in (MANIFEST) do echo [M-RICH-PKGTEST-K] %%k=%%l
-func :pkgsum 3 7
-echo [M-RICH-PKGTEST-F] sum=%RESULT%
-echo [M-RICH-PKGTEST-S] T=%CT% pad=%PP%
+gosub %APPROOT%/APPLIB.BAT::rich PKGTEST
 echo [M-PKGTEST-DONE]
+endlocal
 goto :eof
-
-:pkgsum
-return %1*%2

@@ -12,7 +12,7 @@ Append new findings in the same shape as a firmware bug report.
 ## Current status
 
 - Driver: `apps/companion/deep_test.py` (reactive marker-driven suite).
-- Firmware: v1.2.1 · Boards: `jc1060p470c` (COM3), `m5stack_tab5` (COM6) · Date: 2026-09-21.
+- Firmware: v1.2.1 (historical campaign; the current tree is v1.7.0) · Boards: `jc1060p470c` (COM3), `m5stack_tab5` (COM6) · Date: 2026-09-21.
 - Scope: Companion only (dogfood/visual runs are reported separately, not here).
 - Modules exercised: menu, Live System dashboard, files/notes, network, fun,
   settings (persistence across reboot), shared-library routines, background

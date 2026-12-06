@@ -3,6 +3,7 @@
 title=Text Adventure
 description=A tiny pure-batch text adventure: rooms, inventory, score, save/load on the app drive
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent room page + modal scrim. Kept
 ; high so the room prose stays readable over the shell.
 alpha=97%

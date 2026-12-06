@@ -154,8 +154,8 @@ def main():
     for name, _ in SPRITES:
         ok = push_one(ser, remote(name), blobs[name]) and ok
     for app, entries in sorted(manifests.items()):
-        if app == "ALIASES":
-            continue  # three same-named sources overwrite one target; unattributable
+        # ALIASES.BAT is one shared payload now (app_manifest), so it has a
+        # single attributable source and needs no special case.
         body = ("; %s assets (push_assets.py; verify: asset check %s)\n"
                 % (app, app)).encode()
         for target, crc in entries:

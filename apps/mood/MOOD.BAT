@@ -35,18 +35,8 @@ rem [M-RICH-MOOD]: palette map + for /K, string padding and func/return,
 rem all computed locally so the live sampler is untouched.
 :rich_mood
 echo [M-RICH-MOOD] palette language tour
-map /set MOODPAL calm green
-map /set MOODPAL strained red
-for /K %%k in (MOODPAL) do echo [M-RICH-MOOD-K] %%k=%%l
-set MDW=mood
-str /pad MDW 8 MDP .
-func :moodpct 60 40
-echo [M-RICH-MOOD-F] pct=%RESULT%
-echo [M-RICH-MOOD-S] pad=%MDP%
+gosub %APPROOT%/APPLIB.BAT::rich MOOD
 return
-
-:moodpct
-return %1+%2
 
 :menu
 draw clear screen
@@ -63,7 +53,6 @@ echo [M-DOS-MOOD] screen=MOOD-LIVE panels=3 head="MOOD" theme=green bars=2 table
 rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
 if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel MOOD
 draw run 58 2 "[M-RICH-MOOD] map/forK/func" /fg 10 /bg 0
-draw text 5 2 "board mood from live heap (mem includes PSRAM)" 14
 draw text 45 2 "local %TIME%" 7
 list "Mood" "Live mood (5 samples)" "RGB demo" "Tone demo" "Snapshot" "Service sampler" "Back"
 on %errorlevel%+1 goto :live,:rgb_demo,:tone_demo,:snapshot,:svcview,:back
@@ -100,16 +89,9 @@ rem occasional slow-SD unlink stalling the worker (see bugs.md O6).
 set heapf=0
 set heapt=1
 set pct=0
-rem `for /f` does not expand variables inside its file list, so read the
-rem scratch file from the app drive through a temporary cd. The mem row's
-rem first token can carry one or two leading spaces; accept either spelling.
-set OLDDIR=%CD%
-cd %APPDRIVE%/
-for /f "eol= tokens=1,2,5 delims==,b" %%a in (_mood.txt) do if "%%a"=="  mem.heap: free" set heapf=%%b
-for /f "eol= tokens=1,2,5 delims==,b" %%a in (_mood.txt) do if "%%a"==" mem.heap: free" set heapf=%%b
-for /f "eol= tokens=1,2,5 delims==,b" %%a in (_mood.txt) do if "%%a"=="  mem.heap: free" set heapt=%%c
-for /f "eol= tokens=1,2,5 delims==,b" %%a in (_mood.txt) do if "%%a"==" mem.heap: free" set heapt=%%c
-cd %OLDDIR%
+rem ONE shared mem.heap parser (APPLIB): it reads the scratch file and
+rem publishes heapf/heapt into this scope.
+gosub %APPROOT%/APPLIB.BAT::memfree %APPDRIVE%/_mood.txt heapf heapt
 if %heapt% GTR 100 set /a hunit=%heapt% / 100
 if %heapt% GTR 100 set /a pct=%heapf% / %hunit%
 set SAMPLE[%round%]=%pct%
@@ -117,7 +99,7 @@ echo [M-MOOD-SAMPLE]
 echo heap %heapf%/%heapt% pct %pct%
 draw clear screen
 gosub %APPROOT%/APPLIB.BAT::page double "MOOD SAMPLE"
-draw text 5 %S5% "heap free %heapf% / %heapt% bytes = %pct pct%" 14
+draw text 5 %S5% "heap free %heapf% / %heapt% bytes = %pct% pct" 14
 rem %DATE%/%TIME% are the auto-synced local clock (SNTP + detected timezone).
 draw text 5 %S6% "local %DATE% %TIME%" 7
 if %pct% GEQ 80 goto mood_calm
@@ -200,7 +182,7 @@ for /f "eol= tokens=1,2 delims==" %%a in (sd:/MOODLAST.INI) do if "%%a"=="heap_f
 for /f "eol= tokens=1,2 delims==" %%a in (sd:/MOODLAST.INI) do if "%%a"=="heap_total" set svct=%%b
 for /f "eol= tokens=1,2 delims==" %%a in (sd:/MOODLAST.INI) do if "%%a"=="pct" set svcp=%%b
 echo [M-MOOD-SVC]
-draw text 5 %S5% "sampler heap %svcf% / %svct% = %svcp pct%" 14
+draw text 5 %S5% "sampler heap %svcf% / %svct% = %svcp% pct" 14
 draw bar 14 %S7% %BW% %svcp% # . 10 0
 draw text 5 %S9% "Press any key..." 7
 pause

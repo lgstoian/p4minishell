@@ -3,6 +3,7 @@
 title=Gfx Toolkit
 description=Raster toolkit demo: triangle/ellipse/polygon/flood-fill/spans plus scaled on-canvas text
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): a light blend behind the toolkit page.
 alpha=95%
 scrim=42%

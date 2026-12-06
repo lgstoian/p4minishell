@@ -11,10 +11,8 @@ rem =====================================================================
 setlocal
 if "%P4_APP_FEATURES%"=="1" gosub %APPROOT%/APPLIB.BAT::probe
 echo [M-SHEET-CALC]
-echo [M-RICH-CALC]
-set CNAME=fx870p
-str /rev CNAME CREV
-echo [M-RICH-CALC-S] rev=%CREV%
+echo [M-RICH-CALC] keypad language tour
+gosub %APPROOT%/APPLIB.BAT::rich CALC
 title "Pocket Calculator"
 set DOS_THEME=ice
 set EXPR=

@@ -3,6 +3,7 @@
 title=Snake
 description=TUI snake: fixed body slots, timeout steering, one flush per frame
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): very light blend so the playfield stays
 ; readable; the game must never become see-through.
 alpha=97%

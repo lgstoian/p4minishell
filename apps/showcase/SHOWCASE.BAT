@@ -93,33 +93,9 @@ gfx status
 gfx stats
 rem ---- embedded VGA panel: opt-in scene inside the 6th (GFX) cell panel.
 rem The 80x25 grid, panels=6 and the DOS fingerprint are untouched.
-if "%P4_VGA%"=="1" gosub :vga_scene
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-scene SHOWCASE
 pause
 goto :screen
-
-:vga_scene
-echo [M-VGA-SHOWCASE] mode=320x200 colors=256
-gfx vga init
-if errorlevel 1 goto vga_scene_fail
-gfx vga palette 0 0x000000
-gfx vga palette 1 0x00FFFF
-gfx vga palette 2 0x101820
-gfx vga palette 3 0x3A6EA5
-gfx vga fill 2 2 316 196 2
-gfx vga pixel 8 8 1
-gfx vga pixel 312 192 1
-gfx vga image %APPDRIVE%/BALL.BMP 144 92
-gfx vga scale 1
-gfx vga present
-gfx vga stats
-gfx vga close
-echo [M-VGA-SHOWCASE-SCENE] frame+fill+pixel+image+present+scale+stats
-echo [M-VGA-SHOWCASE-DONE]
-return
-:vga_scene_fail
-echo [M-VGA-SHOWCASE-SCENE] unavailable
-echo [M-VGA-SHOWCASE-DONE]
-return
 
 :sc_done
 echo [M-SHOWCASE-DONE]

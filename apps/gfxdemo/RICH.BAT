@@ -11,9 +11,11 @@ rem  Markers: [M-RICHGFX] / [M-RICHGFX-SKY|SMOOTH|DITHER|ALPHA|IMG|NOIMG]
 rem           / [M-RICHGFX-DONE]. Needs BALL.BMP and PHOTO.BMP
 rem           (apps/push_assets.py), like GFXTOOL.BAT.
 rem =====================================================================
+setlocal
 echo [M-RICHGFX]
 echo [M-DOS-RICHG] screen=RICHG-HEADLESS panels=0 head="NONE" theme=mono bars=0 table=N spark=0 status=N
 echo [M-RICH-RICHG] host language extract
+gosub %APPROOT%/APPLIB.BAT::rich RICHG
 if "%P4_APP_FEATURES%"=="1" gosub %APPROOT%/APPLIB.BAT::probe
 title "Rich Gfx"
 gfx init 320 200
@@ -58,35 +60,12 @@ gfx rect 2 2 316 28 0x000000 fill
 gfx text /scale:2 8 5 0x55FFFF Rich Gfx 1.7
 gfx text 8 23 0xFFFFFF sky gradient * dither * alpha * smooth
 rem ---- opt-in 320x200 256-colour VGA scene (P4_VGA=1), after the gfx output.
-if "%P4_VGA%"=="1" gosub :vga_scene
+if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-scene RICHG
 echo [M-RICHGFX-DONE]
 goto :done
 
 :nofx
 echo [M-RICHGFX-NOFX]
 :done
+endlocal
 goto :eof
-
-:vga_scene
-echo [M-VGA-RICHG] mode=320x200 colors=256
-gfx vga init
-if errorlevel 1 goto vga_scene_fail
-gfx vga palette 0 0x000000
-gfx vga palette 1 0x00FFFF
-gfx vga palette 2 0x101820
-gfx vga palette 3 0x3A6EA5
-gfx vga fill 2 2 316 196 2
-gfx vga pixel 8 8 1
-gfx vga pixel 312 192 1
-gfx vga image %APPDRIVE%/BALL.BMP 144 92
-gfx vga scale 1
-gfx vga present
-gfx vga stats
-gfx vga close
-echo [M-VGA-RICHG-SCENE] frame+fill+pixel+image+present+scale+stats
-echo [M-VGA-RICHG-DONE]
-return
-:vga_scene_fail
-echo [M-VGA-RICHG-SCENE] unavailable
-echo [M-VGA-RICHG-DONE]
-return

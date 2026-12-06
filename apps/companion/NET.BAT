@@ -5,6 +5,7 @@ rem =====================================================================
 rem  NET.BAT - Network Tools. Enhanced TUI with draw boxes and status.
 rem  Uses TUI for Wi-Fi status, connect, ping, dns, fetch.
 rem =====================================================================
+setlocal
 
 :main
 if "%P4_APP_FEATURES%"=="1" gosub %APPROOT%/APPLIB.BAT::probe
@@ -52,18 +53,8 @@ rem [M-RICH-NET] previews the tool menu with map /set + for /K, str /pad and
 rem func/return; Wi-Fi/MQTT state is not touched.
 :rich_net
 echo [M-RICH-NET] tools language tour
-map /set NETTOOLS wifi status
-map /set NETTOOLS mqtt net
-for /K %%k in (NETTOOLS) do echo [M-RICH-NET-K] %%k=%%l
-set NW=network
-str /pad NW 10 NP .
-func :netsum 8 9
-echo [M-RICH-NET-F] sum=%RESULT%
-echo [M-RICH-NET-S] pad=%NP%
+gosub %APPROOT%/APPLIB.BAT::rich NET
 return
-
-:netsum
-return %1+%2
 
 :status
 tui fullscreen on
@@ -156,6 +147,7 @@ goto main
 :back
 echo [M-NET-BACK]
 draw clear screen
+endlocal
 goto :eof
 
 rem ---- Messaging (MQTT event service) --------------------------------

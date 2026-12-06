@@ -14,6 +14,8 @@ echo [M-TASKS]
 title "Tasks"
 pim init
 if errorlevel 2 dialog "Tasks" "PIM store unavailable." "OK" & goto :eof
+echo [M-RICH-TASKS] tasks language tour
+gosub %APPROOT%/APPLIB.BAT::rich TASKS
 
 :menu
 draw clear screen
@@ -31,10 +33,12 @@ on %errorlevel%+1 goto :add,:list,:view,:toggle,:del,:back
 goto :back
 
 :add
-form /t:30 "New task" "Title=text:TTITLE" "Due=text:TDUE" "Priority=range:0-9:TPRI" "Done=check:TDONE"
+rem No `Done` checkbox here: `pim task add` has no `/done:` option (only
+rem `pim task update` accepts it), so a collected flag could never be stored.
+rem Completion is owned by the existing `pim task done <id> <0|1>` toggle.
+form /t:30 "New task" "Title=text:TTITLE" "Due=text:TDUE" "Priority=range:0-9:TPRI"
 if errorlevel 255 goto :menu
 if "%TTITLE%"=="" dialog "Tasks" "A title is required." "OK" & goto :menu
-set TDONE=0
 pim task add "%TTITLE%" /due:"%TDUE%" /pri:%TPRI%
 if errorlevel 1 dialog "Tasks" "Could not save the task." "OK" & goto :menu
 dialog "Tasks" "Saved %TTITLE%." "OK"

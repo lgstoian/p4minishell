@@ -29,19 +29,8 @@ rem [M-RICH-CHAT]: str /count|/pad, map /set|/incr + for /K and func/return
 rem preview the message housekeeping without touching the live chat session.
 :rich_chat
 echo [M-RICH-CHAT] message language tour
-set MSG=p4
-str /count MSG p CP
-str /pad MSG 8 MP .
-map /set CHATSEQ sent 0
-map /incr CHATSEQ sent 1
-for /K %%k in (CHATSEQ) do echo [M-RICH-CHAT-K] %%k=%%l
-func :chatseq 40 2
-echo [M-RICH-CHAT-F] seq=%RESULT%
-echo [M-RICH-CHAT-S] p=%CP% pad=%MP%
+gosub %APPROOT%/APPLIB.BAT::rich CHAT
 return
-
-:chatseq
-return %1+%2
 
 :menu
 draw clear screen

@@ -44,16 +44,7 @@ rem untouched: every value below is a local of this gosub frame.
 :rich_adv
 echo [M-RICH-ADV] language tour
 draw text 5 3 "[M-RICH-ADV] str+map+forK+func live" 11
-set RWORD=lantern
-str /rev RWORD RV
-str /count RWORD n CN
-str /pad RWORD 10 RP .
-map /set ROOMMAP hall north
-map /set ROOMMAP garden east
-for /K %%k in (ROOMMAP) do echo [M-RICH-ADV-K] %%k=%%l
-func :advscore 10 20
-echo [M-RICH-ADV-F] result=%RESULT%
-echo [M-RICH-ADV-S] rev=%RV% count=%CN% pad=%RP%
+gosub %APPROOT%/APPLIB.BAT::rich ADV
 return
 
 :back_to_room

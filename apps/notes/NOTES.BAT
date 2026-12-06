@@ -26,19 +26,8 @@ rem [M-RICH-NOTE] previews category labels with map /set + for /K, string
 rem counting/padding and func/return; the db store is not touched.
 :rich_note
 echo [M-RICH-NOTE] category language tour
-map /set CATS 0 Fleeting
-map /set CATS 1 Permanent
-for /K %%k in (CATS) do echo [M-RICH-NOTE-K] %%k=%%l
-set NT=Zettelkasten
-str /count NT e CE
-str /pad NT 16 NP .
-func :notelen 12 34
-echo [M-RICH-NOTE-F] len=%RESULT%
-echo [M-RICH-NOTE-S] e=%CE% pad=%NP%
+gosub %APPROOT%/APPLIB.BAT::rich NOTE
 return
-
-:notelen
-return %1+%2
 
 :first_run
 del /p %APPDRIVE%/_zinit.txt > NUL
@@ -51,7 +40,7 @@ dialog "Notes" "Created the zettel store." "OK"
 
 :menu
 draw clear screen
-set DOS_THEME=mono
+set DOS_THEME=amber
 gosub %APPROOT%/APPLIB.BAT::header "ZETTELKASTEN" "[M-RICH-NOTE] linked notes on the db store"
 gosub %APPROOT%/APPLIB.BAT::tile 1 5 30 12 double "CATEGORIES"
 gosub %APPROOT%/APPLIB.BAT::tile 33 5 47 12 single "NOTE PAGER"

@@ -38,7 +38,7 @@ apps\p4sync_gui\src\P4SyncGui\bin\Debug\net10.0-windows\P4SyncGui.exe --mock
 
 Add `--page <key>` to open a specific page on launch (useful for smoke tests):
 keys are `devices`, `dashboard`, `files`, `screenshot`, `pim`, `apps`, `shell`,
-`plan`, `settings`. Example:
+`plan`, `tasks`, `diagnostics`, `settings`. Example:
 
 ```powershell
 dotnet run --project apps/p4sync_gui/src/P4SyncGui -- --mock --page shell
@@ -90,6 +90,8 @@ the guard deliberately goes red if a light brush is substituted.
 # Sibling gate (owns tools/p4sync/**): all commands, deterministic fixtures.
 python tools/p4sync_gate.py --check
 python tools/p4sync_gate.py --self-test
+python tools/p4sync_gate.py --parity
+python tools/p4sync_release_gate.py --check
 
 # Same requests the pages send, with a deep link into each affected page:
 dotnet run --project apps/p4sync_gui/src/P4SyncGui -- --mock --page screenshot
@@ -106,7 +108,7 @@ Events are `{"event":"progress","id":N,"pct":0..100,"message":"..."}` and
 | Command | Args sent by the GUI | Data consumed |
 |---------|----------------------|---------------|
 | `devices` | `{}` | `devices[].{port,board,proto,status}` |
-| `status` | `port` | `{port,board,proto,sd,lock,caps,display}` |
+| `status` | `port` | `{port,board,proto,version,features,commands,sd,lock,caps,display}` |
 | `push` | `port,local,remote` | one file per request |
 | `pull` | `port,remote,local` | one file per request |
 | `screenshot` | `port` | `out`/`path`/`png` (saved PNG), `png_base64`, `sha256`, `size`/`bytes`, `width`, `height` |
@@ -115,6 +117,18 @@ Events are `{"event":"progress","id":N,"pct":0..100,"message":"..."}` and
 | `plan` | `local,remote,dry_run,cache` | `actions[].{op,path,reason}`, `summary` |
 | `shell` | `port,command,timeout,settle,plain` | `port,command,output,errorlevel,ok` |
 | `pkg` | `port,verb,package` | `verb,package,command,output,rows,ok` |
+| `provision` | `port,stages?` | `port,stages,ok,output` |
+| `pim` | `port,verb,kind,name?,mirror` | `port,verb,kind,name,mirror,ok,rc,output` |
+| `sysinfo` | `port` | `port,rows,ok,output,errorlevel` |
+| `logs` | `port,action` (`save`\|`trace`) | `port,action,rows,ok,output,errorlevel` |
+| `config` | `port,action,key?,value?` | `port,action,rows,ok,output,errorlevel` |
+| `wifi` | `port,action,ssid?,password?,target?` | `port,action,credential_source,rows,ok,output,errorlevel` |
+| `batch` | `port,action,file\|text` | `port,action,file,rows,ok,output,errorlevel` |
+| `gallery` | `port,action,path?,out?` | `port,action,path,rows,width,height,ok` |
+| `tasks` | `port,action` (`today`\|`list`) | `port,action,rows,ok,output,errorlevel` |
+| `store` | `port,action` (`list`) | `port,action,rows,apps,launch,ok` |
+| `browser` | `port,action,url?` | `port,action,rows,ok,output,errorlevel` |
+| `harness` | `port?,tool,args?` | `tool,args,ok,rc,output` |
 
 Only the response with a matching `id` completes a request; progress/log events
 update the bars and log pane. If a frame is valid JSON but not part of the
@@ -125,20 +139,30 @@ field. Bridge stderr is labelled `[bridge stderr]` and kept as text.
 
 The Dashboard compares the advertised `proto` with `p4sync-1` and validates
 `board`, `sd`, `lock`, `magic.sdfx`, `magic.pimx`, `magic.bmpx` and
-`limit.transfer` (flattening the `caps` container). `limit.screenshot` is
+`limit.transfer` (flattening the `caps` container). `sync.version` and
+`sync.features` are rendered as badges, and `status.data.commands` carries a
+per-command `{supported, reason}` verdict computed from the same
+`caps`/version. `limit.screenshot` is
 optional by presence (older firmware does not print it), but **strict when
 advertised**: it must parse as a positive byte count, otherwise the version
 verdict fails and names the bad value. `bridge.py --mock` advertises
 `limit.screenshot: 1048576`, so the strict check goes green offline. A mismatch
 or missing core capability shows a red banner and
 **refuses every device command** (`status`, `push`, `pull`, `screenshot`, `full-image`, `verify`,
-`shell`, `pkg`) until a compatible snapshot is read. Discovery (`devices`)
-still works so the user can recover.
+`shell`, `pkg`, `provision`, `pim`, `sysinfo`, `logs`, `config`, `wifi`,
+`batch`, `gallery`, `tasks`, `store`, `browser`, `harness`) until a compatible
+snapshot is read. Discovery (`devices`) still works so the user can recover.
+
+`BridgeData.CommandRegistry` mirrors the host capability registry
+(`command|caps|minFirmware`); `tools/p4sync_gate.py --parity` asserts it matches
+`capabilities.COMMAND_REQUIREMENTS` exactly, so the GUI's device-command set
+can never drift from the bridge's.
 
 ## Pages
 
 - **Devices** — bridge-provided board slug / port / state; select one board.
-- **Dashboard** — capability snapshot and explicit version refusal.
+- **Dashboard** — capability snapshot, firmware `version`/`features` badges and
+  the per-command support verdicts, with the explicit version refusal.
 - **Files** — local listing from disk, device listing from `plan`, dry-run
   steps, conflict-policy display, one-file-at-a-time push/pull with progress.
 - **Screenshot** — `screenshot` capture; the preview is decoded from the exact
@@ -163,6 +187,11 @@ still works so the user can recover.
   and settle controls, and a destructive-command warning that must be
   acknowledged before the command can run.
 - **Plan & Report** — dry-run, progress log, last error and verbatim raw JSON.
+- **Tasks & Today** — the merged today agenda (`tasks` / `pim today`) and the
+  task list (`tasks` / `list`), read through the bridge `tasks` command over the
+  existing PIM core.
+- **Diagnostics & Logs** — device `sysinfo`, `debug save` / `trace` logs
+  (`logs`) and the CONFIG.SYS table (`config`), all through the bridge.
 - **Settings** — bridge path, Python path, mock mode, theme, and OS credentials.
 
 ## Credentials
@@ -172,7 +201,9 @@ under `%APPDATA%\P4SyncGui\credentials`. They are never written to
 `settings.json`, a log, or the repository. If a credential exists for the
 configured target, it is passed to the bridge child process through
 `P4SYNC_CRED_USER` / `P4SYNC_CRED_PASSWORD` environment variables; the GUI
-only displays the user name. There is no `wifi_local.json` dependency.
+only displays the user name. The bridge's `wifi` command consumes those two
+variables when a request omits `ssid`/`password`, and the password is never
+echoed or logged. There is no `wifi_local.json` dependency.
 
 ## Cancel
 
@@ -185,8 +216,10 @@ restarted."
 
 - This app does not validate hardware behaviour; a bridge `--mock` pass is not
   board sign-off.
-- `pkg`, `shell`, `full-image` and `verify` depend on those commands existing in
-  the sibling's `bridge.py`; errors are displayed verbatim if they do not.
+- `pkg`, `shell`, `full-image`, `verify`, `provision`, `pim`, `sysinfo`,
+  `logs`, `config`, `wifi`, `batch`, `gallery`, `tasks`, `store`, `browser`
+  and `harness` depend on those commands existing in the sibling's `bridge.py`;
+  errors are displayed verbatim if they do not.
 - A preview needs the bridge to return a readable `png_base64` or an
   `out`/`path` PNG; otherwise the GUI logs the exact failure and shows no image.
   A bridge that returns neither field is reported as such, never faked.

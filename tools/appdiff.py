@@ -15,6 +15,7 @@ Usage:
     python tools/appdiff.py COM3 --update     # capture baseline (current fw)
     python tools/appdiff.py COM3              # compare
     python tools/appdiff.py COM3 --only MOOD,PICS
+    python tools/appdiff.py --list            # coverage + baseline state (no board)
 """
 from __future__ import annotations
 
@@ -81,6 +82,44 @@ RUN_ITEM_RE = re.compile(r"^(\d+)-(\d+):(\d+)$")
 TUI_PAGE_APPS = frozenset(("PICS", "PALMTOP", "COMPANION", "MOOD", "NOTES"))
 FRAME_MAX_RATIO = 0.02
 STRUCT_ERRORS: List[str] = []
+
+# The committed transcripts were captured before the v1.7 [M-VGA-*] markers
+# existed. A baseline without that marker cannot be compared honestly: the
+# diff would mix a real control-flow change with four releases of marker drift.
+# The gate says so plainly and refuses to print a misleading diff; the only
+# honest fix is a board rebaseline (`--update` with a port attached).
+BASELINE_V17_MARKER = "[M-VGA-"
+STALE_NOTE = ("stale baseline (predates v1.7: no %s); rebaseline on a board: "
+              "python tools/appdiff.py <PORT> --update" % BASELINE_V17_MARKER)
+
+
+def baseline_is_stale(text: str) -> bool:
+    """True when a committed transcript predates the v1.7 VGA markers."""
+    return BASELINE_V17_MARKER not in text
+
+
+def list_coverage() -> int:
+    """Print the app coverage and the state of every committed baseline."""
+    stale = 0
+    missing = 0
+    for name in ALL_APPS:
+        path = os.path.join(BASE_DIR, name + ".transcript.txt")
+        if not os.path.exists(path):
+            print("  %-10s MISSING baseline" % name)
+            missing += 1
+            continue
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        if baseline_is_stale(text):
+            print("  %-10s STALE (predates v1.7: no %s)" % (name, BASELINE_V17_MARKER))
+            stale += 1
+        else:
+            print("  %-10s ok" % name)
+    print("appdiff coverage: %d app(s) in ALL_APPS, %d stale baseline(s), "
+          "%d missing" % (len(ALL_APPS), stale, missing))
+    print("note: a host run is never hardware sign-off (harness.md 0/2.2); a "
+          "stale baseline must be rebaselined on a board.")
+    return 0
 
 # Per-app dynamic lines: live game loops emit a variable number of frame/variable
 # dumps between runs, which is timing, not control flow. Drop them so the gate
@@ -477,10 +516,14 @@ def main() -> int:
     ap.add_argument("port", nargs="?", default="COM3")
     ap.add_argument("--update", action="store_true")
     ap.add_argument("--only", default=None)
+    ap.add_argument("--list", action="store_true",
+                    help="show app coverage + baseline state (no board needed)")
     ap.add_argument("--self-test", action="store_true",
                     help="host-only colour-run structure canary (no board)")
     args = ap.parse_args()
 
+    if args.list:
+        return list_coverage()
     if args.self_test:
         return appdiff_self_test()
 
@@ -522,11 +565,18 @@ def main() -> int:
             want_t = open(tpath, encoding="utf-8").read() if os.path.exists(tpath) else ""
             if got != want:
                 failures += 1
-                print("[%-9s] TRANSCRIPT DIFF" % name, flush=True)
-                for line in difflib.unified_diff(
-                        want.splitlines(), got.splitlines(),
-                        fromfile="baseline", tofile="current", lineterm=""):
-                    print("   " + line)
+                if os.path.exists(path) and baseline_is_stale(want):
+                    # A pre-v1.7 baseline cannot be compared honestly: the diff
+                    # would be mostly marker drift. Say so instead of printing
+                    # a misleading wall of differences.
+                    print("[%-9s] STALE BASELINE: %s" % (name, STALE_NOTE),
+                          flush=True)
+                else:
+                    print("[%-9s] TRANSCRIPT DIFF" % name, flush=True)
+                    for line in difflib.unified_diff(
+                            want.splitlines(), got.splitlines(),
+                            fromfile="baseline", tofile="current", lineterm=""):
+                        print("   " + line)
             if targets != want_t:
                 failures += 1
                 print("[%-9s] TARGETS DIFF" % name, flush=True)

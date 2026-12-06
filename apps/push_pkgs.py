@@ -3,11 +3,12 @@
 # SPDX-License-Identifier: MIT
 """push_pkgs.py - build + push SD app packages (bundles) to the board.
 
-For each reference app it creates `PKGS/<APP>/` containing the app payload
-files at the bundle root, the app's `.APPINFO`, and a `<APP>.ASSETS` manifest
-(`path=HEXCRC`). On the board `pkg install <APP>` copies those into place and
-`pkg verify <APP>` re-checks them. Manual install path; push once, install on
-device.
+For each app in the PACKAGES table below (the packaged bundle set: PKGTEST,
+BOUNCE, GFXTOOL, PLOT, RICH, SNAKE, TCMD, ELITE) it creates `PKGS/<APP>/`
+containing the app payload files at the bundle root, the app's `.APPINFO`, and
+a `<APP>.ASSETS` manifest (`path=HEXCRC`). On the board `pkg install <APP>`
+copies those into place and `pkg verify <APP>` re-checks them. Manual install
+path; push once, install on device. Add an app to PACKAGES to bundle it.
 
 With `--sign NAME.priv.pem` every manifest gains an ECDSA P-256 `SIGN=` line
 (see ABI.md), so `pkg install` verifies it against the device's trusted key.

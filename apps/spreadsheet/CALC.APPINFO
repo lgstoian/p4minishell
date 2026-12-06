@@ -3,5 +3,6 @@
 title=Pocket Calculator
 description=FX-870P style modal keypad over the one calc evaluator, with history
 version=1.0
+min_fw=1.7.0
 alpha=95%
 scrim=45%

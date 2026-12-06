@@ -1,6 +1,7 @@
 title=PalmTop Demos
 description=Reference app for timer/calc/csv/crypt/bind/tcpterm on the app drive
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent palmtop page + modal scrim.
 alpha=94%
 scrim=42%

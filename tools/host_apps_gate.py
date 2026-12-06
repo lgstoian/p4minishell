@@ -30,7 +30,7 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
@@ -76,6 +76,9 @@ APPS: Dict[str, Tuple[str, str]] = {
     "MEMLOG": ("apps/companion/MEMLOG.BAT", "MEMLOG"),
     "LIB": ("apps/companion/LIB.BAT", "LIB-COMPANION"),
     "SHOWCASE": ("apps/showcase/SHOWCASE.BAT", "SHOWCASE"),
+    "TODAY": ("apps/companion/TODAY.BAT", "TODAY"),
+    "CONTACTS": ("apps/companion/CONTACTS.BAT", "CONTACTS"),
+    "TASKS": ("apps/companion/TASKS.BAT", "TASKS"),
 }
 
 # Host-unsupported surfaces, with the honest reason for the SKIP. A token is
@@ -97,6 +100,22 @@ HARDWARE: Tuple[Tuple[str, str], ...] = (
     ("webapp ", "browser/JS webapp facade"),
     ("html ", "browser page surface"),
     ("natrun ", "signed native P4X loader"),
+    # Modal/surface verbs: the host lane has no panel, so an app that uses one
+    # is an honest SKIP (the fixture never contains the verb). Leading spaces
+    # keep the match on the verb, not inside a longer word ("view" != "overview").
+    (" form", "modal quick form"),
+    (" ask", "modal text prompt"),
+    (" list", "modal selection list"),
+    (" dialog", "modal dialog"),
+    (" choice", "modal key choice"),
+    (" pause", "modal key wait"),
+    (" edit ", "modal editor"),
+    (" browse ", "modal file browser"),
+    (" view ", "modal viewer"),
+    (" hexview ", "modal hex viewer"),
+    (" screenshot ", "screen capture"),
+    (" notify ", "header notification"),
+    (" title ", "console title"),
 )
 
 NEW_TOKENS = (
@@ -285,19 +304,128 @@ def load_batch_runner():
     return module
 
 
-def check_source(source: str, name: str, tag: str) -> None:
-    """Tie the host extract to a real app that carries the rich marker."""
+# The v1.6 rich tour has ONE implementation (APPLIB :rich). An app either
+# inlines the sub-markers or delegates with `gosub ...APPLIB.BAT::rich <TAG>`;
+# the gate accepts either, but the fixture may only claim sub-markers the real
+# app actually emits.
+RICH_SUBMARKERS = ("K", "F", "S", "T")
+DOS_THEME_RE = re.compile(r"(?im)^\s*set\s+DOS_THEME\s*=\s*(amber|green|ice|mono)\s*$")
+ON_GOTO_RE = re.compile(
+    r"(?im)^\s*on\s+%errorlevel%\+(\d+)\s+(?:goto|gosub)\s+(.+?)\s*$")
+LABEL_RE = re.compile(r"(?m)^\s*:([A-Za-z_][\w-]*)")
+
+# App-specific dispatch contracts: a `list` whose item order must map onto an
+# `on %errorlevel()+N` target list. This is the regression test for the
+# off-by-one class (TASKMGR's Services submenu).
+DISPATCH_CONTRACTS: Dict[str, Tuple[str, str]] = {
+    "TASKMGR": (
+        'list "Services" "Start service" "Stop service" "Back"',
+        "on %errorlevel%+1 goto :svc_start,:svc_stop,:svc_back",
+    ),
+}
+
+
+def rich_submarkers(source: str, tag: str) -> Set[str]:
+    """Sub-markers a source emits for one tag, literally or via the shared
+    APPLIB tour (`[M-RICH-%RTAG%-X]` with the tag substituted)."""
+    found: Set[str] = set()
+    for suffix in RICH_SUBMARKERS:
+        if "[M-RICH-%s-%s]" % (tag, suffix) in source:
+            found.add(suffix)
+        elif "[M-RICH-%%RTAG%%-%s]" % suffix in source:
+            found.add(suffix)
+    return found
+
+
+def fixture_rich_submarkers(source: str, tag: str) -> Set[str]:
+    """Sub-markers the host fixture claims for one tag."""
+    return {s for s in RICH_SUBMARKERS if "[M-RICH-%s-%s]" % (tag, s) in source}
+
+
+def applib_rich_submarkers(applib_source: str) -> Set[str]:
+    """Sub-markers the shared APPLIB tour can emit for any tag."""
+    return {s for s in RICH_SUBMARKERS if "[M-RICH-%%RTAG%%-%s]" % s in applib_source}
+
+
+def check_source(source: str, name: str, tag: str, fixture_source: str,
+                 applib_source: str) -> None:
+    """Tie the host extract to a real app that carries the same rich markers.
+
+    The fixture is a host-safe extract, so it may only claim `[M-RICH-<tag>-
+    (K|F|S|T)]` sub-markers the REAL app emits - literally, or through the one
+    shared APPLIB :rich tour when the app delegates. A fixture that invents a
+    tour the app does not perform is a red gate.
+    """
     marker = "[M-RICH-%s]" % tag
-    if marker not in source:
-        raise GateError("%s source is missing %s" % (name, marker))
     body = executable_lines(source)
+    if marker not in body and "[M-RICH-%RTAG%]" not in body:
+        raise GateError("%s source is missing %s" % (name, marker))
     used = [token for token in NEW_TOKENS if token in body]
-    if not used:
+    delegates = ("::rich %s" % tag) in body
+    if not used and not delegates:
         raise GateError("%s source has no additive surface in executable lines" % name)
+    need = fixture_rich_submarkers(fixture_source, tag)
+    have = rich_submarkers(source, tag)
+    if delegates:
+        have |= applib_rich_submarkers(applib_source)
+    missing = need - have
+    if missing:
+        raise GateError("%s does not emit %s (its fixture claims them)"
+                        % (name, ", ".join(sorted(missing))))
+
+
+def check_theme(source: str, name: str, structure: DosStructure) -> None:
+    """The declared DOS theme must be the theme the app actually sets."""
+    if structure.screen.endswith("-HEADLESS"):
+        return
+    match = DOS_THEME_RE.search(executable_lines(source))
+    if match is None:
+        raise GateError("%s declares theme=%s but never sets DOS_THEME"
+                        % (name, structure.theme))
+    theme = match.group(1).lower()
+    if theme != structure.theme:
+        raise GateError("%s sets DOS_THEME=%s but declares theme=%s"
+                        % (name, theme, structure.theme))
+
+
+def check_on_targets(source: str, name: str) -> None:
+    """Every `on %errorlevel()+N goto` target must be a defined label.
+
+    The `+N` is the 1-based offset, not the target count, so this checks label
+    integrity (a typo or a stale rename); the item-order contract lives in
+    DISPATCH_CONTRACTS.
+    """
+    body = executable_lines(source)
+    defined = set(LABEL_RE.findall(body))
+    defined.add("eof")
+    for match in ON_GOTO_RE.finditer(body):
+        targets = [t.strip().lstrip(":") for t in match.group(2).split(",")]
+        for target in targets:
+            if target and target not in defined:
+                raise GateError("%s `on` target %s is not a defined label"
+                                % (name, target))
+
+
+def check_dispatch_contracts(source: str, name: str) -> None:
+    """App-specific `list` -> `on` order contracts (regression tests)."""
+    contract = DISPATCH_CONTRACTS.get(name)
+    if contract is None:
+        return
+    list_line, on_line = contract
+    body = executable_lines(source)
+    if list_line not in body or on_line not in body:
+        raise GateError("%s services dispatch contract is missing" % name)
+    if body.index(list_line) > body.index(on_line):
+        raise GateError("%s services dispatch does not follow its list" % name)
 
 
 def hardware_skips(source: str) -> List[Tuple[str, str]]:
-    """List hardware surfaces found in the real app, each an honest SKIP."""
+    """List hardware surfaces found in the real app, each an honest SKIP.
+
+    A broad token that is a prefix of a more specific one already found (the
+    `gfx` prefix also matches `gfx vga `) is dropped, so every surface is
+    reported exactly once.
+    """
     found: List[Tuple[str, str]] = []
     body = executable_lines(source)
     for token, reason in HARDWARE:
@@ -306,7 +434,12 @@ def hardware_skips(source: str) -> List[Tuple[str, str]]:
     if not any(tok.startswith("draw ") for tok, _ in found):
         if re.search(r"(?im)^\s*draw\s", body):
             found.append(("draw", "TUI cell surface"))
-    return found
+    deduped: List[Tuple[str, str]] = []
+    for token, reason in sorted(found, key=lambda item: len(item[0]), reverse=True):
+        if any(other != token and other.startswith(token) for other, _ in deduped):
+            continue
+        deduped.append((token, reason))
+    return deduped
 
 
 def format_app(name: str, assertions: int, skips: List[Tuple[str, str]]) -> str:
@@ -321,6 +454,10 @@ def run_gate(hbr, update: bool) -> int:
     if not FIXTURES.is_dir():
         raise GateError("fixture directory is missing: %s" % FIXTURES)
     runner = hbr.discover_elf(None)
+    applib_path = ROOT / "apps" / "APPLIB.BAT"
+    if not applib_path.is_file():
+        raise GateError("shared app library is missing: %s" % applib_path)
+    applib_source = applib_path.read_text(encoding="utf-8", errors="replace")
     total_assertions = 0
     total_skips = 0
     structures: Dict[str, str] = {}
@@ -333,8 +470,11 @@ def run_gate(hbr, update: bool) -> int:
         if not source_path.is_file():
             raise GateError("app source is missing: %s" % source_path)
         source = source_path.read_text(encoding="utf-8", errors="replace")
+        fixture_source = fixture.read_text(encoding="utf-8", errors="replace")
         try:
-            check_source(source, name, tag)
+            check_source(source, name, tag, fixture_source, applib_source)
+            check_on_targets(source, name)
+            check_dispatch_contracts(source, name)
             raw = hbr.run_elf(runner, FIXTURES, name)
             _note, result = hbr.evaluate(raw, name, BASELINE, update)
         except (GateError, hbr.GateError) as exc:
@@ -354,11 +494,16 @@ def run_gate(hbr, update: bool) -> int:
             failures.append("FAIL %-11s %s" % (name, exc))
             continue
         try:
+            check_theme(source, name, structure)
+        except GateError as exc:
+            failures.append("FAIL %-11s %s" % (name, exc))
+            continue
+        try:
             register_structure(structures, name, structure)
         except GateError as exc:
             failures.append("FAIL %-11s %s" % (name, exc))
             continue
-        assertions = result.assertions + 8   # tag, fields, panel/header/theme/content, uniqueness
+        assertions = result.assertions + 12   # tag, fields, panel/header/theme/content, uniqueness, rich markers, theme, on-targets, dispatch
         if name in VGA_TAGS:
             assertions += 6   # source verbs, start, scene, token, done, order
         total_assertions += assertions
@@ -434,17 +579,41 @@ def self_test(hbr) -> int:
         except hbr.GateError:
             checks.append(("unsupported verb rejected", True))
 
+        fixture_src = "[M-RICH-X] host extract\n[M-RICH-X-K] a=b\n"
+        applib_src = ("[M-RICH-%RTAG%-K]\n[M-RICH-%RTAG%-F]\n"
+                      "[M-RICH-%RTAG%-S]\n[M-RICH-%RTAG%-T]\n")
         try:
-            check_source("[M-RICH-X] only", "X", "X")
+            check_source("[M-RICH-X] only", "X", "X", fixture_src, applib_src)
             checks.append(("source without new verbs rejected", False))
         except GateError:
             checks.append(("source without new verbs rejected", True))
 
         try:
-            check_source("str /rev A B\nmap /set M k v", "X", "OTHER")
+            check_source("str /rev A B\nmap /set M k v", "X", "OTHER",
+                         fixture_src, applib_src)
             checks.append(("source without rich marker rejected", False))
         except GateError:
             checks.append(("source without rich marker rejected", True))
+
+        try:
+            check_source("rem [M-RICH-X]\nstr /rev A B", "X", "X",
+                         fixture_src, applib_src)
+            checks.append(("comment-only rich marker rejected", False))
+        except GateError:
+            checks.append(("comment-only rich marker rejected", True))
+
+        try:
+            check_source("[M-RICH-X]\ngosub %APPROOT%/APPLIB.BAT::rich X", "X", "X",
+                         fixture_src, applib_src)
+            checks.append(("delegated rich tour accepted", True))
+        except GateError:
+            checks.append(("delegated rich tour accepted", False))
+        try:
+            check_source("[M-RICH-X]\n[M-RICH-X-K]", "X", "X",
+                         "[M-RICH-X-K]\n[M-RICH-X-T]", applib_src)
+            checks.append(("fixture-invented sub-marker rejected", False))
+        except GateError:
+            checks.append(("fixture-invented sub-marker rejected", True))
 
     # DOS-structure canaries: a fixture with no distinct dashboard identity
     # must never satisfy this gate, even when its baseline matches exactly.
@@ -516,6 +685,74 @@ def self_test(hbr) -> int:
         checks.append(("APPLIB VGA helper source accepted", True))
     except GateError:
         checks.append(("APPLIB VGA helper source accepted", False))
+
+    # Theme canaries: the declared DOS theme must match the app's DOS_THEME.
+    try:
+        check_theme("set DOS_THEME=amber\n", "X",
+                    parse_dos_structure([dos_good], "X"))
+        checks.append(("matching DOS theme accepted", True))
+    except GateError:
+        checks.append(("matching DOS theme accepted", False))
+    for label, src in (
+        ("contradictory DOS theme rejected", "set DOS_THEME=mono\n"),
+        ("missing DOS_THEME rejected", "draw box 1 1 80 3\n"),
+    ):
+        try:
+            check_theme(src, "X", parse_dos_structure([dos_good], "X"))
+            checks.append((label, False))
+        except GateError:
+            checks.append((label, True))
+    try:
+        check_theme("set DOS_THEME=mono\n", "X",
+                    parse_dos_structure(
+                        ['[M-DOS-X] screen=X-HEADLESS panels=0 head="NONE" '
+                         'theme=mono bars=0 table=N spark=0 status=N'], "X"))
+        checks.append(("headless DOS theme exempt", True))
+    except GateError:
+        checks.append(("headless DOS theme exempt", False))
+
+    # `on` dispatch canaries: targets must exist and match the count.
+    try:
+        check_on_targets(
+            'list "Services" "Start" "Stop" "Back"\n'
+            'on %errorlevel%+1 goto :svc_start,:svc_stop,:svc_back\n'
+            ':svc_start\n:svc_stop\n:svc_back\n', "X")
+        checks.append(("valid on dispatch accepted", True))
+    except GateError:
+        checks.append(("valid on dispatch accepted", False))
+    for label, src in (
+        ("dangling on target rejected",
+         'on %errorlevel%+1 goto :svc_start,:svc_nope\n:svc_start\n'),
+        ("dangling on gosub target rejected",
+         'on %errorlevel%+1 gosub :svc_start,:svc_nope\n:svc_start\n'),
+    ):
+        try:
+            check_on_targets(src, "X")
+            checks.append((label, False))
+        except GateError:
+            checks.append((label, True))
+
+    # Dispatch-order contract canary (the TASKMGR off-by-one regression).
+    try:
+        check_dispatch_contracts(
+            'list "Services" "Start service" "Stop service" "Back"\n'
+            'on %errorlevel%+1 goto :svc_start,:svc_stop,:svc_back\n', "TASKMGR")
+        checks.append(("dispatch contract accepted", True))
+    except GateError:
+        checks.append(("dispatch contract accepted", False))
+    try:
+        check_dispatch_contracts(
+            'on %errorlevel%+1 goto :svc_start,:svc_stop,:svc_back\n'
+            'list "Services" "Start service" "Stop service" "Back"\n', "TASKMGR")
+        checks.append(("dispatch order rejected", False))
+    except GateError:
+        checks.append(("dispatch order rejected", True))
+
+    # Hardware-skip de-dup: the broad `gfx` prefix must not be reported beside
+    # the more specific `gfx vga` surface.
+    gfx_tokens = [tok for tok, _ in hardware_skips("gfx vga init\ngfx lineaa 0 0 1 1\n")]
+    checks.append(("gfx prefix de-duplicated", "gfx" not in gfx_tokens
+                   and "gfx vga" in gfx_tokens))
 
     for label, ok in checks:
         print("  [%s] %s" % ("PASS" if ok else "FAIL", label))

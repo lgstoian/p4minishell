@@ -14,15 +14,17 @@ echo [M-CONTACTS]
 title "Contacts"
 pim init
 if errorlevel 2 dialog "Contacts" "PIM store unavailable." "OK" & goto :eof
+echo [M-RICH-CONTACTS] contacts language tour
+gosub %APPROOT%/APPLIB.BAT::rich CONTACTS
 
 :menu
 draw clear screen
-set DOS_THEME=mono
+set DOS_THEME=green
 gosub %APPROOT%/APPLIB.BAT::header "CONTACTS" "pim records on the one db store"
 gosub %APPROOT%/APPLIB.BAT::tile 1 5 33 12 double "ADDRESS BOOK"
 gosub %APPROOT%/APPLIB.BAT::tile 36 5 43 12 single "DETAIL"
 gosub %APPROOT%/APPLIB.BAT::statusbar 21 "store=PIM.DB  cat=contacts" "1 new  2 list  3 view  4 edit  5 del  q back"
-echo [M-DOS-CONTACTS] screen=CONTACTS-DB panels=2 head="CONTACTS" theme=mono bars=0 table=N spark=0 status=Y
+echo [M-DOS-CONTACTS] screen=CONTACTS-DB panels=2 head="CONTACTS" theme=green bars=0 table=N spark=0 status=Y
 rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
 if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel CONTACTS
 draw text 5 8 "One db store: contacts / tasks / notes" 14

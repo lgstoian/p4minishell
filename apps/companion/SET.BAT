@@ -16,6 +16,7 @@ rem           [M-SET-FONT] [M-SET-FONT-SAVED] [M-SET-ROTATE] [M-SET-SEC]
 rem           [M-SET-QUICK]
 rem  Indices below are 0-based (list returns the selected 0-based index).
 rem =====================================================================
+setlocal
 
 :main
 if "%P4_APP_FEATURES%"=="1" gosub %APPROOT%/APPLIB.BAT::probe
@@ -23,7 +24,7 @@ title "Settings"
 echo [M-SET]
 gosub :rich_set
 draw clear screen
-set DOS_THEME=mono
+set DOS_THEME=ice
 gosub %APPROOT%/APPLIB.BAT::header "PREFERENCES" "[M-RICH-SET] persisted in CONFIG.SYS"
 gosub %APPROOT%/APPLIB.BAT::tile 1 5 44 12 double "OPTIONS"
 gosub %APPROOT%/APPLIB.BAT::table 3 8 "Key|Value|Unit" "bright|80|pct" "volume|60|pct" "rotate|0|deg"
@@ -47,18 +48,8 @@ rem [M-RICH-SET] lists the persisted scalar names with map /set + for /K,
 rem str /pad and func/return; CONFIG.SYS is not written by this routine.
 :rich_set
 echo [M-RICH-SET] settings language tour
-map /set CFGKEYS brightness BRIGHTNESS
-map /set CFGKEYS volume VOLUME
-for /K %%k in (CFGKEYS) do echo [M-RICH-SET-K] %%k=%%l
-set SW=settings
-str /pad SW 10 SP .
-func :setsum 50 50
-echo [M-RICH-SET-F] pct=%RESULT%
-echo [M-RICH-SET-S] pad=%SP%
+gosub %APPROOT%/APPLIB.BAT::rich SET
 return
-
-:setsum
-return %1+%2
 
 :brightness
 gosub %APPROOT%/APPLIB.BAT::page single
@@ -316,6 +307,7 @@ goto :main
 :back
 echo [M-SET-BACK]
 draw clear screen
+endlocal
 goto :eof
 
 :quick

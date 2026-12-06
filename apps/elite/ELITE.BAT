@@ -56,21 +56,8 @@ rem [M-RICH-ELITE] previews the market with map /set|/values + for /K,
 rem str /count|/pad and func/return; the save/load state is not touched.
 :rich_elite
 echo [M-RICH-ELITE] market language tour
-map /set GOODS food 10
-map /set GOODS textiles 40
-map /set GOODS computers 120
-for /K %%k in (GOODS) do echo [M-RICH-ELITE-K] %%k=%%l
-map /values GOODS GV
-set GNAME=textiles
-str /count GNAME t CT
-str /pad GNAME 12 GP .
-func :cargoval 3 40
-echo [M-RICH-ELITE-F] cargo=%RESULT%
-echo [M-RICH-ELITE-S] vals=%GV[0]%,%GV[1]%,%GV[2]% t=%CT% pad=%GP%
+gosub %APPROOT%/APPLIB.BAT::rich ELITE cargo 3*40
 return
-
-:cargoval
-return %1*%2
 
 :dock
 set sname=!SYSNAME[%sys%]!
@@ -94,7 +81,6 @@ rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
 if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel ELITE
 draw run 55 2 "[M-RICH-ELITE] market" /fg 14 /bg 0
 draw text 3 2 %sname% station
-draw table 3 %TY% 14 0 "Good|Price|Hold" "Food|%PRICE[0]%|%HOLD[0]%" "Textiles|%PRICE[1]%|%HOLD[1]%" "Computers|%PRICE[2]%|%HOLD[2]%"
 draw text 3 %EY1% Credits %credits%
 draw text 3 %EY2% Hull %hull%%
 draw text 50 %EY1% Buy low

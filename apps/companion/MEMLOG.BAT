@@ -14,6 +14,7 @@ rem  (mem/for/set/append/lock/signal/delay only).
 rem  Markers: [M-MEMLOG] / [M-MEMLOG-SAMPLE].
 rem  Tick ms comes from %1 (default 300000 = 5 min; the suite passes 2000).
 rem =====================================================================
+setlocal
 echo [M-MEMLOG]  logger started (mem reports heap + PSRAM)
 echo [M-DOS-MEMLOG] screen=MEMLOG-HEADLESS panels=0 head="NONE" theme=mono bars=0 table=N spark=0 status=N
 rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
@@ -24,42 +25,43 @@ rem ---- v1.6 richer-language showcase -----------------------------------
 rem [M-RICH-MEMLOG] one-shot headless str/map/forK/func tour; the CSV tick
 rem loop and the memlog mutex are unchanged.
 echo [M-RICH-MEMLOG] headless language tour
-set MW=memlog
-str /rev MW WM
-str /pad MW 8 MP .
-map /set LOGCOLS date date
-map /set LOGCOLS heap heap_free
-for /K %%k in (LOGCOLS) do echo [M-RICH-MEMLOG-K] %%k=%%l
-func :lograte 300000 1000
-echo [M-RICH-MEMLOG-F] ticks=%RESULT%
-echo [M-RICH-MEMLOG-S] rev=%WM% pad=%MP%
+gosub %APPROOT%/APPLIB.BAT::rich MEMLOG
 :loop
 lock memlog
 mem > %APPDRIVE%/_memlog.txt
 set heapf=0
-rem `for /f` does not expand variables in its file list: cd to the app drive
-rem and read the scratch/CSV files by name. Accept one or two leading spaces
-rem on the mem row (the formatter can emit either).
+set heapt=1
+rem ONE shared mem.heap parser (APPLIB) publishes heapf/heapt into this scope.
+gosub %APPROOT%/APPLIB.BAT::memfree %APPDRIVE%/_memlog.txt heapf heapt
+if not exist %APPDRIVE%/MEMLOG.CSV write %APPDRIVE%/MEMLOG.CSV date,time,heap_free
+rem `for /f` does not expand variables in its file list: read the CSV from the
+rem app drive through a temporary cd, then restore the caller's directory.
 set OLDDIR=%CD%
 cd %APPDRIVE%/
-for /f "eol= tokens=1,2,5 delims==,b" %%a in (_memlog.txt) do if "%%a"=="  mem.heap: free" set heapf=%%b
-for /f "eol= tokens=1,2,5 delims==,b" %%a in (_memlog.txt) do if "%%a"==" mem.heap: free" set heapf=%%b
-if not exist %APPDRIVE%/MEMLOG.CSV write %APPDRIVE%/MEMLOG.CSV date,time,heap_free
 set lines=0
 for /f %%a in (MEMLOG.CSV) do set /a lines+=1
 cd %OLDDIR%
+set OLDDIR=
 if %lines% GTR 200 copy %APPDRIVE%/MEMLOG.CSV %APPDRIVE%/MEMLOG.OLD > NUL
 if %lines% GTR 200 write %APPDRIVE%/MEMLOG.CSV date,time,heap_free
 append %APPDRIVE%/MEMLOG.CSV %DATE%,%TIME%,%heapf%
 unlock memlog
 echo [M-MEMLOG-SAMPLE] heap %heapf%
 signal memlogtick
-delay %every%
+rem `delay` clamps at P4_CONFIG_DELAY_MAX_MS (10 s), so sleep in bounded
+rem slices until the full interval has elapsed (the default really is 5 min).
+set /a slept=0 > NUL
+:sleep_loop
+if %slept% GEQ %every% goto sleep_done
+set /a remain=%every%-%slept% > NUL
+if %remain% GTR 10000 set remain=10000
+delay %remain%
 if errorlevel 1 goto stopped
+set /a slept+=%remain% > NUL
+goto sleep_loop
+:sleep_done
 goto loop
 :stopped
 echo [M-MEMLOG] logger stopped
+endlocal
 goto :eof
-
-:lograte
-return %1/%2

@@ -3,6 +3,7 @@
 title=Zettelkasten Notes
 description=Linked notes on the db record store: categories, search, export/import (db store is SD-only)
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent notes page + modal scrim.
 alpha=95%
 scrim=45%

@@ -3,5 +3,6 @@
 title=DOS Showcase
 description=One 80x25 CP437 dashboard tiling batch, TUI, modal, webapp and gfx proofs
 version=1.0
+min_fw=1.7.0
 alpha=93%
 scrim=45%

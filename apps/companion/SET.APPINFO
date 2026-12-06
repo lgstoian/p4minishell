@@ -4,6 +4,7 @@
 title=Preferences
 description=Brightness, volume, rotate, theme, fonts, input and security (CONFIG.SYS)
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent preferences + modal scrim.
 alpha=95%
 scrim=45%

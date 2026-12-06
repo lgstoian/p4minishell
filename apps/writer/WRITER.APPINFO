@@ -3,6 +3,7 @@
 title=Writer Deck
 description=Templates, focus writing, and Markdown export on the app drive
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent transcript page + modal scrim.
 alpha=96%
 scrim=40%

@@ -25,18 +25,8 @@ rem [M-RICH-PALM]: func/return computes a conversion, str /pad formats it and
 rem map /set + for /K lists the unit aliases. No sheet/TCP state is changed.
 :rich_palm
 echo [M-RICH-PALM] conversion language tour
-func :c2f 100
-echo [M-RICH-PALM-F] c2f=%RESULT%
-set PUNIT=mm
-str /pad PUNIT 8 PP .
-map /set UNITS c celsius
-map /set UNITS f fahrenheit
-for /K %%k in (UNITS) do echo [M-RICH-PALM-K] %%k=%%l
-echo [M-RICH-PALM-S] pad=%PP%
+gosub %APPROOT%/APPLIB.BAT::rich PALM
 return
-
-:c2f
-return %1*9/5+32
 
 :menu
 draw clear screen

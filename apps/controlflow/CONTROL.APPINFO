@@ -3,6 +3,7 @@
 title=Control Flow
 description=Demo of gosub / return / on dispatch plus switch, while and DOS-parity constructs
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent transcript page + modal scrim.
 alpha=95%
 scrim=40%

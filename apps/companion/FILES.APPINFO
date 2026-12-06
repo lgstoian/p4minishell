@@ -4,6 +4,7 @@
 title=File Tools
 description=Browse, view, search, trash, clipboard and note pad on %APPDRIVE%
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent file browser + modal scrim.
 alpha=95%
 scrim=45%

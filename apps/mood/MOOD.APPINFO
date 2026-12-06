@@ -3,6 +3,7 @@
 title=Mood Dashboard
 description=Live board mood from free heap: RGB/audio bands plus mem (heap + PSRAM) and sysinfo snapshots
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent dashboard + modal scrim.
 alpha=94%
 scrim=42%

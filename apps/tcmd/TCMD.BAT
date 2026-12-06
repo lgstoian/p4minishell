@@ -53,20 +53,8 @@ rem [M-RICH-TCMD] exercises map /set|/values, for /K, str /count|/pad and
 rem func/return with the real batch interpreter; pane state is not altered.
 :rich_tcmd
 echo [M-RICH-TCMD] language tour
-map /set PANES left /
-map /set PANES right /APPS
-for /K %%k in (PANES) do echo [M-RICH-TCMD-K] %%k=%%l
-map /values PANES PV
-set LBL=commander
-str /count LBL m CM
-str /pad LBL 14 PL .
-func :tcolsum 39 2
-echo [M-RICH-TCMD-F] width=%RESULT%
-echo [M-RICH-TCMD-S] panes=%PV[0]%,%PV[1]% m=%CM% pad=%PL%
+gosub %APPROOT%/APPLIB.BAT::rich TCMD
 return
-
-:tcolsum
-return %1+%2
 
 :refresh
 rem Relist a pane only when its directory changed since the last frame:
@@ -115,8 +103,6 @@ rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
 if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel TCMD
 rem [M-RICH-TCMD] styled status uses the v1.6 `draw run /fg /bg` colour path.
 draw run 40 2 "[M-RICH-TCMD] map/forK/str/func" /fg 11 /bg 1
-draw text 3 2 "dual-pane commander  (%APPNAME% on %APPDRIVE%)"
-draw text %HX% 2 "1:/ 2:/APPS"
 draw list 1 4 %LW% %LH% %APPDRIVE%/tmp/_LT.txt %LAC% 16 /top:%LTOP% /cursor:%LCUR% /title:%LD%
 draw list %RX% 4 %RW% %LH% %APPDRIVE%/tmp/_RT.txt %RAC% 16 /top:%RTOP% /cursor:%RCUR% /title:%RD%
 draw text 2 %SY% "pane %PA%  left=%LN% right=%RN%   status: %ST%"

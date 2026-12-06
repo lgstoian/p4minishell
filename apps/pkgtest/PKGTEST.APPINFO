@@ -3,6 +3,7 @@
 title=Package Test
 description=Minimal app installed from a PKGS bundle via pkg install
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent transcript page + modal scrim.
 alpha=96%
 scrim=45%

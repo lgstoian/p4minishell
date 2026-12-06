@@ -4,5 +4,6 @@
 title=Contacts
 description=Address book on the one PIM db store
 version=1.0
+min_fw=1.7.0
 alpha=95%
 scrim=40%

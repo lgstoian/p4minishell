@@ -5,6 +5,7 @@ rem =====================================================================
 rem  FUN.BAT - Demos and games: melody, RGB effects, number guessing,
 rem  and a calc playground. Enhanced TUI with draw and fullscreen.
 rem =====================================================================
+setlocal
 
 :main
 if "%P4_APP_FEATURES%"=="1" gosub %APPROOT%/APPLIB.BAT::probe
@@ -54,19 +55,8 @@ rem [M-RICH-FUN] scores the demo menu with map /set + for /K, str /count|/pad
 rem and func/return; melody/RGB/game state is not touched.
 :rich_fun
 echo [M-RICH-FUN] demo language tour
-map /set FUNDEMOS melody tone
-map /set FUNDEMOS guess calc
-for /K %%k in (FUNDEMOS) do echo [M-RICH-FUN-K] %%k=%%l
-set FW=fun
-str /count FW n CN
-str /pad FW 8 FP .
-func :fundemo 5 7
-echo [M-RICH-FUN-F] score=%RESULT%
-echo [M-RICH-FUN-S] n=%CN% pad=%FP%
+gosub %APPROOT%/APPLIB.BAT::rich FUN
 return
-
-:fundemo
-return %1+%2
 
 :tui_demo
 tui fullscreen on
@@ -205,7 +195,8 @@ del /p %APPDRIVE%/_calc.txt > NUL
 goto main
 
 :browse_demo
-browse /v:demo "Pick a file to view"
+rem `browse` takes a start path, not a prompt: open the app drive's root.
+browse /v:demo %APPDRIVE%
 if errorlevel 1 goto main
 view %demo%
 goto main
@@ -213,6 +204,7 @@ goto main
 :back
 echo [M-FUN-BACK]
 draw clear screen
+endlocal
 goto :eof
 
 :snake

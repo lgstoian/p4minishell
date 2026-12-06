@@ -3,6 +3,7 @@
 title=Bounce Demo
 description=Gfx pixel-canvas bouncing ball on the app drive: raster verbs plus batch math in a killable frame loop
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): a light blend behind the canvas app's page.
 alpha=96%
 scrim=40%

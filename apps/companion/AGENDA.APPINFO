@@ -4,6 +4,7 @@
 title=Agenda
 description=Prints today's date and the next alarm, then notifies
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent transcript page + modal scrim.
 alpha=96%
 scrim=40%

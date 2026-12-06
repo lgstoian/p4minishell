@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Stoian Alexandru
 # SPDX-License-Identifier: MIT
-"""smoke_apps.py - reactive smoke-walk of the P4 reference apps.
+"""smoke_apps.py - reactive smoke-walk of a few P4 reference apps.
 
-Drives apps/adventure, apps/notes and apps/mood on-board the way
-deep_test.py drives the Companion: markers are sync points, `N\\n` selects
-list items, `ok\\n` dismisses dialogs, values feed `ask` after a settle.
+NARROW SMOKE, not the app suite: three representative apps (apps/adventure,
+apps/notes, apps/mood) are walked on-board the way deep_test.py drives the
+Companion, to prove the launch/marker/modal path still works after a change.
+The full app coverage lives in the host apps gate (tools/host_apps_gate.py)
+and the on-board suites (tools/suites/s14_apps.py); the newer
+spreadsheet/PIM/gfx apps are covered there, not here.
+
+Markers are sync points, `N\\n` selects list items, `ok\\n` dismisses dialogs,
+values feed `ask` after a settle.
 
 Usage: python smoke_apps.py [COMx]
 """

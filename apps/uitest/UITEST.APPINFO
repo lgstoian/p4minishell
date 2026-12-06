@@ -3,6 +3,7 @@
 title=Touch Test
 description=Synthetic touch automation demo (ui verbs)
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent transcript page + modal scrim.
 alpha=94%
 scrim=45%

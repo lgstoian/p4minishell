@@ -31,19 +31,9 @@ mstack /push TMGR
 mstack /list
 mstack /depth
 tui frame status
-map /set TMGRJOBS refresh 1
-map /set TMGRJOBS kill 2
-for /K %%k in (TMGRJOBS) do echo [M-RICH-TMGR-K] %%k=%%l
-set TJ=taskmgr
-str /pad TJ 12 TP .
-func :tmgrjob 2 3
-echo [M-RICH-TMGR-F] jobs=%RESULT%
-echo [M-RICH-TMGR-S] pad=%TP%
+gosub %APPROOT%/APPLIB.BAT::rich TMGR
 mstack /pop
 return
-
-:tmgrjob
-return %1+%2
 
 :refresh
 draw clear screen
@@ -103,7 +93,9 @@ goto :refresh
 echo [M-TMGR-SVC]
 service list
 list "Services" "Start service" "Stop service" "Back"
-on %errorlevel%+1 goto :tm_svc,:svc_start,:svc_stop,:svc_back
+rem `list` returns the 0-based index (Start=0, Stop=1, Back=2); `+1` maps it
+rem onto the 1-based `on` target list. Cancel falls through to :svc_back.
+on %errorlevel%+1 goto :svc_start,:svc_stop,:svc_back
 goto :svc_back
 
 :svc_start

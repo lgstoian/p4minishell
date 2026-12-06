@@ -6,6 +6,7 @@ rem  SYS.BAT - Live System dashboard.
 rem  Uses TUI fullscreen with draw boxes for each panel, falls back to
 rem  appmode if TUI not available. Shows sysinfo, mem, ps, battery, wifi.
 rem =====================================================================
+setlocal
 
 :main
 if "%P4_APP_FEATURES%"=="1" gosub %APPROOT%/APPLIB.BAT::probe
@@ -49,18 +50,8 @@ rem [M-RICH-SYS] previews the dashboard sections via map /set + for /K,
 rem str /pad and func/return; every reading is still done by the real verbs.
 :rich_sys
 echo [M-RICH-SYS] dashboard language tour
-map /set SECTS identity about
-map /set SECTS system mem
-for /K %%k in (SECTS) do echo [M-RICH-SYS-K] %%k=%%l
-set SW=sysinfo
-str /pad SW 10 SP .
-func :secttotal 8 4
-echo [M-RICH-SYS-F] sections=%RESULT%
-echo [M-RICH-SYS-S] pad=%SP%
+gosub %APPROOT%/APPLIB.BAT::rich SYS
 return
-
-:secttotal
-return %1+%2
 
 :refresh
 list "Dashboard" "Refresh" "View details" "Save snapshot" "Services" "Packages" "Back"
@@ -94,6 +85,7 @@ goto refresh
 echo [M-SYS-BACK]
 tui fullscreen off
 draw clear screen
+endlocal
 goto :eof
 
 rem ---- Background services: run the service loop, inspect the alarm

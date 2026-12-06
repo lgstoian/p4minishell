@@ -12,19 +12,20 @@ rem =====================================================================
 setlocal
 if "%P4_APP_FEATURES%"=="1" gosub %APPROOT%/APPLIB.BAT::probe
 echo [M-SHEET]
-echo [M-RICH-SHEET]
-set SNAME=microsheet
-str /count SNAME t SLEN
-echo [M-RICH-SHEET-S] name-len=%SLEN%
+echo [M-RICH-SHEET] csv grid language tour
+gosub %APPROOT%/APPLIB.BAT::rich SHEET
 title "MicroSheet"
 set DOS_THEME=amber
 set SHEETFILE=%APPDRIVE%/SHEET.CSV
 if not "%1"=="" set SHEETFILE=%1
 
 if exist %SHEETFILE% goto :loaded
-rem First run: seed a small sheet with literal, A1 and R1C1 formulas.
-echo 10,20,=A1+B1 > %SHEETFILE%
-echo =SUM(A1:B1),data,=R1C1*2 >> %SHEETFILE%
+rem First run: seed the shipped demo grid (literal, A1 and R1C1 formulas).
+rem DEMO.CSV is deployed to the drive root by apps/app_manifest.py; fall back
+rem to the same two rows if an older install has no demo file.
+copy %APPDRIVE%/DEMO.CSV %SHEETFILE% > NUL
+if not exist %SHEETFILE% echo 10,20,=A1+B1 > %SHEETFILE%
+if not exist %SHEETFILE% echo =SUM(A1:B1),data,=R1C1*2 >> %SHEETFILE%
 
 :loaded
 csv rows %SHEETFILE% /b /v:SR

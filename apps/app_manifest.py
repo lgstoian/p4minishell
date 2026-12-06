@@ -28,10 +28,12 @@ APPS_DIR = os.path.dirname(os.path.abspath(__file__))
 APP_PAYLOADS = [
     # Shared routine library every entry app gosubs into.
     ("", "APPLIB.BAT", "root"),
+    # One shared alias payload (all four app dirs used to carry a byte-identical
+    # copy; they all deployed to the same drive-root path, so one source remains).
+    ("", "ALIASES.BAT", "root"),
 
     ("adventure", "ADVENT.BAT", "root"),
     ("adventure", "ADVENT.APPINFO", "apps"),
-    ("adventure", "ALIASES.BAT", "root"),
 
     ("chat", "CHAT.BAT", "root"),
     ("chat", "CHAT.APPINFO", "apps"),
@@ -53,13 +55,11 @@ APP_PAYLOADS = [
 
     ("notes", "NOTES.BAT", "root"),
     ("notes", "NOTES.APPINFO", "apps"),
-    ("notes", "ALIASES.BAT", "root"),
 
     ("mood", "MOOD.BAT", "root"),
     ("mood", "MOOD.APPINFO", "apps"),
     ("mood", "MOODSVC.BAT", "root"),
     ("mood", "MOODSVC.APPINFO", "apps"),
-    ("mood", "ALIASES.BAT", "root"),
 
     ("gfxdemo", "BOUNCE.BAT", "root"),
     ("gfxdemo", "BOUNCE.APPINFO", "apps"),
@@ -120,10 +120,10 @@ COMPANION_PAYLOADS = [
     ("companion", name, "apps" if name.endswith(".APPINFO") else "root")
     for name in (
         "LIB.BAT", "COMPANION.BAT", "SYS.BAT", "FILES.BAT", "NET.BAT",
-        "FUN.BAT", "SET.BAT", "ALIASES.BAT", "SVC.BAT", "MEMLOG.BAT",
+        "FUN.BAT", "SET.BAT", "SVC.BAT", "MEMLOG.BAT",
         "AGENDA.BAT", "README.TXT", "COMPANION.APPINFO",
         "SYS.APPINFO", "FILES.APPINFO", "NET.APPINFO", "FUN.APPINFO",
-        "SET.APPINFO", "AGENDA.APPINFO",
+        "SET.APPINFO", "SVC.APPINFO", "MEMLOG.APPINFO", "AGENDA.APPINFO",
         "CONTACTS.BAT", "TASKS.BAT", "TODAY.BAT",
         "CONTACTS.APPINFO", "TASKS.APPINFO", "TODAY.APPINFO",
     )

@@ -3,6 +3,7 @@
 title=Chat
 description=Board-to-board chat over the local link (SoftAP + HTTP)
 version=1.0
+min_fw=1.7.0
 ; Opt-in transparency (v1.4.3): translucent chat page + modal scrim.
 alpha=95%
 scrim=45%

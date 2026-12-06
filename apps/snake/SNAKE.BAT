@@ -66,18 +66,8 @@ rem [M-RICH-SNAKE]: func/return packs a board coordinate, str /pad formats
 rem the HUD and map /incr tracks food. The 12-slot game state is untouched.
 :rich_snake
 echo [M-RICH-SNAKE] board language tour
-func :snakepack 12 20
-echo [M-RICH-SNAKE-F] coord=%RESULT%
-set SHUD=score
-str /pad SHUD 10 SH .
-map /set FOODS eaten 0
-map /incr FOODS eaten 3
-for /K %%k in (FOODS) do echo [M-RICH-SNAKE-K] %%k=%%l
-echo [M-RICH-SNAKE-S] pad=%SH%
+gosub %APPROOT%/APPLIB.BAT::rich SNAKE
 return
-
-:snakepack
-return %1*128+%2
 
 :newfood
 set /a fx=%RANDOM% / 820 + 3

@@ -3,6 +3,7 @@
 title=MicroSheet Spreadsheet
 description=Interactive csv grid with A1/R1C1 =formulas, arrow navigation, edit and save
 version=1.0
+min_fw=1.7.0
 handles=csv
 alpha=100%
 scrim=30%
