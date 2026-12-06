@@ -13,6 +13,11 @@ Links the SHIPPED ``components/p4heap/p4heap.c`` against a host heap model
 * the cap report: per-pool free/largest/total figures are self-consistent;
 * tagged allocations: the subsystem peak table tracks live/high water and is
   released by ``p4heap_free()``;
+* the tag table grows past ``P4HEAP_TAG_MAX`` to ``P4HEAP_TAG_HARD_MAX`` and
+  counts distinct tags beyond that ceiling as overflow;
+* more than 64 concurrent tagged blocks keep the pointer registry growing;
+* a forced tagged-registry failure leaves live bytes, alloc_count and
+  leaked_estimate unchanged (no accounting leak on the failure path);
 * the boot budget check and the generic ``p4heap_ready()`` pre-flight probe.
 
 A pass is a BOARD-FREE PRE-GATE ONLY, never hardware sign-off
@@ -71,6 +76,19 @@ static int s_failures = 0;
     else { s_failures++; printf("mem.check %%s FAIL\\n", name); } \\
 } while (0)
 
+static const p4heap_tag_stat_t *find_tag(const char *name, size_t *count)
+{
+    const p4heap_tag_stat_t *tags = p4heap_tag_stats(count);
+    size_t i;
+
+    for (i = 0; i < *count; i++) {
+        if (tags[i].tag != NULL && strcmp(tags[i].tag, name) == 0) {
+            return &tags[i];
+        }
+    }
+    return NULL;
+}
+
 int main(void)
 {
     p4heap_report_t before, after;
@@ -123,6 +141,8 @@ int main(void)
     CHECK("report.dma_free_le_largest", after.dma_free >= after.dma_largest);
     CHECK("report.leaked_eq_live", after.leaked_estimate == after.live_bytes);
     CHECK("report.alloc_eq_free", after.alloc_count == after.free_count);
+    CHECK("report.tag_count_zero", after.tag_count == 0);
+    CHECK("report.tag_overflow_zero", after.tag_overflow == 0);
 
     /* 4. tagged subsystem peak. */
     p = p4heap_alloc_tagged(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, "editor", 2048);
@@ -136,7 +156,143 @@ int main(void)
     tags = p4heap_tag_stats(&tag_count);
     CHECK("tagged.released", tags != NULL && tags[0].live_bytes == 0);
 
-    /* 5. boot budget + readiness probes. */
+    /* 5. tag table growth past P4HEAP_TAG_MAX (dynamic, no overflow). */
+    p4heap_tag_reset();
+    {
+        int t;
+        bool ok = true;
+        char names[12][16];
+        void *blocks[12];
+
+        for (t = 0; t < 12; t++) {
+            snprintf(names[t], sizeof(names[t]), "grow%%d", t);
+            blocks[t] = p4heap_alloc_tagged(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                            names[t], 64);
+            if (blocks[t] == NULL) {
+                ok = false;
+            }
+        }
+        CHECK("tag_grow.all_allocated", ok);
+        p4heap_report(&after);
+        base_live = after.live_bytes;
+        CHECK("tag_grow.count", after.tag_count == 12);
+        CHECK("tag_grow.overflow", after.tag_overflow == 0);
+        tags = p4heap_tag_stats(&tag_count);
+        CHECK("tag_grow.first_live",
+              tags != NULL && tag_count == 12 && tags[0].live_bytes == 64);
+        for (t = 0; t < 12; t++) {
+            p4heap_free(blocks[t]);
+        }
+        p4heap_report(&after);
+        CHECK("tag_grow.released", after.live_bytes == base_live - 12 * 64);
+    }
+
+    /* 6. more than 64 concurrent tagged blocks (registry growth). */
+    p4heap_tag_reset();
+    {
+        int k;
+        bool ok = true;
+        void *blocks[100];
+
+        for (k = 0; k < 100; k++) {
+            blocks[k] = p4heap_alloc_tagged(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                            "bulk", 16);
+            if (blocks[k] == NULL) {
+                ok = false;
+            }
+        }
+        CHECK("tag_many.all_allocated", ok);
+        p4heap_report(&after);
+        base_live = after.live_bytes;
+        tags = p4heap_tag_stats(&tag_count);
+        CHECK("tag_many.count", tag_count == 1);
+        CHECK("tag_many.name",
+              tags != NULL && strcmp(tags[0].tag, "bulk") == 0);
+        CHECK("tag_many.live", tags != NULL && tags[0].live_bytes == 100 * 16);
+        CHECK("tag_many.high", tags != NULL && tags[0].high_water == 100 * 16);
+        for (k = 0; k < 100; k++) {
+            p4heap_free(blocks[k]);
+        }
+        p4heap_report(&after);
+        tags = p4heap_tag_stats(&tag_count);
+        /* The registry may shrink while the blocks are freed, releasing more
+         * than the block bytes; the tag's own live figure must reach zero. */
+        CHECK("tag_many.released", after.live_bytes <= base_live - 100 * 16);
+        CHECK("tag_many.tag_released",
+              tags != NULL && tags[0].live_bytes == 0);
+    }
+
+    /* 7. more than P4HEAP_TAG_HARD_MAX distinct tags (overflow path). */
+    p4heap_tag_reset();
+    {
+        int t;
+        bool ok = true;
+        char names[20][16];
+        void *blocks[20];
+
+        for (t = 0; t < 20; t++) {
+            snprintf(names[t], sizeof(names[t]), "over%%d", t);
+            blocks[t] = p4heap_alloc_tagged(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                            names[t], 64);
+            if (blocks[t] == NULL) {
+                ok = false;
+            }
+        }
+        CHECK("tag_overflow.all_allocated", ok);
+        p4heap_report(&after);
+        CHECK("tag_overflow.count", after.tag_count == P4HEAP_TAG_HARD_MAX);
+        CHECK("tag_overflow.overflowed",
+              after.tag_overflow == 20 - P4HEAP_TAG_HARD_MAX);
+        for (t = 0; t < 20; t++) {
+            p4heap_free(blocks[t]);
+        }
+    }
+
+    /* 8. forced registry failure must not inflate live_bytes / leaked_estimate. */
+    p4heap_tag_reset();
+    {
+        int k;
+        bool ok = true;
+        void *blocks[64];
+        void *filler;
+        size_t free_before;
+        p4heap_report_t mid;
+
+        for (k = 0; k < 64; k++) {
+            blocks[k] = p4heap_alloc_tagged(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                            "fill", 16);
+            if (blocks[k] == NULL) {
+                ok = false;
+            }
+        }
+        CHECK("registry_fail.filled", ok);
+        p4heap_report(&mid);
+        free_before = mid.psram_free;
+        CHECK("registry_fail.room", free_before > 64);
+        filler = p4heap_alloc_psram(free_before - 64);
+        CHECK("registry_fail.filler", filler != NULL);
+        p4heap_report(&before);
+        base_live = before.live_bytes;
+        base_alloc = before.alloc_count;
+        base_free_count = before.free_count;
+        p = p4heap_alloc_tagged(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                "fill_fail", 16);
+        CHECK("registry_fail.null", p == NULL);
+        p4heap_report(&after);
+        CHECK("registry_fail.live", after.live_bytes == base_live);
+        CHECK("registry_fail.alloc", after.alloc_count == base_alloc);
+        CHECK("registry_fail.free_count", after.free_count == base_free_count);
+        CHECK("registry_fail.leaked_eq_live",
+              after.leaked_estimate == after.live_bytes);
+        CHECK("registry_fail.no_tag",
+              find_tag("fill_fail", &tag_count) == NULL);
+        p4heap_free(filler);
+        for (k = 0; k < 64; k++) {
+            p4heap_free(blocks[k]);
+        }
+    }
+
+    /* 9. boot budget + readiness probes. */
     CHECK("boot.within_budget", p4heap_boot_budget_check(&boot));
     CHECK("boot.configured_positive", boot.configured_bytes > 0);
     CHECK("boot.total_matches", boot.psram_total == %d);
@@ -194,7 +350,9 @@ def audit_wiring(source: Path | None = None) -> List[str]:
         "bool p4heap_boot_budget_check(p4heap_boot_budget_t *out)",
         "bool p4heap_ready(uint32_t caps, size_t need)",
         "void *p4heap_alloc_tagged(uint32_t caps, const char *tag, size_t size)",
-        "p4heap_tag_stat_t s_tags[P4HEAP_TAG_MAX]",
+        "static p4heap_tag_stat_t *s_tags",
+        "p4heap_tag_table_grow",
+        "void p4heap_tag_reset(void)",
     ):
         if marker not in source:
             problems.append("p4heap.c lost %s" % marker)
@@ -202,6 +360,8 @@ def audit_wiring(source: Path | None = None) -> List[str]:
         "p4heap_report_t",
         "p4heap_boot_budget_t",
         "p4heap_tag_stat_t",
+        "P4HEAP_TAG_HARD_MAX",
+        "tag_overflow",
     ):
         if marker not in header:
             problems.append("p4heap.h lost %s" % marker)
@@ -209,6 +369,8 @@ def audit_wiring(source: Path | None = None) -> List[str]:
         problems.append("p4heap_alloc_cascade returned; it contradicts the PSRAM-first policy")
     if "p4heap_report(&report)" not in os_mem:
         problems.append("os_commands.c os mem no longer routes through p4heap_report")
+    if "os.mem.tag_count" not in os_mem or "os.mem.tag_overflow" not in os_mem:
+        problems.append("os_commands.c os mem no longer exposes the tag table")
     os_mem_section = os_mem.split("static bool os_mem", 1)
     if len(os_mem_section) > 1 and "p4heap_internal_largest()" in os_mem_section[1]:
         problems.append("os_commands.c os mem still prints p4heap_internal_largest() for dma_largest")
@@ -295,6 +457,63 @@ def self_test(cc: str) -> int:
               original.replace("void p4heap_report(p4heap_report_t *out)",
                                "void *p4heap_alloc_cascade(size_t size, uint32_t *pool_out);\n\nvoid p4heap_report(p4heap_report_t *out)", 1),
               skip_audit=False)
+
+    # Canary 4: noting the allocation before the registry check leaks the
+    # accounting when the registry grow fails.
+    marker = """    user = (uint8_t *)base + sizeof(*header);
+    if (!p4heap_tag_register(user)) {
+        /* Never publish a tagged block the registry cannot track: it would be
+         * freed as untagged and abort the process. Fail the allocation. The
+         * accounting below is deliberately after the registry succeeds, so a
+         * failure cannot inflate live_bytes / the tag table. */
+        heap_caps_free(base);
+        return NULL;
+    }
+    p4heap_note_alloc(caps, size);
+    p4heap_tag_note(tag, (ptrdiff_t)size);
+    return user;"""
+    leaked = """    p4heap_note_alloc(caps, size);
+    p4heap_tag_note(tag, (ptrdiff_t)size);
+    user = (uint8_t *)base + sizeof(*header);
+    if (!p4heap_tag_register(user)) {
+        /* Never publish a tagged block the registry cannot track: it would be
+         * freed as untagged and abort the process. Fail the allocation. The
+         * accounting below is deliberately after the registry succeeds, so a
+         * failure cannot inflate live_bytes / the tag table. */
+        heap_caps_free(base);
+        return NULL;
+    }
+    return user;"""
+    if marker not in original:
+        raise GateError("cannot stage registry-failure canary: marker missing")
+    must_fail("registry-failure accounting leak goes red",
+              original.replace(marker, leaked, 1))
+
+    # Canary 5: dropping the overflow counter breaks the overflow assertion.
+    marker = """        s_tag_overflow++;
+        if (s_tag_count == 0 || incoming <= s_tags[smallest].live_bytes) {"""
+    if marker not in original:
+        raise GateError("cannot stage overflow canary: marker missing")
+    must_fail("uncounted tag overflow goes red",
+              original.replace(marker,
+                               "        /* canary: overflow not counted */\n"
+                               "        if (s_tag_count == 0 || incoming <= s_tags[smallest].live_bytes) {", 1))
+
+    # Canary 6: a fixed tag table (no dynamic growth) breaks the growth case.
+    marker = """    grown = p4heap_alloc_psram(cap * sizeof(*grown));
+    if (grown == NULL) {
+        return false;
+    }
+    if (s_tags != NULL) {"""
+    if marker not in original:
+        raise GateError("cannot stage tag-growth canary: marker missing")
+    must_fail("fixed tag table goes red",
+              original.replace(marker,
+                               "    grown = NULL; /* canary: growth disabled */\n"
+                               "    if (grown == NULL) {\n"
+                               "        return false;\n"
+                               "    }\n"
+                               "    if (s_tags != NULL) {", 1))
 
     for name, ok in checks:
         print("  [%s] %s" % ("PASS" if ok else "FAIL", name))

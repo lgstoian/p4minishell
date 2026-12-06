@@ -70,7 +70,13 @@ FOOTER_Y = wp.FOOTER_Y
 #   * BROWSER - a modal `browser app` surface, no draw verbs in the fixture;
 #   * GFXTOOL - a gfx canvas workbench, no draw verbs in the fixture;
 #   * SNAKE   - an interactive TUI arena whose fixture is a transcript extract;
-#   * WRITER / PKGTEST / UITEST - headless one-shot transcript emitters.
+#   * WRITER / PKGTEST / UITEST - headless one-shot transcript emitters;
+#   * SYS / FILES / NET / FUN / SET - COMPANION sub-apps whose real page is a
+#     modal `list` menu over a TUI dashboard, with no committed headless
+#     cell-grid fixture;
+#   * AGENDA  - a headless job (DOS page panels=0), no draw verbs;
+#   * CONTACTS / TASKS / TODAY - PIM modules whose real page is a modal
+#     `list`/`form` surface, with no committed headless cell-grid fixture.
 # The coverage gate reads this table so a shipped app is never silently without
 # a proof: an app is either in APPS (rendered) or here (honest reason).
 NON_HEADLESS: Dict[str, str] = {
@@ -81,6 +87,15 @@ NON_HEADLESS: Dict[str, str] = {
     "PKGTEST": "headless one-shot transcript emitter",
     "UITEST": "headless one-shot transcript emitter",
     "APPLIB": "shared library, no screen of its own",
+    "SYS": "COMPANION Live System sub-app; modal `list` dashboard over a TUI page, no committed headless cell-grid fixture",
+    "FILES": "COMPANION File Tools sub-app; modal `list` toolbox over a TUI page, no committed headless cell-grid fixture",
+    "NET": "COMPANION Network Tools sub-app; modal `list` tools page over a TUI page, no committed headless cell-grid fixture",
+    "FUN": "COMPANION Fun/Demos sub-app; modal `list` demo menu over a TUI page, no committed headless cell-grid fixture",
+    "SET": "COMPANION Preferences sub-app; modal `list` settings menu over a TUI page, no committed headless cell-grid fixture",
+    "AGENDA": "headless agenda job (DOS page panels=0); the app has no draw verbs",
+    "CONTACTS": "PIM contacts module; modal `list`/`form` address book over a TUI page, no committed headless cell-grid fixture",
+    "TASKS": "PIM tasks module; modal `list`/`form` to-do list over a TUI page, no committed headless cell-grid fixture",
+    "TODAY": "PIM agenda/today module; modal `list` over the `pim today` panel, no committed headless cell-grid fixture",
 }
 APPS: Tuple[str, ...] = (
     "ADVENT", "CALC", "CHAT", "COMPANION", "DIAG", "ELITE", "MOOD", "NOTES",

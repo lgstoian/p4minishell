@@ -74,6 +74,24 @@ DRIVE = [
     ("PIM", "[M-PIM]", "5", "[M-PIM-DONE]", 4.0, False),
 ]
 
+# The 9 launch apps outside host_apps_gate.APPS: COMPANION's five sub-apps and
+# the four PIM modules. Each is launched standalone by `launch <NAME>` and its
+# own [M-...] marker (read from the app's .BAT, never invented) is asserted.
+# SYS/FILES/NET/FUN/SET publish a back marker; CONTACTS/TASKS/TODAY exit on
+# their numeric Back entry with no back marker, so the real shell echo is the
+# exit proof; AGENDA is a headless job that runs to its done marker alone.
+MODULES = [
+    ("SYS", "[M-SYS]", "6", "[M-SYS-BACK]"),
+    ("FILES", "[M-FILES]", "9", "[M-FILES-BACK]"),
+    ("NET", "[M-NET]", "8", "[M-NET-BACK]"),
+    ("FUN", "[M-FUN]", "9", "[M-FUN-BACK]"),
+    ("SET", "[M-SET]", "13", "[M-SET-BACK]"),
+    ("AGENDA", "[M-AGENDA]", None, "[M-AGENDA-DONE]"),
+    ("CONTACTS", "[M-CONTACTS]", "6", None),
+    ("TASKS", "[M-TASKS]", "6", None),
+    ("TODAY", "[M-TODAY]", "4", None),
+]
+
 
 def _run(dev, c, label, cmd, timeout=30.0, settle=0.5):
     try:
@@ -839,6 +857,34 @@ def _snake(dev, c):
             tail[-300:].decode("utf-8", "replace"))
 
 
+def _modules(dev, c):
+    """Launch each COMPANION sub-app / PIM module standalone and assert its own
+    marker. The host apps gate cannot drive these modal/TUI menu apps (no
+    host-safe cell-grid fixture), so this suite is their launch coverage."""
+    s = dev.session
+    for name, start, key, back in MODULES:
+        s.reset_input()
+        s.write_line("launch %s" % name)
+        head = s.read_until(start.encode(), 60)
+        c.check("%s start marker %s" % (name, start),
+                start in head.decode("utf-8", "replace"),
+                head[-300:].decode("utf-8", "replace"))
+        if key is None:   # AGENDA runs to completion on its own
+            tail = s.read_until(back.encode(), 40)
+            c.check("%s done marker %s" % (name, back),
+                    back in tail.decode("utf-8", "replace"),
+                    tail[-300:].decode("utf-8", "replace"))
+            continue
+        s.read_for(2.0)
+        s.write_line(key)
+        if back is not None:
+            tail = s.read_until(back.encode(), 40)
+            c.check("%s back marker %s" % (name, back),
+                    back in tail.decode("utf-8", "replace"),
+                    tail[-300:].decode("utf-8", "replace"))
+        c.check("%s returned to the shell" % name, _shell_echo(dev), "")
+
+
 def _companion_deep(dev, c):
     """Port of apps/companion/deep_test.py minus the per-section board resets:
     the menu walk across all five sub-apps, then each sub-app driven stand-
@@ -1183,6 +1229,8 @@ def run(dev, ctx):
     c.expect("launch lists the flagship", "SHOWCASE", listed)
     c.expect("launch lists the PIM hub", "PIM", listed)
     c.expect("launch lists the companion", "COMPANION", listed)
+    for name, _start, _key, _back in MODULES:
+        c.expect("launch lists %s" % name, name, listed)
 
     for name, start, done, timeout, extra in NONSTOP:
         out = _oneshot(dev, c, name, start, done, timeout, extra)
@@ -1206,6 +1254,7 @@ def run(dev, ctx):
     _drive(dev, c, *DRIVE[4])    # SHEET
     _drive(dev, c, *DRIVE[5])    # CALC
     _drive(dev, c, *DRIVE[6])    # PIM
+    _modules(dev, c)             # the 9 COMPANION/PIM launch apps
     _companion_deep(dev, c)
     # Services use marker-synced `service install` calls; a foreground app left
     # holding the worker would swallow the marker and wedge the rest of the run.

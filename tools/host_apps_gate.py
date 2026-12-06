@@ -17,6 +17,15 @@ false green is impossible (``host_batch_run.parse_emission`` rejects the
 ``batch: unsupported command on this host lane`` string and any missing done
 marker).
 
+Scope: 21 entries - the 20 reference launch apps plus the shared ``APPLIB``
+library, which has no ``.APPINFO`` of its own and so is not one of the 29
+launch apps. The 9 COMPANION sub-apps / PIM modules
+(``SYS FILES NET FUN SET AGENDA CONTACTS TASKS TODAY``) are launch apps too,
+but they are modal/TUI menu apps with no host-safe cell-grid fixture, so this
+gate cannot drive them. They are covered by ``tools/suites/s14_apps.py``, the
+screenshot ``NON_HEADLESS`` reasons and ``docs/apps.md``; the coverage gate
+checks that wiring (``tools/host_app_coverage_gate.py``).
+
 Usage:
     python tools/host_apps_gate.py                 # --check (default)
     python tools/host_apps_gate.py --update        # rewrite all baselines
