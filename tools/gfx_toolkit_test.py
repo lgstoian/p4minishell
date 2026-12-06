@@ -703,8 +703,8 @@ def host_self_test():
         x=mutated(richgfx=extra["richgfx"].replace("gfx compositeq 0 250 56 640",
                                                    "gfx compositeqX 0 250 56 640")))
     run("rich demo alpha marker rejected",
-        x=mutated(richdemo=extra["richdemo"].replace("[M-RICHGFX-ALPHA]",
-                                                      "[M-RICHGFX-ALPHX]")))
+        x=mutated(richdemo=extra["richdemo"].replace(
+            "[M-GFXTOOL-DEMO-RICH-ALPHA]", "[M-GFXTOOL-DEMO-RICH-ALPHX]")))
     run("second surface type rejected",
         h=header.replace("uint16_t *px;",
                          "uint16_t *px;\n} gfx_surface_t;\ntypedef struct { uint16_t *px;", 1))

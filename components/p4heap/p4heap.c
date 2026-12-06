@@ -42,6 +42,16 @@ static p4heap_tag_stat_t s_tags[P4HEAP_TAG_MAX];
 static size_t s_tag_count;
 static uint32_t s_tag_overflow;
 
+/* Tagged-block pointer registry. A tagged block carries its bookkeeping in a
+ * header BEFORE the user pointer, so ``ptr - sizeof(header)`` is only readable
+ * for a block we allocated through p4heap_alloc_*_tagged. An untagged
+ * heap_caps_malloc block guarantees only its own (smaller) chunk header, and
+ * for an mmapped block that read can land on an unmapped page. Keep an explicit
+ * set of tagged user pointers instead of sniffing a magic value. */
+#define P4HEAP_TAGGED_MAX 64
+static void *s_tagged_ptrs[P4HEAP_TAGGED_MAX];
+static size_t s_tagged_count;
+
 /** Bytes currently used in the pool selected by @p caps. */
 static size_t p4heap_pool_used(uint32_t caps)
 {
@@ -121,6 +131,53 @@ static void p4heap_tag_note(const char *tag, ptrdiff_t delta)
             s_tags[i].live_bytes = 0;
         }
     }
+}
+
+static void p4heap_tag_register(void *user_ptr)
+{
+    if (user_ptr == NULL) {
+        return;
+    }
+    if (s_tagged_count < P4HEAP_TAGGED_MAX) {
+        s_tagged_ptrs[s_tagged_count++] = user_ptr;
+    } else {
+        s_tag_overflow++;
+    }
+}
+
+static int p4heap_tag_index(void *user_ptr)
+{
+    size_t i;
+
+    if (user_ptr == NULL) {
+        return -1;
+    }
+    for (i = 0; i < s_tagged_count; i++) {
+        if (s_tagged_ptrs[i] == user_ptr) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+static void p4heap_tag_unregister(void *user_ptr)
+{
+    int i = p4heap_tag_index(user_ptr);
+
+    if (i < 0) {
+        return;
+    }
+    s_tagged_ptrs[i] = s_tagged_ptrs[--s_tagged_count];
+}
+
+/** The tagged header for @p user_ptr, or NULL when it is not a tagged block.
+ *  The header is read only after the registry confirms the block is ours. */
+static p4heap_tag_block_t *p4heap_tag_header(void *user_ptr)
+{
+    if (p4heap_tag_index(user_ptr) < 0) {
+        return NULL;
+    }
+    return (p4heap_tag_block_t *)user_ptr - 1;
 }
 
 void *p4heap_alloc_psram(size_t size)
@@ -276,8 +333,8 @@ void *p4heap_realloc_psram(void *ptr, size_t size)
         size = 1;
     }
     if (ptr != NULL) {
-        header = (p4heap_tag_block_t *)ptr - 1;
-        if (header->magic == P4HEAP_TAG_MAGIC) {
+        header = p4heap_tag_header(ptr);
+        if (header != NULL) {
             /* Tagged blocks must keep their subsystem accounting. */
             return p4heap_realloc_tagged(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
                                          header->tag, ptr, size);
@@ -311,8 +368,8 @@ void *p4heap_realloc_any(void *ptr, size_t size)
         size = 1;
     }
     if (ptr != NULL) {
-        header = (p4heap_tag_block_t *)ptr - 1;
-        if (header->magic == P4HEAP_TAG_MAGIC) {
+        header = p4heap_tag_header(ptr);
+        if (header != NULL) {
             return p4heap_realloc_tagged(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
                                          header->tag, ptr, size);
         }
@@ -366,8 +423,8 @@ void p4heap_free(void *ptr)
     if (ptr == NULL) {
         return;
     }
-    header = (p4heap_tag_block_t *)ptr - 1;
-    if (header->magic == P4HEAP_TAG_MAGIC) {
+    header = p4heap_tag_header(ptr);
+    if (header != NULL) {
         p4heap_tag_note(header->tag, -(ptrdiff_t)header->size);
         s_free_count++;
         if (s_live_bytes >= header->size) {
@@ -376,6 +433,7 @@ void p4heap_free(void *ptr)
             s_live_bytes = 0;
         }
         heap_caps_free(header);
+        p4heap_tag_unregister(ptr);
         return;
     }
     block = heap_caps_get_allocated_size(ptr);
@@ -511,6 +569,7 @@ static void *p4heap_alloc_tagged_internal(uint32_t caps, const char *tag,
     }
     p4heap_note_alloc(caps, size);
     p4heap_tag_note(tag, (ptrdiff_t)size);
+    p4heap_tag_register((uint8_t *)base + sizeof(*header));
     return (uint8_t *)base + sizeof(*header);
 }
 
@@ -543,8 +602,8 @@ void *p4heap_realloc_tagged(uint32_t caps, const char *tag, void *ptr, size_t si
         return NULL;
     }
     if (ptr != NULL) {
-        header = (p4heap_tag_block_t *)ptr - 1;
-        if (header->magic == P4HEAP_TAG_MAGIC) {
+        header = p4heap_tag_header(ptr);
+        if (header != NULL) {
             old = header->size;
         }
     }

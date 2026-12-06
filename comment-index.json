@@ -209,6 +209,21 @@
         "tui",
         "markdown",
         "p4heap",
+        "shell",
+        "storage",
+        "networking",
+        "jsengine",
+        "gfx",
+        "ansi",
+        "imagefile",
+        "imgdec",
+        "emoji",
+        "font",
+        "applib",
+        "modal",
+        "clock",
+        "audio",
+        "strutil",
         "PRIV_REQUIRES",
         "freertos"
       ],
@@ -853,7 +868,8 @@
         "esp_system",
         "ansi",
         "p4heap",
-        "strutil"
+        "strutil",
+        "expat"
       ],
       "rules": [
         "ai-context.md#module-layering-rules"
@@ -1023,13 +1039,15 @@
       "header": "components/p4heap/include/p4heap.h",
       "layer": "leaf",
       "path": "components/p4heap",
-      "provides": "PSRAM-first heap allocator",
+      "provides": "PSRAM-first heap allocator + memory observability",
       "requires": [],
       "rules": [
         "ai-context.md#module-layering-rules"
       ],
       "status": "stable",
-      "tests": []
+      "tests": [
+        "tools/host_mem_gate.py"
+      ]
     },
     "pim": {
       "domain": "data",
@@ -1160,6 +1178,8 @@
         "driver",
         "vfs",
         "esp_app_format",
+        "espcoredump",
+        "esp_gdbstub",
         "strutil"
       ],
       "rules": [

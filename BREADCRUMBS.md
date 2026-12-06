@@ -80,7 +80,7 @@ invert the only upward edges. Never add a trampoline.
 | nativeexec | leaf | app | the one fixed-ABI loader for opted-in signed native payloads | [t](test/main/test_native_exec.c), [t](tools/host_native_api_gate.py) | `ai-context.md#module-layering-rules` | `components/nativeexec` |
 | nativepay | leaf | app | opt-in signed native payload envelope parsing and verification | [t](test/main/test_native_payload.c) | `ai-context.md#module-layering-rules` | `components/nativepay` |
 | networking | leaf | net | Wi-Fi/BLE host, HTTP server, MQTT event service | [t](test/main/test_wifi_state.c), [t](test/main/test_netsvc.c), [t](test/main/test_tcpterm.c), [t](test/main/test_httpget.c) | `ai-context.md#module-layering-rules` | `components/networking` |
-| p4heap | leaf | core | PSRAM-first heap allocator | - | `ai-context.md#module-layering-rules` | `components/p4heap` |
+| p4heap | leaf | core | PSRAM-first heap allocator + memory observability | [t](tools/host_mem_gate.py) | `ai-context.md#module-layering-rules` | `components/p4heap` |
 | pim | leaf | data | vCard/iCalendar codecs, sync merge, PIM records + agenda today view | [t](test/main/test_pim.c), [t](test/main/test_pim_carddav.c), [t](test/main/test_import.c) | `ai-context.md#module-layering-rules` | `components/pim` |
 | portal | leaf | net | first-run captive portal | [t](test/main/test_portal.c) | `ai-context.md#module-layering-rules` | `components/portal` |
 | power_monitor | leaf | platform | battery ADC, charge state, pack-present policy | [t](test/main/test_power.c), [t](test/main/test_hardware.c) | `ai-context.md#module-layering-rules` | `components/power_monitor` |
@@ -158,7 +158,12 @@ Every source file's trail (also in `breadcrumbs.json`):
 - `components/boot/boot.c` :: module=boot :: layer=leaf :: domain=platform :: status=stable :: rules=ai-context.md#module-layering-rules
 - `components/boot/boot.h` :: module=boot :: layer=leaf :: domain=platform :: status=stable :: rules=ai-context.md#module-layering-rules
 - `components/browser/include/browser.h` :: module=browser :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_browser_cache.c :: rules=ai-context.md#module-layering-rules
+- `components/browser/include/browser_app.h` :: module=browser :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_browser_cache.c :: rules=ai-context.md#module-layering-rules
+- `components/browser/include/browser_engine.h` :: module=browser :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_browser_cache.c :: rules=ai-context.md#module-layering-rules
+- `components/browser/include/browser_verdict.h` :: module=browser :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_browser_cache.c :: rules=ai-context.md#module-layering-rules
+- `components/browser/src/browser_app.c` :: module=browser :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_browser_cache.c :: rules=ai-context.md#module-layering-rules
 - `components/browser/src/browser_cache.c` :: module=browser :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_browser_cache.c :: rules=ai-context.md#module-layering-rules
+- `components/browser/src/browser_engine.c` :: module=browser :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_browser_cache.c :: rules=ai-context.md#module-layering-rules
 - `components/c6ota/c6ota.c` :: module=c6ota :: layer=leaf :: domain=platform :: status=stable :: rules=ai-context.md#module-layering-rules
 - `components/c6ota/c6ota.h` :: module=c6ota :: layer=leaf :: domain=platform :: status=stable :: rules=ai-context.md#module-layering-rules
 - `components/camera/include/camera.h` :: module=camera :: layer=leaf :: domain=media :: status=stable :: rules=ai-context.md#module-layering-rules
@@ -368,6 +373,8 @@ Every source file's trail (also in `breadcrumbs.json`):
 - `components/markdown/dom_image.h` :: module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules
 - `components/markdown/dom_render.c` :: module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules
 - `components/markdown/dom_render.h` :: module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules
+- `components/markdown/dom_xml.c` :: module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules
+- `components/markdown/dom_xml.h` :: module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules
 - `components/markdown/html.h` :: module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules
 - `components/markdown/html_read.c` :: module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules
 - `components/markdown/markdown.c` :: module=markdown :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_markdown.c,test/main/test_html.c :: rules=ai-context.md#module-layering-rules
@@ -410,8 +417,8 @@ Every source file's trail (also in `breadcrumbs.json`):
 - `components/networking/tcpterm.c` :: module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules
 - `components/networking/wifi_known.c` :: module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules
 - `components/networking/wifi_known.h` :: module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules
-- `components/p4heap/include/p4heap.h` :: module=p4heap :: layer=leaf :: domain=core :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/p4heap/p4heap.c` :: module=p4heap :: layer=leaf :: domain=core :: status=stable :: rules=ai-context.md#module-layering-rules
+- `components/p4heap/include/p4heap.h` :: module=p4heap :: layer=leaf :: domain=core :: status=stable :: tests=tools/host_mem_gate.py :: rules=ai-context.md#module-layering-rules
+- `components/p4heap/p4heap.c` :: module=p4heap :: layer=leaf :: domain=core :: status=stable :: tests=tools/host_mem_gate.py :: rules=ai-context.md#module-layering-rules
 - `components/pim/pim.h` :: module=pim :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_pim.c,test/main/test_pim_carddav.c,test/main/test_import.c :: rules=ai-context.md#module-layering-rules
 - `components/pim/pim_carddav.c` :: module=pim :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_pim.c,test/main/test_pim_carddav.c,test/main/test_import.c :: rules=ai-context.md#module-layering-rules
 - `components/pim/pim_doc.c` :: module=pim :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_pim.c,test/main/test_pim_carddav.c,test/main/test_import.c :: rules=ai-context.md#module-layering-rules
@@ -443,6 +450,8 @@ Every source file's trail (also in `breadcrumbs.json`):
 - `components/shell/shell.h` :: module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules
 - `components/shell/shell_core.c` :: module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules
 - `components/shell/shell_core_internal.h` :: module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules
+- `components/shell/shell_debug.c` :: module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules
+- `components/shell/shell_debug.h` :: module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules
 - `components/shell/shell_log.c` :: module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules
 - `components/shell/shell_print.c` :: module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules
 - `components/shell/shell_transcript.c` :: module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules
