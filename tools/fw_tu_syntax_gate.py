@@ -35,6 +35,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -173,20 +174,27 @@ def split_command(command: str) -> List[str]:
     return shlex.split(command)
 
 
-def build_command(entry: Dict[str, Any]) -> Tuple[List[str], str]:
+def build_command(entry: Dict[str, Any], out_path: Optional[Path] = None) -> Tuple[List[str], str]:
     if entry.get("command"):
         parts = split_command(entry["command"])
     else:
         parts = list(entry["arguments"])
     parts = strip_output(parts)
-    parts.append("-fsyntax-only")
     parts = [wsl_map(part) for part in parts]
+    if out_path is None:
+        parts.append("-fsyntax-only")
+    else:
+        # Real codegen, not just parsing: -Wrestrict and the other
+        # optimizer-driven warnings only fire when the compiler analyses the
+        # optimised flow. A real -Werror=restrict bug in browser_engine.c was
+        # invisible to -fsyntax-only and only the firmware build caught it.
+        parts += ["-c", "-o", str(out_path)]
     directory = resolve_source(entry.get("directory", str(ROOT)))
     return parts, str(directory if directory is not None else ROOT)
 
 
-def run_one(entry: Dict[str, Any]) -> Tuple[str, int, str]:
-    parts, directory = build_command(entry)
+def run_one(entry: Dict[str, Any], out_path: Optional[Path] = None) -> Tuple[str, int, str]:
+    parts, directory = build_command(entry, out_path)
     try:
         proc = subprocess.run(
             parts,
@@ -245,15 +253,22 @@ def check(args: argparse.Namespace) -> int:
     jobs = args.jobs or min(16, (os.cpu_count() or 8) + 2)
     failures: List[Tuple[str, List[str]]] = []
     done = 0
-    with ThreadPoolExecutor(max_workers=jobs) as pool:
-        futures = {pool.submit(run_one, e): e for e in entries}
-        for fut in as_completed(futures):
-            file_path, rc, stderr = fut.result()
-            done += 1
-            if rc != 0:
-                failures.append((file_path, first_errors(stderr)))
-            if args.verbose and done % 25 == 0:
-                print("  ... %d/%d" % (done, len(entries)))
+    work = Path(tempfile.mkdtemp(prefix="fw_tu_syntax_", dir=os.path.join(ROOT, ".agent")))
+    try:
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            futures = {}
+            for index, entry in enumerate(entries):
+                out_path = work / ("tu_%04d.o" % index)
+                futures[pool.submit(run_one, entry, out_path)] = entry
+            for fut in as_completed(futures):
+                file_path, rc, stderr = fut.result()
+                done += 1
+                if rc != 0:
+                    failures.append((file_path, first_errors(stderr)))
+                if args.verbose and done % 25 == 0:
+                    print("  ... %d/%d" % (done, len(entries)))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
     print("FW TU SYNTAX: %d project TU(s) from %s" % (len(entries), db.name))
     if failures:
@@ -314,7 +329,39 @@ def self_test(args: argparse.Namespace) -> int:
     checks += 1
     bad += 0 if ok else 1
 
-    # Canary 3: the recorded command must carry the cross compiler and includes.
+    # Canary 3: the gate must reproduce the build's -Werror policy. A real
+    # -Werror=restrict violation (self-overlapping snprintf) shipped in
+    # browser_engine.c and only the firmware build caught it.
+    with tempfile.TemporaryDirectory(dir=os.path.join(ROOT, ".agent")) as tmp:
+        probe_dir = Path(tmp)
+        probe = probe_dir / "restrict_probe.c"
+        probe.write_text(
+            '#include <stdio.h>\n'
+            'static char storage[8][32];\n'
+            'static char (*tabs)[32];\n'
+            'void probe_restrict(int i)\n'
+            '{\n'
+            '    tabs = storage;\n'
+            '    snprintf(tabs[i], 32, "%s", tabs[i + 1]);\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        parts, _ = build_command(probe_entry, probe_dir / "restrict_probe.o")
+        parts = [
+            str(probe) if (p == probe_entry["file"] or resolve_source(p) == src) else p
+            for p in parts
+        ]
+        # Drop the original source; keep the real include paths and -W flags.
+        parts = [p for p in parts if resolve_source(p) != src]
+        proc = subprocess.run(
+            parts, cwd=str(ROOT), capture_output=True, text=True, timeout=180
+        )
+    ok = proc.returncode != 0 and "restrict" in proc.stderr
+    print("canary: -Werror=restrict violation is caught %s" % ("OK" if ok else "FAIL"))
+    checks += 1
+    bad += 0 if ok else 1
+
+    # Canary 4: the recorded command must carry the cross compiler and includes.
     parts, _ = build_command(probe_entry)
     compiler = Path(parts[0]).name
     has_includes = any(p.startswith("-I") or p == "-isystem" for p in parts)
