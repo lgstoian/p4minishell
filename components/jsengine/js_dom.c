@@ -649,8 +649,10 @@ static JSValue js_doc_create_element_ns(JSContext *ctx, JSValueConst this_val,
     }
     node = dom_node_new(DOM_NODE_ELEMENT);
     if (node != NULL) {
-        snprintf(node->tag, sizeof(node->tag), "%s", local);
-        snprintf(node->qname, sizeof(node->qname), "%s", qname);
+        /* Bound the copies: the DOM fields are fixed-size (tag 32, qname 64)
+         * and a longer name is truncated, never overflowed. */
+        snprintf(node->tag, sizeof(node->tag), "%.31s", local);
+        snprintf(node->qname, sizeof(node->qname), "%.63s", qname);
         node->ns = dom_ns_intern(tree, prefix, ns);
         node->tree = tree;
     }
