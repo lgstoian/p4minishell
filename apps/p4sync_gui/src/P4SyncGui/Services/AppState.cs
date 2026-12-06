@@ -18,10 +18,12 @@ public sealed record LogLine(string Time, string Level, string Message);
 /// <summary>Shared state behind all page view models.</summary>
 public sealed class AppState : ObservableObject
 {
-    private static readonly HashSet<string> DeviceCommands = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "status", "push", "pull", "screenshot", "full-image", "verify", "shell", "pkg",
-    };
+    // Generated from the same registry as the bridge (BridgeData.CommandNames,
+    // mirrored from tools/p4sync/capabilities.py). p4sync_gate.py --parity
+    // asserts the two stay identical, so a new bridge command is device-bound
+    // (port injection + version refusal) without a second list here.
+    private static readonly HashSet<string> DeviceCommands =
+        new(BridgeData.CommandNames, StringComparer.OrdinalIgnoreCase);
 
     private CancellationTokenSource? _active;
     private DeviceItem? _selectedDevice;

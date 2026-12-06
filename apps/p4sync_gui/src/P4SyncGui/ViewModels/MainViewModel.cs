@@ -20,7 +20,9 @@ public sealed class MainViewModel : ObservableObject
         new NavItem("files", "Files", "⇅"),
         new NavItem("screenshot", "Screenshot", "▣"),
         new NavItem("pim", "PIM", "▥"),
+        new NavItem("tasks", "Tasks & Today", "☑"),
         new NavItem("apps", "Apps & Packages", "◫"),
+        new NavItem("diagnostics", "Diagnostics & Logs", "▤"),
         new NavItem("shell", "Shell", "›_"),
         new NavItem("plan", "Plan & Report", "☷"),
         new NavItem("settings", "Settings", "⚙"),
@@ -49,7 +51,9 @@ public sealed class MainViewModel : ObservableObject
     public FilesViewModel Files { get; }
     public ScreenshotViewModel Screenshot { get; }
     public PimViewModel Pim { get; }
+    public TasksViewModel Tasks { get; }
     public AppsViewModel Apps { get; }
+    public DiagnosticsViewModel Diagnostics { get; }
     public ShellViewModel Shell { get; }
     public PlanViewModel Plan { get; }
     public SettingsViewModel Settings { get; }
@@ -77,7 +81,9 @@ public sealed class MainViewModel : ObservableObject
         Files = new FilesViewModel(app);
         Screenshot = new ScreenshotViewModel(app);
         Pim = new PimViewModel(app);
+        Tasks = new TasksViewModel(app);
         Apps = new AppsViewModel(app);
+        Diagnostics = new DiagnosticsViewModel(app);
         Shell = new ShellViewModel(app);
         Plan = new PlanViewModel(app);
         Settings = new SettingsViewModel(app);
@@ -116,7 +122,9 @@ public sealed class MainViewModel : ObservableObject
             "files" => Files,
             "screenshot" => Screenshot,
             "pim" => Pim,
+            "tasks" => Tasks,
             "apps" => Apps,
+            "diagnostics" => Diagnostics,
             "shell" => Shell,
             "plan" => Plan,
             "settings" => Settings,

@@ -15,7 +15,7 @@
 param(
     [string]$Exe = "apps\p4sync_gui\src\P4SyncGui\bin\Release\net10.0-windows\P4SyncGui.exe",
     [string]$OutDir = "docs\assets\p4sync",
-    [string[]]$Pages = @("devices", "dashboard", "files", "screenshot", "pim", "apps", "shell", "plan", "settings")
+    [string[]]$Pages = @("devices", "dashboard", "files", "screenshot", "pim", "tasks", "apps", "diagnostics", "shell", "plan", "settings")
 )
 
 $ErrorActionPreference = "Stop"

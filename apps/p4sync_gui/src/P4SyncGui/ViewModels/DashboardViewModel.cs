@@ -30,8 +30,18 @@ public sealed class DashboardViewModel : ObservableObject
     public string VersionBanner => Snapshot is null
         ? "No capability snapshot yet. Run Refresh status."
         : Snapshot.VersionOk
-            ? $"Compatible: {Snapshot.Proto} on {Snapshot.Board}"
+            ? $"Compatible: {Snapshot.Proto} on {Snapshot.Board} (firmware {Snapshot.Version})"
             : "VERSION MISMATCH — " + Snapshot.VersionError;
+
+    /// <summary>Advertised firmware features, rendered as badges.</summary>
+    public IReadOnlyList<string> Features => Snapshot?.Features
+        ?? Array.Empty<string>();
+
+    /// <summary>Per-command support verdicts from the bridge registry.</summary>
+    public IReadOnlyList<CommandSupport> Commands => Snapshot?.Commands
+        ?? Array.Empty<CommandSupport>();
+
+    public string FeatureList => string.Join(", ", Features);
 
     public ICommand RefreshCommand { get; }
 

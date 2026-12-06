@@ -14,13 +14,19 @@ namespace P4SyncBridge;
 /// <summary>One discovered board. Raw is the exact bridge object as JSON.</summary>
 public sealed record DeviceItem(string Slug, string Port, string State, string Raw);
 
+/// <summary>Per-command support verdict reported by the bridge.</summary>
+public sealed record CommandSupport(string Name, bool Supported, string Reason);
+
 /// <summary>Capability snapshot from `status` plus a strict version verdict.</summary>
 public sealed record StatusSnapshot(
     string Proto,
+    string Version,
     string Board,
     string Sd,
     string Lock,
+    IReadOnlyList<string> Features,
     IReadOnlyList<KeyValuePair<string, string>> Capabilities,
+    IReadOnlyList<CommandSupport> Commands,
     bool VersionOk,
     string VersionError,
     string Raw);
@@ -73,9 +79,70 @@ public sealed record PkgResult(
     bool? Ok,
     string Raw);
 
-/// <summary>Pure, defensive projections. All lookups are case-insensitive.</summary>
+/// <summary>
+/// One bridge command's capability requirement, mirrored from
+/// `tools/p4sync/capabilities.py::COMMAND_REQUIREMENTS`.
+/// </summary>
+public sealed record CommandRequirement(string[] Caps, string MinFirmware);
+
+/// <summary>
+/// Pure, defensive projections. All lookups are case-insensitive.</summary>
 public static class BridgeData
 {
+    /// <summary>
+    /// The bridge command registry, mirrored from the host capability registry.
+    /// Each entry is `command|cap1,cap2|minFirmware`; `tools/p4sync_gate.py
+    /// --parity` asserts this list matches COMMAND_REQUIREMENTS exactly, so the
+    /// GUI can never drift from the bridge's own command set.
+    /// </summary>
+    public static readonly string[] CommandRegistry =
+    {
+        "devices||",
+        "status|proto,board,sd,lock|",
+        "shell|proto,magic.sdfx|v1.6.0",
+        "push|proto,magic.sdfx,limit.transfer|v1.6.0",
+        "pull|proto,magic.sdfx,limit.transfer|v1.6.0",
+        "screenshot|proto,magic.bmpx|v1.6.0",
+        "verify|proto,magic.sdfx|v1.6.0",
+        "plan|proto,magic.sdfx,limit.inventory|v1.6.0",
+        "full-image|proto,magic.sdfx,magic.pimx,magic.bmpx|v1.6.0",
+        "pkg|proto|v1.6.0",
+        "provision|proto,magic.sdfx,limit.transfer|v1.7.0",
+        "pim|proto,magic.pimx,limit.pim_rx|v1.7.0",
+        "sysinfo|proto|v1.7.0",
+        "logs|proto|v1.7.0",
+        "config|proto|v1.7.0",
+        "wifi|proto|v1.7.0",
+        "batch|proto|v1.7.0",
+        "gallery|proto,magic.sdfx|v1.7.0",
+        "tasks|proto|v1.7.0",
+        "store|proto|v1.7.0",
+        "browser|proto|v1.7.0",
+        "harness|proto|v1.7.0",
+    };
+
+    /// <summary>Command names in the registry (the GUI's device-command set).</summary>
+    public static readonly string[] CommandNames = CommandRegistry
+        .Select(entry => entry.Split('|')[0])
+        .ToArray();
+
+    /// <summary>Parsed requirement for one command; null when unknown.</summary>
+    public static CommandRequirement? CommandRequirementFor(string command)
+    {
+        foreach (string entry in CommandRegistry)
+        {
+            string[] parts = entry.Split('|');
+            if (parts.Length == 3 && parts[0].Equals(command, StringComparison.OrdinalIgnoreCase))
+            {
+                string[] caps = parts[1].Length == 0
+                    ? Array.Empty<string>()
+                    : parts[1].Split(',', StringSplitOptions.RemoveEmptyEntries);
+                return new CommandRequirement(caps, parts[2]);
+            }
+        }
+        return null;
+    }
+
     private static readonly string[] RequiredCaps =
     {
         "proto", "board", "sd", "lock",
@@ -124,9 +191,45 @@ public static class BridgeData
         string Get(string key) => caps.FirstOrDefault(c => c.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value ?? "";
 
         string proto = Get("proto");
+        string version = Get("version");
         string board = Get("board");
         string sd = Get("sd");
         string lockState = Get("lock");
+
+        var features = new List<string>();
+        if (data.ValueKind == JsonValueKind.Object)
+        {
+            if (TryGetCI(data, "features", out var featureNode))
+            {
+                if (featureNode.ValueKind == JsonValueKind.Array)
+                    features.AddRange(featureNode.EnumerateArray()
+                        .Where(i => i.ValueKind == JsonValueKind.String)
+                        .Select(i => i.GetString() ?? ""));
+                else if (featureNode.ValueKind == JsonValueKind.String)
+                    features.AddRange((featureNode.GetString() ?? "")
+                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            }
+        }
+
+        var commands = new List<CommandSupport>();
+        if (data.ValueKind == JsonValueKind.Object &&
+            TryGetCI(data, "commands", out var commandNode) &&
+            commandNode.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in commandNode.EnumerateObject())
+            {
+                bool supported = false;
+                string reason = "";
+                if (prop.Value.ValueKind == JsonValueKind.Object)
+                {
+                    if (TryGetCI(prop.Value, "supported", out var okNode) &&
+                        okNode.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                        supported = okNode.GetBoolean();
+                    reason = FirstStringOnly(prop.Value, "reason") ?? "";
+                }
+                commands.Add(new CommandSupport(prop.Name, supported, reason));
+            }
+        }
 
         string versionError = "";
         if (!proto.Equals(expectedProto, StringComparison.OrdinalIgnoreCase))
@@ -149,8 +252,8 @@ public static class BridgeData
             versionError = versionError.Length == 0 ? m : versionError + "; " + m;
         }
 
-        return new StatusSnapshot(proto, board, sd, lockState, caps,
-            versionError.Length == 0, versionError,
+        return new StatusSnapshot(proto, version, board, sd, lockState, features,
+            caps, commands, versionError.Length == 0, versionError,
             data.ValueKind == JsonValueKind.Undefined ? "(no data payload)" : data.GetRawText());
     }
 

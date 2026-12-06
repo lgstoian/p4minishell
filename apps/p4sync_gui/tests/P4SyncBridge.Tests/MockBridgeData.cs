@@ -16,7 +16,7 @@ public static class MockBridgeData
 
     // Shape emitted by bridge.py --mock: screenshot limit is now advertised.
     public const string Status =
-        """{"id":2,"ok":true,"data":{"port":"MOCK1","board":"jc1060p470c","proto":"p4sync-1","sd":"mounted","lock":"unlocked","caps":{"proto":"p4sync-1","board":"jc1060p470c","sd":"mounted","lock":"unlocked","magic.sdfx":"SDFX","magic.pimx":"PIMX","magic.bmpx":"BMPX","limit.transfer":"1048576","limit.screenshot":"1048576","limit.rx":"2097152","sync.shot_magic":"BMPX"},"display":[1024,600]}}""";
+        """{"id":2,"ok":true,"data":{"port":"MOCK1","board":"jc1060p470c","proto":"p4sync-1","version":"v1.7.0","features":["shell","file-transfer","screenshot","plan"],"sd":"mounted","lock":"unlocked","caps":{"proto":"p4sync-1","board":"jc1060p470c","sd":"mounted","lock":"unlocked","magic.sdfx":"SDFX","magic.pimx":"PIMX","magic.bmpx":"BMPX","limit.transfer":"1048576","limit.screenshot":"1048576","limit.rx":"2097152","sync.shot_magic":"BMPX"},"commands":{"status":{"supported":true,"reason":""},"provision":{"supported":true,"reason":""},"browser":{"supported":false,"reason":"firmware v1.6.0 is older than v1.7.0 required by browser"}},"display":[1024,600]}}""";
 
     // Old firmware does not advertise limit.screenshot; it stays optional.
     public const string StatusWithoutShotLimit =

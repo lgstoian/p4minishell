@@ -1,10 +1,15 @@
 # P4Sync — plan, current state, and lessons applied
 
-Status: **host/bridge gaps closed; GUI app owned by the GUI agent**
-(`apps/p4sync_gui/**`). The host-side bridge, CLI and protocol are complete in
-`tools/p4sync/`; the firmware is unchanged and the current release under
-hardware test stays compatible. See `tools/p4sync/README.md` for the exact
-CLI/bridge JSON contract and the board-free CI commands.
+Status: **shipped companion.** P4Sync is a first-class part of every release:
+the host CLI (`tools/p4sync/`), the JSON-lines bridge, and the Windows 11 WPF
+GUI (`apps/p4sync_gui/`) ship in the source zip and the standalone
+`p4sync-windows-x64-<version>.zip` release artifact. The board-free
+`tools/p4sync_gate.py --check` / `--self-test` and the release gate
+`tools/p4sync_release_gate.py --check` are green; **hardware parity is still
+pending** (live BMPX/PIMX/SDFX and a board-run `full-image` rebaseline). The
+firmware is unchanged and the current release under hardware test stays
+compatible. See `tools/p4sync/README.md` for the exact CLI/bridge JSON contract
+and the board-free CI commands.
 
 This document is the planning/scaffolding hand-off. It records what already
 works, what this firmware/harness campaign taught us, and the ordered next

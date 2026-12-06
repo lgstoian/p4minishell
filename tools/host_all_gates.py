@@ -322,6 +322,16 @@ GATES: Tuple[Gate, ...] = (
          "marker/framing contract and incremental plan - no board required"),
     Gate("p4sync_canary", "P4Sync guard canary",
          ("p4sync_gate.py", "--self-test"), "selftest"),
+    # P4Sync is hard-tied to the firmware: the parity gate diffs the firmware
+    # capability manifest against the host registry, the GUI and the tests.
+    Gate("p4sync_parity", "P4Sync firmware/host/GUI capability parity",
+         ("p4sync_gate.py", "--parity"), "proof",
+         "sync.version/features literal, proto tag identity, printed sync.* keys, "
+         "command requirements and feature coverage across firmware, host, GUI and tests"),
+    Gate("p4sync_release", "P4Sync release bundle canaries",
+         ("p4sync_release_gate.py", "--self-test"), "selftest",
+         "zip version, embedded bridge/GUI sha256, GUI/README contract and "
+         "command-set drift canaries; the full --check runs at package time"),
     # Unified read-only OS subsystem facade (delegates to existing owners).
     Gate("os", "OS subsystem facade", ("host_os_gate.py", "--check"), "proof",
          "real pure C facade over existing accessors: pm/drv/io/fs/disk/net/"

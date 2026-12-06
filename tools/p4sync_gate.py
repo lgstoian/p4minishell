@@ -23,6 +23,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -34,12 +35,19 @@ TOOLS = os.path.join(ROOT, "tools")
 sys.path.insert(0, TOOLS)
 
 from p4sync import bridge as B  # noqa: E402
+from p4sync import capabilities as C  # noqa: E402
 from p4sync import protocol as P  # noqa: E402
 from p4test.session import DeviceSession, P4Error, _FakeReader  # noqa: E402
 
 OPENTEMP = r"C:\Users\lgstoian\AppData\Local\Temp\opencode"
 WORK = OPENTEMP if os.path.isdir(OPENTEMP) else tempfile.gettempdir()
 BRIDGE = os.path.join(TOOLS, "p4sync", "bridge.py")
+SYNC_HEADER = os.path.join(ROOT, "components", "command", "sync_commands.h")
+SYNC_SOURCE = os.path.join(ROOT, "components", "command", "sync_commands.c")
+CONFIG_HEADER = os.path.join(ROOT, "p4minishell_config.h")
+GUI_ROOT = os.path.join(ROOT, "apps", "p4sync_gui")
+APPSTATE = os.path.join(GUI_ROOT, "src", "P4SyncGui", "Services", "AppState.cs")
+GUI_TESTS = os.path.join(GUI_ROOT, "tests", "P4SyncBridge.Tests", "MockBridgeData.cs")
 
 
 class Checklist:
@@ -599,6 +607,203 @@ def check_canaries(c: Checklist) -> None:
             "missing" in B.manifest_proof_error({"shot": missing_proof}))
 
 
+# ---------------------------------------------------------------------------
+# Capability parity: firmware source <-> host registry <-> GUI <-> tests
+# ---------------------------------------------------------------------------
+
+def _read(path: str) -> str:
+    with open(path, "r", encoding="utf-8", errors="replace") as handle:
+        return handle.read()
+
+
+def proto_tag_from_header(text: str) -> str:
+    match = re.search(r'#define\s+P4SYNC_PROTO_TAG\s+"([^"]+)"', text or "")
+    return match.group(1) if match else ""
+
+
+def features_from_header(text: str) -> str:
+    match = re.search(r'#define\s+P4SYNC_FEATURES\s+(.+?)\n\s*\n', text or "",
+                      re.DOTALL)
+    if not match:
+        return ""
+    parts = re.findall(r'"([^"]*)"', match.group(1))
+    return "".join(parts)
+
+
+def version_from_config(text: str) -> str:
+    parts = []
+    for macro in ("MAJOR", "MINOR", "PATCH"):
+        match = re.search(r"#define\s+P4_CONFIG_VERSION_%s\s+(\d+)" % macro,
+                          text or "")
+        if not match:
+            return ""
+        parts.append(match.group(1))
+    return "v" + ".".join(parts)
+
+
+def printed_sync_keys(source: str) -> List[str]:
+    """Every `sync.<key>:` literal the firmware verb prints."""
+    return re.findall(r'"sync\.([A-Za-z0-9_]+):', source or "")
+
+
+def gui_proto_literals(*paths: str) -> List[str]:
+    """The proto tag the GUI/tests compare against (never hardcoded here).
+
+    Only the second argument of ``BridgeData.Status(data, "<tag>")`` is the
+    host's expected tag; mock fixtures legitimately contain other tags as
+    device data (for example ``p4sync-0`` in a mismatch fixture).
+    """
+    found: List[str] = []
+    for path in paths:
+        if not os.path.isfile(path):
+            continue
+        found.extend(re.findall(r'BridgeData\.Status\([^,]+,\s*"([^"]+)"\)',
+                                _read(path)))
+    return found
+
+
+def gui_command_registry(source: str) -> Dict[str, Tuple[List[str], str]]:
+    """Parse the C# `BridgeData.CommandRegistry` entries.
+
+    Each entry is ``command|cap1,cap2|minFirmware``; the returned dict maps the
+    command name to (caps, min firmware). This is the GUI's mirror of the host
+    registry, so the parity gate can compare them field by field.
+    """
+    out: Dict[str, Tuple[List[str], str]] = {}
+    for entry in re.findall(r'"([a-z-]+\|[^"]*)"', source or ""):
+        parts = entry.split("|")
+        if len(parts) != 3:
+            continue
+        caps = [item for item in parts[1].split(",") if item]
+        out[parts[0]] = (caps, parts[2])
+    return out
+
+
+def check_parity(c: Checklist) -> None:
+    header = _read(SYNC_HEADER)
+    source = _read(SYNC_SOURCE)
+    config = _read(CONFIG_HEADER)
+    bridge_data = _read(os.path.join(
+        GUI_ROOT, "src", "P4SyncBridge", "BridgeData.cs"))
+
+    tag = proto_tag_from_header(header)
+    c.check("proto tag literal is identical in sync_commands.h and protocol.py",
+            tag == P.PROTO_TAG and tag != "",
+            "header=%r protocol=%r" % (tag, P.PROTO_TAG))
+    gui_sources = []
+    for base, _dirs, files in os.walk(GUI_ROOT):
+        for name in files:
+            if name.endswith(".cs"):
+                gui_sources.append(os.path.join(base, name))
+    gui_tags = gui_proto_literals(*gui_sources)
+    c.check("proto tag literal is identical across the GUI and tests",
+            bool(gui_tags) and all(item == P.PROTO_TAG for item in gui_tags),
+            "gui=%r host=%r" % (sorted(set(gui_tags)), P.PROTO_TAG))
+
+    features = features_from_header(header)
+    c.check("sync.features literal matches the host capability registry",
+            features == ",".join(C.FIRMWARE_FEATURES) and features != "",
+            "header=%r registry=%r" % (features, ",".join(C.FIRMWARE_FEATURES)))
+
+    version = version_from_config(config)
+    c.check("firmware version == host expected version",
+            version == C.HOST_FIRMWARE_VERSION == C.firmware_version(),
+            "config=%r host=%r" % (version, C.HOST_FIRMWARE_VERSION))
+    c.check("sync_commands.c prints the config version macro",
+            "P4_CONFIG_VERSION_STRING" in source and
+            'shell_print_field("sync.version:"' in source,
+            "sync.version line missing")
+    c.check("mock status advertises the current firmware version",
+            ("sync.version: " + version) in B.MOCK_STATUS,
+            "mock=%r" % [line for line in B.MOCK_STATUS.splitlines()
+                         if line.startswith("sync.version")])
+
+    manifest = C.capability_manifest()
+    c.check("generated capability manifest matches the firmware release",
+            manifest["firmware_version"] == version and
+            manifest["host_firmware_version"] == version and
+            list(manifest["features"]) == list(C.FIRMWARE_FEATURES) and
+            sorted(manifest["commands"]) == sorted(C.COMMAND_REQUIREMENTS),
+            "manifest=%r" % {
+                "firmware_version": manifest["firmware_version"],
+                "features": len(manifest["features"]),
+                "commands": len(manifest["commands"])})
+
+    keys = printed_sync_keys(source)
+    unknown = [key for key in keys
+               if C.normalize_cap_name(key) not in C.known_keys()]
+    c.check("every printed sync.* key is a known capability",
+            bool(keys) and not unknown,
+            "unknown=%r known=%r" % (unknown, sorted(C.known_keys())))
+
+    req_problems = C.check_command_requirements()
+    c.check("every bridge command requirement is an advertised capability",
+            not req_problems, "problems=%r" % req_problems)
+    coverage = C.check_feature_coverage()
+    c.check("every v1.7 feature has a handler or an explicit FEATURE_IGNORE",
+            not coverage, "problems=%r" % coverage)
+
+    bridge_commands = sorted(B.Bridge.COMMANDS)
+    registry_commands = sorted(C.COMMAND_REQUIREMENTS)
+    c.check("bridge command table == host command registry",
+            bridge_commands == registry_commands,
+            "bridge=%r registry=%r" % (bridge_commands, registry_commands))
+
+    gui_registry = gui_command_registry(bridge_data)
+    gui_commands = sorted(gui_registry)
+    c.check("GUI DeviceCommands is generated from the same registry (incl. plan)",
+            gui_commands == registry_commands,
+            "gui=%r registry=%r" % (gui_commands, registry_commands))
+    mismatched = []
+    for name in sorted(set(gui_registry) & set(C.COMMAND_REQUIREMENTS)):
+        caps, min_fw = gui_registry[name]
+        requirement = C.COMMAND_REQUIREMENTS[name]
+        if caps != list(requirement.caps) or min_fw != requirement.min_fw:
+            mismatched.append("%s(gui=%r,%r host=%r,%r)"
+                              % (name, caps, min_fw,
+                                 list(requirement.caps), requirement.min_fw))
+    c.check("GUI command requirements match the host registry field for field",
+            not mismatched, "mismatch=%r" % mismatched)
+
+    caps = P.parse_sync_status(B.MOCK_STATUS)
+    missing = [name for name, cap in C.FIRMWARE_CAPS.items()
+               if cap.required and not caps.get(name)]
+    c.check("mock status advertises every required capability",
+            not missing, "missing=%r" % missing)
+
+
+def check_parity_canaries(c: Checklist) -> None:
+    """Red canaries for the parity contract (no subprocess, no board)."""
+    header = _read(SYNC_HEADER)
+    config = _read(CONFIG_HEADER)
+    source = _read(SYNC_SOURCE)
+
+    bad_tag = proto_tag_from_header(header.replace(P.PROTO_TAG, "p4sync-9"))
+    c.check("parity tag canary goes red on a changed tag",
+            bad_tag != P.PROTO_TAG and
+            proto_tag_from_header(header) == P.PROTO_TAG)
+
+    tampered = re.sub(r"(P4_CONFIG_VERSION_PATCH\s+)0", r"\g<1>9", config)
+    bad_version = version_from_config(tampered)
+    c.check("parity version canary goes red on a changed version",
+            bad_version not in ("", C.HOST_FIRMWARE_VERSION) and
+            version_from_config(config) == C.HOST_FIRMWARE_VERSION,
+            "tampered=%r" % bad_version)
+
+    unknown_source = source + '\n    shell_print_field("sync.mystery:", "x");\n'
+    unknown = [key for key in printed_sync_keys(unknown_source)
+               if C.normalize_cap_name(key) not in C.known_keys()]
+    c.check("parity unknown-key canary goes red on a new sync.* key",
+            unknown == ["mystery"],
+            "unknown=%r" % unknown)
+
+    orphan = "parity-orphan-feature"
+    handled = set(C.FEATURE_HANDLERS) | set(C.FEATURE_IGNORE)
+    c.check("feature coverage canary goes red for an unhandled feature",
+            orphan not in handled and orphan not in C.FIRMWARE_FEATURES and
+            C.check_feature_coverage() == [])
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -606,11 +811,17 @@ def main(argv=None) -> int:
                     help="full board-free check (default)")
     ap.add_argument("--self-test", action="store_true",
                     help="red canaries only; no bridge subprocess")
+    ap.add_argument("--parity", action="store_true",
+                    help="firmware/host/GUI capability parity checks")
     args = ap.parse_args(argv)
-    c = Checklist("p4sync_gate self-test" if args.self_test else "p4sync_gate")
+    name = "p4sync_gate self-test" if args.self_test else "p4sync_gate"
+    c = Checklist(name)
     check_protocol(c)
+    if args.parity:
+        check_parity(c)
     if args.self_test:
         check_canaries(c)
+        check_parity_canaries(c)
         # A corrupt CRC must not be reported as a successful verification.
         false_ok = P.crc32(b"a") == P.crc32(b"b")
         c.check("corrupt CRC canary is red", not false_ok)

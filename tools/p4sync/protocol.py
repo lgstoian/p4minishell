@@ -30,41 +30,27 @@ import time
 import zlib
 from typing import Dict, List, Optional
 
-PROTO_TAG = "p4sync-1"
-
-# Canonical capability keys the host relies on. These are also the flat keys
-# the GUI sees in `status.data.caps`. Required keys are the ones the shipped
-# firmware actually prints; optional keys are reported but never assumed.
-CAP_KEYS = (
-    "proto",             # p4sync-N
-    "board",             # board profile slug
-    "sd",                # mounted / absent
-    "lock",              # unlocked / locked
-    "magic.sdfx",        # receive/send framing magic
-    "magic.pimx",        # PIMX framing magic
-    "magic.bmpx",        # BMPX framing magic
-    "limit.transfer",    # max bytes per receive
-    "limit.rx",          # max bytes the receive pump accepts
-    "limit.pim_rx",      # max bytes per PIMX receive
-    "limit.inventory",   # max inventory entries
+from .capabilities import (  # noqa: F401  (re-exported single source of truth)
+    CAP_ALIASES,
+    CAP_IGNORE,
+    CAP_KEYS,
+    CAP_OPTIONAL,
+    COMMAND_REQUIREMENTS,
+    FIRMWARE_CAPS,
+    FIRMWARE_FEATURES,
+    FEATURE_HANDLERS,
+    FEATURE_IGNORE,
+    HOST_FIRMWARE_VERSION,
+    LEGACY_FLOOR,
+    Requirement,
+    command_requirement,
+    command_support,
+    firmware_version,
+    parse_features,
+    version_tuple,
 )
-CAP_OPTIONAL = ("limit.screenshot", "free_bytes", "total_bytes")
 
-# Firmware spellings -> canonical names. Keys are lower-cased, with a leading
-# `sync.` removed by normalize_caps. Unknown keys stay untouched (verbatim), so
-# a future firmware revision can be reported as drift without a second parser.
-CAP_ALIASES = {
-    "send_magic": "magic.sdfx",
-    "pim_magic": "magic.pimx",
-    "shot_magic": "magic.bmpx",
-    # Optional in firmware; the --mock fixture advertises it so the GUI's
-    # strict capability check can go green without a board.
-    "shot_max": "limit.screenshot",
-    "send_max": "limit.transfer",
-    "rx_max": "limit.rx",
-    "pim_rx_max": "limit.pim_rx",
-    "inventory_max": "limit.inventory",
-}
+PROTO_TAG = "p4sync-1"
 
 MANIFEST_VERSION = 1
 # image.json fields the CLI has emitted since the prototype; `version` is
@@ -155,11 +141,15 @@ def normalize_caps(caps: Dict[str, str]) -> Dict[str, str]:
     return out
 
 
-def require_capabilities(caps: Dict[str, str], tag: str = PROTO_TAG) -> str:
+def require_capabilities(caps: Dict[str, str], tag: str = PROTO_TAG,
+                         command: Optional[str] = None) -> str:
     """Return '' when the handshake is compatible, else a human error string.
 
     A missing proto tag or a mismatched tag is a hard refusal: never guess a
-    framing from a different firmware revision.
+    framing from a different firmware revision. When ``command`` is given, the
+    per-command capability set and minimum firmware version from
+    ``capabilities.COMMAND_REQUIREMENTS`` are enforced too, so a v1.7 feature
+    can never run against a board that does not advertise it.
     """
     norm = normalize_caps(caps)
     got = norm.get("proto", "")
@@ -168,6 +158,24 @@ def require_capabilities(caps: Dict[str, str], tag: str = PROTO_TAG) -> str:
     missing = [key for key in CAP_KEYS if key not in norm or not norm[key]]
     if missing:
         return "missing capabilities: %s" % ", ".join(missing)
+    if command is not None:
+        requirement = command_requirement(command)
+        if requirement is None:
+            return "unknown command: %s" % command
+        lacking = [key for key in requirement.caps
+                   if key not in norm or not norm[key]]
+        if lacking:
+            return "missing capabilities: %s" % ", ".join(lacking)
+        if requirement.min_fw:
+            advertised = version_tuple(norm.get("version", ""))
+            floor = version_tuple(requirement.min_fw)
+            if floor is not None and advertised is not None and advertised < floor:
+                return ("firmware %s is older than %s required by %s"
+                        % (norm.get("version", "?"), requirement.min_fw, command))
+            legacy = version_tuple(LEGACY_FLOOR)
+            if advertised is None and floor is not None and floor > legacy:
+                return ("missing capabilities: version (required by %s, min %s)"
+                        % (command, requirement.min_fw))
     return ""
 
 

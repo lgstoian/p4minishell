@@ -95,6 +95,10 @@ def cmd_full_image(client, args: argparse.Namespace) -> int:
     if not ok:
         print("P4Sync handshake mismatch")
         return 1
+    error = P.require_capabilities(P.parse_sync_status(out), command="full-image")
+    if error:
+        print("P4Sync handshake mismatch: %s" % error)
+        return 1
     manifest["board"] = client.board_id()
     print("board: %s" % manifest["board"])
 
@@ -162,7 +166,11 @@ def cmd_full_image(client, args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 
 LEGACY = ("status", "push", "pull", "shot", "full-image")
-NEW_COMMANDS = ("devices", "shell", "screenshot", "verify", "plan", "pkg")
+NEW_COMMANDS = (
+    "devices", "shell", "screenshot", "verify", "plan", "pkg",
+    "provision", "pim", "sysinfo", "logs", "config", "wifi", "batch",
+    "gallery", "tasks", "store", "browser", "harness",
+)
 
 
 def resolve_port(args: argparse.Namespace) -> Optional[str]:
@@ -210,6 +218,28 @@ def build_request(args: argparse.Namespace, verb: str) -> dict:
                     "apply": bool(args.apply)})
     elif verb == "pkg":
         req.update({"verb": args.pkg_verb, "package": args.package})
+    elif verb == "pim":
+        req.update({"verb": args.pim_verb, "kind": args.kind,
+                    "name": args.name, "mirror": args.mirror})
+    elif verb == "provision":
+        req.update({"stages": args.stages})
+    elif verb == "harness":
+        req.update({"tool": args.tool, "args": args.tool_args})
+    elif verb in ("sysinfo", "tasks", "store"):
+        req.update({"action": getattr(args, "action", None)})
+    elif verb in ("logs", "config"):
+        req.update({"action": args.action, "key": getattr(args, "key", None),
+                    "value": getattr(args, "value", None)})
+    elif verb == "wifi":
+        req.update({"action": args.action, "ssid": args.ssid,
+                    "password": args.password, "target": args.target})
+    elif verb == "batch":
+        req.update({"action": args.action, "file": args.file,
+                    "text": args.text})
+    elif verb == "gallery":
+        req.update({"action": args.action, "path": args.path, "out": args.out})
+    elif verb == "browser":
+        req.update({"action": args.action, "url": args.url})
     return req
 
 
@@ -341,6 +371,55 @@ def main(argv=None) -> int:
                                      "update", "info", "check", "purge",
                                      "outdated", "unpack")))
     pkg.add_argument("package", nargs="?")
+
+    sub.add_parser("sysinfo", help="read the device sysinfo panel")
+    logs = sub.add_parser("logs")
+    logs.add_argument("--action", default="save", choices=("save", "trace"))
+    config = sub.add_parser("config")
+    config.add_argument("--action", default="get",
+                        choices=("get", "set", "save", "reset", "factory"))
+    config.add_argument("--key", default=None)
+    config.add_argument("--value", default=None)
+    wifi = sub.add_parser("wifi")
+    wifi.add_argument("--action", default="status",
+                      choices=("status", "scan", "connect", "disconnect",
+                               "forget", "setup"))
+    wifi.add_argument("--ssid", default=None)
+    wifi.add_argument("--password", default=None)
+    wifi.add_argument("--target", default=None)
+    batch = sub.add_parser("batch")
+    batch.add_argument("--action", default="run", choices=("run", "exec"))
+    batch.add_argument("--file", default=None)
+    batch.add_argument("--text", default=None)
+    gallery = sub.add_parser("gallery")
+    gallery.add_argument("--action", default="list", choices=("list", "shot"))
+    gallery.add_argument("--path", default=None)
+    gallery.add_argument("--out", default=None)
+    tasks = sub.add_parser("tasks")
+    tasks.add_argument("--action", default="today", choices=("today", "list"))
+    store = sub.add_parser("store")
+    store.add_argument("--action", default="list", choices=("list",))
+    browser = sub.add_parser("browser")
+    browser.add_argument("--action", default="links",
+                         choices=("open", "links", "css", "back", "forward"))
+    browser.add_argument("--url", default=None)
+    pim = sub.add_parser("pim")
+    pim.add_argument("--verb", dest="pim_verb", default="sync",
+                     choices=("pull", "push", "sync"))
+    pim.add_argument("--kind", default="db", choices=("db", "alarms"))
+    pim.add_argument("--name", default=None)
+    pim.add_argument("--mirror", required=True)
+    provision = sub.add_parser("provision")
+    provision.add_argument("--stages", default=None,
+                            help="comma-separated pusher stages (default: all)")
+    harness = sub.add_parser("harness", help="wrap an existing host harness tool")
+    harness.add_argument("tool", choices=sorted(
+        ("push-apps", "push-assets", "push-templates", "push-dicts",
+         "push-pkgs", "push-c6", "pim-sync", "pkg-sign", "make-pkg",
+         "make-native-payload", "make-sd-archive", "wifi-bench",
+         "display-glitch-watch", "led-watch")))
+    harness.add_argument("tool_args", nargs=argparse.REMAINDER,
+                         help="arguments passed verbatim to the wrapped tool")
     args = parser.parse_args(argv)
 
     verb = args.verb

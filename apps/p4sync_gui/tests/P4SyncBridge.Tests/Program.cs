@@ -103,6 +103,30 @@ public static class Program
             IsTrue(s.Capabilities.Any(c => c.Key == "limit.transfer"));
         });
 
+        Run("status: version, features and per-command support are projected", () =>
+        {
+            var s = BridgeData.Status(Parse(MockBridgeData.Status).Data, "p4sync-1");
+            Eq("v1.7.0", s.Version);
+            Eq(4, s.Features.Count);
+            IsTrue(s.Features.Contains("plan"), string.Join(",", s.Features));
+            Eq(3, s.Commands.Count);
+            IsTrue(s.Commands.First(c => c.Name == "status").Supported);
+            IsTrue(!s.Commands.First(c => c.Name == "browser").Supported);
+            IsTrue(s.Commands.First(c => c.Name == "browser").Reason.Contains("v1.7.0"),
+                s.Commands.First(c => c.Name == "browser").Reason);
+        });
+
+        Run("command registry mirrors the host requirements", () =>
+        {
+            Eq(BridgeData.CommandNames.Length, BridgeData.CommandRegistry.Length);
+            IsTrue(BridgeData.CommandNames.Contains("plan"));
+            var provision = BridgeData.CommandRequirementFor("provision");
+            IsTrue(provision is not null);
+            Eq("v1.7.0", provision!.MinFirmware);
+            IsTrue(provision.Caps.Contains("magic.sdfx"));
+            IsTrue(BridgeData.CommandRequirementFor("nope") is null);
+        });
+
         Run("status: proto mismatch is a hard refusal", () =>
         {
             var s = BridgeData.Status(Parse(MockBridgeData.StatusMismatch).Data, "p4sync-1");
@@ -247,7 +271,7 @@ public static class Program
                     IsTrue(named, $"{Path.GetFileName(file)}: ComboBox has no AutomationProperties.Name");
                 }
             }
-            Eq(2, count); // Apps verb + Settings theme; no hidden third drop-down
+            Eq(4, count); // Apps verb + Settings theme + Diagnostics action + Tasks view
         });
 
         Console.WriteLine();

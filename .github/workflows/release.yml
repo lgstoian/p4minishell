@@ -1,0 +1,110 @@
+# P4MiniShell release pipeline (tag-triggered).
+#
+# The P4Sync desktop companion is hard-tied to the firmware release: the same
+# tag builds the firmware, packages the standalone P4Sync bundle, runs the
+# P4Sync release gate, and uploads every artifact (including the p4sync zip)
+# to the GitHub release. A board-free gate pass is a pre-gate only, never
+# hardware sign-off (harness.md §0/§2.2).
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  # Build the merged firmware images and the C6 slave images in the IDF
+  # container (esptool is available there). The P4Sync bundle is packaged on
+  # the Windows runner below because it publishes a win-x64 WPF GUI.
+  firmware:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.6
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [jc1060p470c, m5stack_tab5]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build firmware (${{ matrix.board }})
+        run: |
+          . $IDF_PATH/export.sh
+          idf.py -B build -DP4_BOARD=${{ matrix.board }} build
+      - name: Merge firmware image (${{ matrix.board }})
+        run: |
+          . $IDF_PATH/export.sh
+          python tools/make_release.py bins --board ${{ matrix.board }} --build-dir build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.board }}
+          path: release/p4minishell-${{ matrix.board }}.bin
+          if-no-files-found: error
+
+  c6:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ESP32-C6 slave images
+        run: |
+          . $IDF_PATH/export.sh
+          cd coprocessor/esp32c6_slave
+          idf.py -B build-jc1060p470c -DC6_BOARD=jc1060p470c build
+          idf.py -B build-m5stack_tab5 -DC6_BOARD=m5stack_tab5 build
+          cd ../..
+          python tools/make_release.py c6
+      - uses: actions/upload-artifact@v4
+        with:
+          name: c6-images
+          path: release/esp32c6_hosted_slave-*.bin
+          if-no-files-found: error
+
+  # Package the standalone P4Sync bundle, re-run the contract gates, and upload
+  # every release artifact. The release gate opens the bundle and verifies the
+  # embedded bridge/GUI hashes against the shipped sources.
+  package:
+    runs-on: windows-latest
+    needs: [firmware, c6]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download firmware artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: firmware-*
+          path: release
+          merge-multiple: true
+      - name: Download C6 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: c6-images
+          path: release
+          merge-multiple: true
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Source archive
+        run: python tools/make_release.py srczip
+      - name: Package the standalone P4Sync bundle
+        run: python tools/make_release.py p4sync
+      - name: Write SHA256SUMS
+        run: python tools/make_release.py manifest
+      - name: P4Sync release gate
+        run: python tools/p4sync_release_gate.py --check
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create ${{ github.ref_name }} `
+            --title "${{ github.ref_name }}" `
+            --generate-notes `
+            release/p4minishell-jc1060p470c.bin `
+            release/p4minishell-m5stack_tab5.bin `
+            release/esp32c6_hosted_slave-jc1060p470c.bin `
+            release/esp32c6_hosted_slave-m5stack_tab5.bin `
+            release/p4minishell-src.zip `
+            release/p4sync-windows-x64-${{ github.ref_name }}.zip `
+            release/SHA256SUMS

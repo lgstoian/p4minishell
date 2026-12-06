@@ -26,6 +26,16 @@ extern "C" {
  *  breaking change to the host contract. */
 #define P4SYNC_PROTO_TAG "p4sync-1"
 
+/** Stable, comma-separated capability list advertised as `sync.features`.
+ *  This is the firmware half of the host capability contract: the host
+ *  registry (`tools/p4sync/capabilities.py`) must list the same names, and
+ *  `tools/p4sync_gate.py --parity` asserts the two stay identical. Add a
+ *  feature here only when a host command can actually consume it. */
+#define P4SYNC_FEATURES \
+    "shell,file-transfer,screenshot,pim,packages,provision,plan," \
+    "sysinfo,logs,config,wifi,batch,gallery,tasks,store,browser," \
+    "harness,vga,native-payload"
+
 /**
  * Static capabilities advertised by `sync status`.
  *
@@ -35,6 +45,8 @@ extern "C" {
  */
 typedef struct {
     const char *proto_tag;   /**< P4SYNC_PROTO_TAG. */
+    const char *version;     /**< P4_CONFIG_VERSION_STRING. */
+    const char *features;    /**< P4SYNC_FEATURES. */
     const char *board_id;    /**< Active board profile slug. */
     const char *send_magic;  /**< SDFX framing magic. */
     const char *pim_magic;   /**< PIMX framing magic. */

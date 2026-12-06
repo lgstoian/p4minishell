@@ -26,6 +26,22 @@
             </StackPanel>
         </Border>
 
+        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+            <StackPanel>
+                <TextBlock Text="App store and browser" Style="{StaticResource SectionTitle}" />
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <Button Content="List installed apps" Command="{Binding StoreCommand}"
+                            IsEnabled="{Binding App.IsIdle}"
+                            AutomationProperties.Name="List the device app store" />
+                    <Button Content="Browser links" Margin="8,0,0,0" Command="{Binding BrowserCommand}"
+                            IsEnabled="{Binding App.IsIdle}"
+                            AutomationProperties.Name="Read the browser link list" />
+                </StackPanel>
+                <TextBox Text="{Binding StoreOutput, Mode=OneWay}" Style="{StaticResource CodeBox}"
+                         Height="140" AutomationProperties.Name="App store and browser output" />
+            </StackPanel>
+        </Border>
+
         <Grid Margin="0,0,0,16">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />

@@ -1,0 +1,35 @@
+<UserControl x:Class="P4SyncGui.Views.TasksView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel>
+        <TextBlock Text="Tasks &amp; Today" Style="{StaticResource PageTitle}" />
+        <TextBlock Text="The merged today agenda and the task list, read through the bridge `tasks` command."
+                   Style="{StaticResource SubTitle}" Margin="0,4,0,18" />
+
+        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <TextBlock Text="View" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ComboBox SelectedItem="{Binding Action}" Width="160"
+                              AutomationProperties.Name="Tasks view">
+                        <ComboBoxItem Content="today" IsSelected="True" />
+                        <ComboBoxItem Content="list" />
+                    </ComboBox>
+                    <Button Content="Read tasks" Style="{StaticResource PrimaryButton}" Margin="12,0,0,0"
+                            Command="{Binding RunCommand}" IsEnabled="{Binding App.IsIdle}"
+                            AutomationProperties.Name="Read the device tasks" />
+                </StackPanel>
+                <ListBox ItemsSource="{Binding Output}" MinHeight="180" MaxHeight="320"
+                         AutomationProperties.Name="Task list output" />
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <TextBlock Text="Parsed rows" Style="{StaticResource SectionTitle}" />
+                <ListBox ItemsSource="{Binding Rows}" MinHeight="120" MaxHeight="240"
+                         AutomationProperties.Name="Task detail rows" />
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

@@ -37,6 +37,8 @@ void sync_query_capabilities(sync_capabilities_t *out)
         return;
     }
     out->proto_tag = P4SYNC_PROTO_TAG;
+    out->version = P4_CONFIG_VERSION_STRING;
+    out->features = P4SYNC_FEATURES;
     out->board_id = BOARD_CFG_ID;
     out->send_magic = P4_CONFIG_SERIAL_SEND_MAGIC;
     out->pim_magic = P4_CONFIG_PIM_SYNC_MAGIC;
@@ -59,7 +61,7 @@ static void shell_command_sync_usage(void)
 static void sync_print_limits(const sync_capabilities_t *caps)
 {
     /* Pre-existing lines first and unchanged, so host baselines and the
-     * conformance suite keep matching; the three additions are additive. */
+     * conformance suite keep matching; version/features are additive. */
     shell_print_field("sync.send_magic:", "%s", caps->send_magic);
     shell_print_field("sync.pim_magic:", "%s", caps->pim_magic);
     shell_print_field("sync.shot_magic:", "%s", caps->shot_magic);
@@ -77,6 +79,8 @@ static void sync_print_state(const sync_capabilities_t *caps)
     bool unlocked = security_can_reveal_private();
 
     shell_print_field("sync.proto:", "%s", caps->proto_tag);
+    shell_print_field("sync.version:", "%s", caps->version);
+    shell_print_field("sync.features:", "%s", caps->features);
     shell_print_field("sync.board:", "%s", caps->board_id);
     shell_print_field("sync.sd:", "%s", mounted ? "mounted" : "absent");
     shell_print_field("sync.lock:", "%s", unlocked ? "unlocked" : "locked");

@@ -33,7 +33,8 @@ Usage:
     python tools/make_release.py p4sync [--out release] [--skip-publish]
     python tools/make_release.py push   COM6 [--sign NAME.priv.pem]
     python tools/make_release.py manifest [--out release]
-    python tools/make_release.py all    [--board jc1060p470c] [--out release] [--skip-p4sync]
+    python tools/make_release.py all    [--board jc1060p470c] [--out release]
+                                         [--allow-skip-p4sync --skip-reason TEXT]
 
 Run with the ESP-IDF environment active (the merge calls esptool). The build
 directory must already exist (`idf.py -B <dir> -DP4_BOARD=<board> build`).
@@ -41,6 +42,7 @@ directory must already exist (`idf.py -B <dir> -DP4_BOARD=<board> build`).
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -50,6 +52,11 @@ import tempfile
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TOOLS = os.path.join(ROOT, "tools")
+if TOOLS not in sys.path:
+    sys.path.insert(0, TOOLS)
+
+from p4sync.capabilities import COMMAND_REQUIREMENTS  # noqa: E402
 
 # Included at the archive root because the source zip leaves managed_components/
 # out: the component manager refetches the pinned set, and the post-fetch
@@ -168,6 +175,7 @@ P4SYNC_REQUIRED_ENTRIES = (
     "P4SYNC-GUIDE.md",
     "README-FIRST.md",
     "run-p4sync.cmd",
+    "P4SYNC-BUILD.json",
 )
 P4SYNC_FORBIDDEN = ("wifi_local.json", ".priv.pem", "__pycache__", "/bin/", "/obj/", "\\bin\\", "\\obj\\")
 
@@ -409,6 +417,47 @@ def release_version():
     return "v" + ".".join(parts)
 
 
+def git_sha() -> str:
+    """Short commit sha for the build manifest ('unknown' when unavailable)."""
+    try:
+        out = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"],
+                                      cwd=ROOT, text=True,
+                                      stderr=subprocess.DEVNULL).strip()
+        return out or "unknown"
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+def sha256_file(path: str) -> str:
+    with open(path, "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()
+
+
+def run_p4sync_gate(dry_run: bool) -> int:
+    """The board-free P4Sync gate is a package-time pre-gate (never HW sign-off)."""
+    for mode in ("--check", "--parity"):
+        if run([sys.executable, os.path.join(TOOLS, "p4sync_gate.py"), mode],
+               dry_run) != 0:
+            log("p4sync_gate %s failed" % mode)
+            return 1
+    return 0
+
+
+def p4sync_build_manifest(version: str, gui_dir: str) -> dict:
+    """The embedded build provenance the release gate verifies."""
+    return {
+        "firmware_version": version,
+        "git_sha": git_sha(),
+        "bridge_sha256": sha256_file(os.path.join(TOOLS, "p4sync", "bridge.py")),
+        "gui_sha256": sha256_file(os.path.join(gui_dir, "P4SyncGui.exe")),
+        "contract_sha256": sha256_file(
+            os.path.join(TOOLS, "p4sync", "capabilities.py")),
+        "gui_contract_sha256": sha256_file(os.path.join(
+            ROOT, "apps", "p4sync_gui", "src", "P4SyncBridge", "BridgeData.cs")),
+        "commands": sorted(COMMAND_REQUIREMENTS),
+    }
+
+
 def cmd_p4sync(args):
     """Publish a standalone Windows x64 P4Sync bundle for the GitHub release."""
     out_dir = os.path.join(ROOT, args.out)
@@ -416,6 +465,11 @@ def cmd_p4sync(args):
         os.makedirs(out_dir)
     version = release_version()
     target = os.path.join(out_dir, "p4sync-windows-x64-%s.zip" % version)
+    # Package-time pre-gate: the bridge/CLI/parity contract must be green before
+    # a bundle is published. Board-free, never hardware sign-off.
+    rc = run_p4sync_gate(args.dry_run)
+    if rc != 0:
+        return rc
 
     stage = tempfile.mkdtemp(prefix="p4sync-release-")
     try:
@@ -456,6 +510,9 @@ def cmd_p4sync(args):
                 zf.write(os.path.join(ROOT, src_rel), arc)
             zf.writestr("README-FIRST.md", P4SYNC_README)
             zf.writestr("run-p4sync.cmd", P4SYNC_LAUNCHER.replace("\n", "\r\n"))
+            zf.writestr("P4SYNC-BUILD.json", json.dumps(
+                p4sync_build_manifest(version, gui_dir), indent=2,
+                sort_keys=True))
 
         with zipfile.ZipFile(target, "r") as zf:
             names = set(zf.namelist())
@@ -539,8 +596,10 @@ def main():
     p_all.add_argument("--build-dir", default="build")
     p_all.add_argument("--out", default="release")
     p_all.add_argument("--test-bin", default=None)
-    p_all.add_argument("--skip-p4sync", action="store_true",
-                       help="skip the Windows P4Sync publish step")
+    p_all.add_argument("--allow-skip-p4sync", action="store_true",
+                       help="skip the Windows P4Sync publish step (requires a reason)")
+    p_all.add_argument("--skip-reason", default=None,
+                       help="reason recorded in release/P4SYNC-SKIP.txt when skipping")
 
     def cmd_all(args):
         # An 'all' run reuses the subcommand parsers' options.
@@ -555,12 +614,39 @@ def main():
         rc = cmd_srczip(argparse.Namespace(out=args.out, dry_run=args.dry_run))
         if rc != 0:
             return rc
-        if not args.skip_p4sync:
+        skipped = bool(args.allow_skip_p4sync)
+        if skipped:
+            reason = (args.skip_reason or "").strip()
+            if not reason:
+                log("error: --allow-skip-p4sync requires --skip-reason")
+                return 2
+            skip_file = os.path.join(ROOT, args.out, "P4SYNC-SKIP.txt")
+            log("WARNING: skipping the P4Sync publish (reason: %s)" % reason)
+            log("recording the skip in %s" % skip_file)
+            if not args.dry_run:
+                os.makedirs(os.path.join(ROOT, args.out), exist_ok=True)
+                with open(skip_file, "w", newline="\n") as handle:
+                    handle.write("P4Sync publish skipped: %s\n" % reason)
+        else:
             rc = cmd_p4sync(argparse.Namespace(
                 out=args.out, dry_run=args.dry_run, skip_publish=False))
             if rc != 0:
                 return rc
-        return cmd_manifest(argparse.Namespace(out=args.out, dry_run=args.dry_run))
+        rc = cmd_manifest(argparse.Namespace(out=args.out, dry_run=args.dry_run))
+        if rc != 0:
+            return rc
+        if skipped:
+            log("WARNING: p4sync_release_gate not run because the bundle was skipped")
+            return 0
+        # The release gate opens the bundle and re-runs the P4Sync contract
+        # gates; a red gate stops the release.
+        rc = run([sys.executable,
+                  os.path.join(TOOLS, "p4sync_release_gate.py"), "--check"],
+                 args.dry_run)
+        if rc != 0:
+            log("p4sync_release_gate --check failed")
+            return rc
+        return 0
 
     p_all.set_defaults(func=cmd_all)
 

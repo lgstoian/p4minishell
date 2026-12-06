@@ -33,6 +33,56 @@
             </StackPanel>
         </Border>
 
+        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+            <StackPanel>
+                <TextBlock Text="Firmware version and features" Style="{StaticResource SectionTitle}" />
+                <TextBlock Text="{Binding Snapshot.Version, StringFormat='Firmware: {0}', TargetNullValue='Firmware: unknown'}"
+                           Margin="0,6,0,4" FontWeight="SemiBold"
+                           AutomationProperties.Name="Advertised firmware version" />
+                <TextBlock Text="{Binding FeatureList}" TextWrapping="Wrap"
+                           Foreground="{DynamicResource MutedBrush}"
+                           AutomationProperties.Name="Advertised firmware features" />
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+            <StackPanel>
+                <TextBlock Text="Command support" Style="{StaticResource SectionTitle}" />
+                <TextBlock Text="Per-command capability verdicts from the bridge registry. Unsupported commands are refused, never guessed."
+                           Style="{StaticResource SubTitle}" Margin="0,2,0,10" />
+                <ItemsControl ItemsSource="{Binding Commands}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="3,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="90" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Name}" FontFamily="Consolas" />
+                                <TextBlock Grid.Column="1" FontWeight="SemiBold">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Text" Value="supported" />
+                                            <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Supported}" Value="False">
+                                                    <Setter Property="Text" Value="unsupported" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Grid.Column="2" Text="{Binding Reason}"
+                                           Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
         <Border Style="{StaticResource Card}">
             <StackPanel>
                 <TextBlock Text="Snapshot fields" Style="{StaticResource SectionTitle}" />

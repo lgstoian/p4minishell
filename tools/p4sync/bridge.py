@@ -34,6 +34,7 @@ import json
 import os
 import queue
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -43,9 +44,17 @@ import types
 from typing import Any, Dict, List, Optional, Tuple
 
 TOOLS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT_DIR = os.path.dirname(TOOLS_DIR)
 sys.path.insert(0, TOOLS_DIR)
 
 from p4sync import protocol as P  # noqa: E402
+from p4sync.capabilities import (  # noqa: E402
+    COMMAND_REQUIREMENTS,
+    FIRMWARE_FEATURES,
+    HARNESS_TOOLS,
+    command_support,
+    parse_features,
+)
 
 # board_ports, pim_sync and P4SyncClient are imported LAZILY: they pull in
 # pyserial through the shared harness, and `--mock` must work on a machine
@@ -96,6 +105,12 @@ DEFAULT_TIMEOUTS = {
     "devices": 20.0, "status": 25.0, "shell": 30.0, "push": 90.0,
     "pull": 120.0, "screenshot": 30.0, "full-image": 600.0,
     "verify": 120.0, "plan": 180.0, "pkg": 60.0,
+    # Capability-parity commands: provisioning/harness wrap the existing
+    # pushers and host tools, which can run for minutes.
+    "provision": 900.0, "harness": 900.0, "pim": 180.0,
+    "sysinfo": 30.0, "logs": 60.0, "config": 30.0, "wifi": 120.0,
+    "batch": 120.0, "gallery": 60.0, "tasks": 60.0, "store": 60.0,
+    "browser": 120.0,
 }
 PKG_VERBS = {
     "list": "pkg list /b",
@@ -116,6 +131,8 @@ MOCK_PNG = bytes.fromhex(
     "0000000d49444154789c636000020000050001a5f645400000000049454e44ae426082")
 MOCK_STATUS = "\n".join([
     "sync.proto: p4sync-1",
+    "sync.version: v1.7.0",
+    "sync.features: " + ",".join(FIRMWARE_FEATURES),
     "sync.board: jc1060p470c",
     "sync.sd: mounted",
     "sync.lock: unlocked",
@@ -315,6 +332,24 @@ class MockDevice:
             return "DEMO  Mock demo\n"
         if verb == "launch" and "/list" in cmd:
             return "DEMO  Mock demo\n"
+        if verb == "debug":
+            return "debug.log: 0 error(s), 1 warning\n"
+        if verb == "trace":
+            return "trace: idle\n"
+        if verb == "config":
+            return "config.boot: normal\nconfig.theme: dos\n"
+        if verb == "wifi":
+            return "wifi: disconnected\n"
+        if verb == "call":
+            return "batch ok\n"
+        if verb == "pim":
+            if "today" in parts[1:]:
+                return "today: 1 task(s), 0 alarm(s)\n"
+            return "pim ok\n"
+        if verb == "tasks":
+            return "1  Mock task  pending\n"
+        if verb == "browser":
+            return "browser: idle\n"
         return ""
 
 
@@ -482,17 +517,18 @@ class Bridge:
                 pass
 
     def handshake(self, client: Any, req: Dict[str, Any],
-                  fresh: bool = False) -> Dict[str, str]:
-        """Prove the proto tag once per session; never guess a framing."""
+                  fresh: bool = False,
+                  command: Optional[str] = None) -> Dict[str, str]:
+        """Prove the proto tag and the per-command requirements; never guess."""
         caps = getattr(client, "_caps", None)
         if fresh or not caps:
             raw = client.status()
             caps = P.parse_sync_status(raw)
-            error = P.require_capabilities(caps)
-            if error:
-                code = P.ERR_PROTO if "proto" in error else P.ERR_CAPS
-                raise BridgeError(code, error)
             client._caps = caps
+        error = P.require_capabilities(caps, command=command)
+        if error:
+            code = P.ERR_PROTO if "proto" in error else P.ERR_CAPS
+            raise BridgeError(code, error)
         return caps
 
     @staticmethod
@@ -606,12 +642,20 @@ class Bridge:
     def cmd_status(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
         port = self.port_for(req)
         client = self.client_for(port, req)
-        caps = self.handshake(client, req, fresh=True)
+        caps = self.handshake(client, req, fresh=True, command="status")
         width, height = client.display_size()
+        features = parse_features(caps.get("features", ""))
+        commands = {}
+        for name in COMMAND_REQUIREMENTS:
+            ok, reason = command_support(caps, name)
+            commands[name] = {"supported": ok, "reason": reason}
         data = {
             "port": port, "board": caps.get("board") or client.board_id(),
             "proto": caps.get("proto", ""), "sd": caps.get("sd", ""),
             "lock": caps.get("lock", ""), "caps": caps,
+            "version": caps.get("version", ""),
+            "features": features,
+            "commands": commands,
             "display": [width, height],
         }
         if "free_bytes" in caps:
@@ -625,7 +669,7 @@ class Bridge:
         settle = self.number(req, "settle", 0.2, 0.0, 30.0)
         plain = bool(req.get("plain", False))
         client = self.client_for(port, req)
-        self.handshake(client, req)
+        self.handshake(client, req, command="shell")
         result = self.run_command(client, command, timeout, settle,
                                   errorlevel=not plain)
         result.update({"port": port, "ok": result["errorlevel"] in (0, None)})
@@ -637,7 +681,7 @@ class Bridge:
         remote = self.arg(req, "remote")
         timeout = self.timeout_for(req, "push")
         client = self.client_for(port, req)
-        self.handshake(client, req)
+        self.handshake(client, req, command="push")
         record = self.push_one(client, local, remote, ident, timeout)
         return {"port": port, "local": local, "remote": P.normalize_path(remote),
                 "bytes": record["size"], "crc32": "%08x" % record["crc32"],
@@ -652,7 +696,7 @@ class Bridge:
         if expected is None:
             expected = req.get("expected_crc32")
         client = self.client_for(port, req)
-        self.handshake(client, req)
+        self.handshake(client, req, command="pull")
         wanted = _parse_crc(expected) if expected is not None else None
         record = self.pull_one(client, remote, local, ident, timeout, wanted)
         return {"port": port, "remote": P.normalize_path(remote),
@@ -668,7 +712,7 @@ class Bridge:
             raise BridgeError(P.ERR_IO, "missing argument: crc32")
         timeout = self.timeout_for(req, "verify")
         client = self.client_for(port, req)
-        self.handshake(client, req)
+        self.handshake(client, req, command="verify")
         data = client.pull_file(P.normalize_path(remote))
         actual = P.crc32(data)
         want = _parse_crc(expected)
@@ -680,7 +724,7 @@ class Bridge:
         port = self.port_for(req)
         timeout = self.timeout_for(req, "screenshot")
         client = self.client_for(port, req)
-        self.handshake(client, req)
+        self.handshake(client, req, command="screenshot")
         out = req.get("out") or req.get("path") or req.get("png")
         if not out:
             out = default_shot_path(port)
@@ -727,7 +771,7 @@ class Bridge:
         db = self.arg(req, "db")
         timeout = self.timeout_for(req, "full-image")
         client = self.client_for(port, req)
-        self.handshake(client, req)
+        self.handshake(client, req, command="full-image")
         # Imported here, not at module scope: the CLI imports Bridge, so a
         # top-level import here would create a circular import.
         from p4sync.__main__ import cmd_full_image  # noqa: E402
@@ -830,7 +874,7 @@ class Bridge:
             template, _quoted(str(package)))
         timeout = self.timeout_for(req, "pkg")
         client = self.client_for(port, req)
-        self.handshake(client, req)
+        self.handshake(client, req, command="pkg")
         result = self.run_command(client, command, timeout)
         rows = []
         for raw in result["output"].splitlines():
@@ -856,7 +900,7 @@ class Bridge:
             raise BridgeError(P.ERR_NOT_FOUND,
                               "local directory not found: %s" % local_root)
         client = self.client_for(port, req)
-        self.handshake(client, req)
+        self.handshake(client, req, command="plan")
 
         # Host inventory: the only index lives here (size/mtime/crc32).
         local: Dict[str, Dict[str, Any]] = {}
@@ -995,12 +1039,305 @@ class Bridge:
                 "local_root": local_root, "remote_root": remote_root,
                 "dry_run": dry_run}
 
+    # -- capability-parity commands (batch 1) ------------------------------
+    @staticmethod
+    def _rows(text: str) -> List[Dict[str, str]]:
+        """Parse `key: value` lines into rows (generic, no second parser)."""
+        rows: List[Dict[str, str]] = []
+        for raw in P.strip_ansi(text or "").splitlines():
+            line = raw.strip()
+            if ":" in line:
+                key, _, value = line.partition(":")
+                if key.strip():
+                    rows.append({"key": key.strip(), "value": value.strip()})
+        return rows
+
+    def _verb(self, req: Dict[str, Any], command: str, verb: str,
+              timeout_cmd: str) -> Tuple[str, Dict[str, Any]]:
+        port = self.port_for(req)
+        timeout = self.timeout_for(req, timeout_cmd)
+        client = self.client_for(port, req)
+        self.handshake(client, req, command=command)
+        return port, self.run_command(client, verb, timeout)
+
+    def cmd_sysinfo(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
+        port, result = self._verb(req, "sysinfo", "sysinfo", "sysinfo")
+        result.update({"port": port, "rows": self._rows(result["output"]),
+                       "ok": result["errorlevel"] in (0, None)})
+        return result
+
+    def cmd_logs(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
+        action = str(req.get("action") or "save").lower()
+        if action not in ("save", "trace"):
+            raise BridgeError(P.ERR_UNSUPPORTED, "unsupported logs action: %s" % action)
+        verb = "debug save" if action == "save" else "trace"
+        port, result = self._verb(req, "logs", verb, "logs")
+        result.update({"port": port, "action": action,
+                       "rows": self._rows(result["output"]),
+                       "ok": result["errorlevel"] in (0, None)})
+        return result
+
+    def cmd_config(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
+        action = str(req.get("action") or "get").lower()
+        key = req.get("key")
+        value = req.get("value")
+        if action == "get":
+            verb = "config" + (" " + str(key) if key else "")
+        elif action == "set":
+            if not key:
+                raise BridgeError(P.ERR_IO, "missing argument: key")
+            verb = "config %s=%s" % (key, "" if value is None else value)
+        elif action == "save":
+            verb = "config save"
+        elif action == "reset":
+            verb = "config reset" + (" " + str(key) if key else "")
+        elif action == "factory":
+            verb = "config factory"
+        else:
+            raise BridgeError(P.ERR_UNSUPPORTED, "unsupported config action: %s" % action)
+        port, result = self._verb(req, "config", verb, "config")
+        result.update({"port": port, "action": action,
+                       "rows": self._rows(result["output"]),
+                       "ok": result["errorlevel"] in (0, None)})
+        return result
+
+    def cmd_wifi(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
+        action = str(req.get("action") or "status").lower()
+        ssid = req.get("ssid")
+        password = req.get("password")
+        # Consume the GUI's credential plumbing: the bridge child receives
+        # P4SYNC_CRED_USER/P4SYNC_CRED_PASSWORD at launch and uses them as the
+        # runtime Wi-Fi credentials. The password is never echoed or logged.
+        if password is None:
+            password = os.environ.get("P4SYNC_CRED_PASSWORD") or None
+        if ssid is None:
+            ssid = os.environ.get("P4SYNC_CRED_USER") or None
+        if action == "connect":
+            if not ssid:
+                raise BridgeError(P.ERR_IO, "missing argument: ssid")
+            verb = "wifi connect %s %s" % (_quoted(str(ssid)),
+                                           _quoted(str(password or "")))
+        elif action in ("status", "scan", "disconnect", "forget", "setup"):
+            verb = "wifi " + action
+            if req.get("target"):
+                verb += " " + _quoted(str(req["target"]))
+        else:
+            raise BridgeError(P.ERR_UNSUPPORTED, "unsupported wifi action: %s" % action)
+        port, result = self._verb(req, "wifi", verb, "wifi")
+        result.update({"port": port, "action": action,
+                       "credential_source": "env" if password else "request",
+                       "rows": self._rows(result["output"]),
+                       "ok": result["errorlevel"] in (0, None)})
+        return result
+
+    def cmd_batch(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
+        action = str(req.get("action") or "run").lower()
+        port = self.port_for(req)
+        timeout = self.timeout_for(req, "batch")
+        client = self.client_for(port, req)
+        self.handshake(client, req, command="batch")
+        cleanup = None
+        if action == "run":
+            remote = self.arg(req, "file")
+            verb = "call %s" % _quoted(str(remote))
+        elif action == "exec":
+            text = req.get("text")
+            if text is None:
+                raise BridgeError(P.ERR_IO, "missing argument: text")
+            remote = "/sdcard/tmp/p4sync-batch-%d.bat" % os.getpid()
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".bat",
+                                             delete=False) as handle:
+                handle.write(str(text))
+                cleanup = handle.name
+            try:
+                client.push_local(cleanup, remote)
+            finally:
+                if cleanup and os.path.exists(cleanup):
+                    os.unlink(cleanup)
+            verb = "call %s" % _quoted(remote)
+        else:
+            raise BridgeError(P.ERR_UNSUPPORTED, "unsupported batch action: %s" % action)
+        result = self.run_command(client, verb, timeout)
+        result.update({"port": port, "action": action, "file": remote,
+                       "rows": self._rows(result["output"]),
+                       "ok": result["errorlevel"] in (0, None)})
+        return result
+
+    def cmd_gallery(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
+        action = str(req.get("action") or "list").lower()
+        path = P.normalize_path(req.get("path") or "/sdcard/GALLERY")
+        port = self.port_for(req)
+        timeout = self.timeout_for(req, "gallery")
+        client = self.client_for(port, req)
+        self.handshake(client, req, command="gallery")
+        if action == "list":
+            result = self.run_command(client, "dir /b /s %s" % _quoted(path), timeout)
+            rows = [{"path": line} for line in
+                    P.parse_dir_bare(result["output"])]
+            result.update({"port": port, "action": action, "path": path,
+                           "rows": rows, "ok": result["errorlevel"] in (0, None)})
+            return result
+        if action == "shot":
+            out = req.get("out") or default_shot_path(port)
+            shot = client.screenshot(os.path.abspath(out))
+            result = {"port": port, "action": action, "path": os.path.abspath(out),
+                      "width": shot.width, "height": shot.height, "ok": True}
+            return result
+        raise BridgeError(P.ERR_UNSUPPORTED, "unsupported gallery action: %s" % action)
+
+    def cmd_tasks(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
+        action = str(req.get("action") or "today").lower()
+        verb = "pim today" if action == "today" else "tasks"
+        if action not in ("today", "list"):
+            raise BridgeError(P.ERR_UNSUPPORTED, "unsupported tasks action: %s" % action)
+        port, result = self._verb(req, "tasks", verb, "tasks")
+        result.update({"port": port, "action": action,
+                       "rows": self._rows(result["output"]),
+                       "ok": result["errorlevel"] in (0, None)})
+        return result
+
+    def cmd_store(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
+        action = str(req.get("action") or "list").lower()
+        port = self.port_for(req)
+        timeout = self.timeout_for(req, "store")
+        client = self.client_for(port, req)
+        self.handshake(client, req, command="store")
+        if action != "list":
+            raise BridgeError(P.ERR_UNSUPPORTED, "unsupported store action: %s" % action)
+        apps = self.run_command(client, "apps", timeout)
+        launch = self.run_command(client, "launch /list", timeout)
+        rows = self._rows(apps["output"]) + self._rows(launch["output"])
+        return {"port": port, "action": action, "rows": rows,
+                "ok": apps["errorlevel"] in (0, None) and
+                launch["errorlevel"] in (0, None),
+                "apps": apps["output"], "launch": launch["output"]}
+
+    def cmd_browser(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
+        action = str(req.get("action") or "links").lower()
+        if action == "open":
+            url = req.get("url")
+            if url is None:
+                raise BridgeError(P.ERR_IO, "missing argument: url")
+            verb = "browser %s" % _quoted(str(url))
+        elif action in ("links", "css", "back", "forward"):
+            verb = "browser " + action
+        else:
+            raise BridgeError(P.ERR_UNSUPPORTED, "unsupported browser action: %s" % action)
+        port, result = self._verb(req, "browser", verb, "browser")
+        result.update({"port": port, "action": action,
+                       "rows": self._rows(result["output"]),
+                       "ok": result["errorlevel"] in (0, None)})
+        return result
+
+    def _mock_pim(self, verb: str, kind: str, name: str, mirror: str) -> int:
+        os.makedirs(mirror, exist_ok=True)
+        ext = ".ics" if kind == "alarms" else ".vcf"
+        body = (b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n" if ext == ".ics"
+                else b"BEGIN:VCARD\r\nEND:VCARD\r\n")
+        with open(os.path.join(mirror, "MOCK" + ext), "wb") as handle:
+            handle.write(body)
+        print("PIM %s ok (mock) %s -> %s" % (verb, name, mirror))
+        return 0
+
+    def cmd_pim(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
+        port = self.port_for(req)
+        verb = str(req.get("verb") or "sync").lower()
+        kind = str(req.get("kind") or "db").lower()
+        name = req.get("name") or ("" if kind == "alarms" else "")
+        mirror = self.arg(req, "mirror")
+        timeout = self.timeout_for(req, "pim")
+        client = self.client_for(port, req)
+        self.handshake(client, req, command="pim")
+        if verb not in ("pull", "push", "sync"):
+            raise BridgeError(P.ERR_UNSUPPORTED, "unsupported pim verb: %s" % verb)
+        if kind not in ("db", "alarms"):
+            raise BridgeError(P.ERR_UNSUPPORTED, "unsupported pim kind: %s" % kind)
+        if kind == "db" and not name:
+            raise BridgeError(P.ERR_IO, "missing argument: name")
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            if self.mock:
+                rc = self._mock_pim(verb, kind, name, mirror)
+            else:
+                import pim_sync  # lazy: existing PIMX merge engine
+                ser = client.dev.session.ser
+                if ser is None:
+                    raise BridgeError(P.ERR_IO, "no live serial session")
+                fn = {"pull": pim_sync.cmd_pull, "push": pim_sync.cmd_push,
+                      "sync": pim_sync.cmd_sync}[verb]
+                rc = fn(ser, "ics" if kind == "alarms" else "vcf", name, mirror)
+        return {"port": port, "verb": verb, "kind": kind, "name": name,
+                "mirror": mirror, "ok": rc == 0, "rc": rc,
+                "output": captured.getvalue()}
+
+    def cmd_provision(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
+        port = self.port_for(req)
+        timeout = self.timeout_for(req, "provision")
+        client = self.client_for(port, req)
+        self.handshake(client, req, command="provision")
+        stages = req.get("stages")
+        if isinstance(stages, str):
+            stages = [part.strip() for part in stages.split(",") if part.strip()]
+        import make_release  # lazy: the ONE pusher sequence
+        pushers = list(make_release.PUSHERS)
+        if stages:
+            wanted = set(str(stage) for stage in stages)
+            pushers = [item for item in pushers
+                       if any(w in item[0] or item[0].endswith(w + ".py")
+                              for w in wanted)]
+            if not pushers:
+                raise BridgeError(P.ERR_UNSUPPORTED,
+                                  "unknown provision stage(s): %s" % ", ".join(stages))
+        if self.mock:
+            names = [script for script, _flags in pushers]
+            return {"port": port, "stages": names, "ok": True,
+                    "output": "provision (mock): " + ", ".join(names)}
+        results: List[Dict[str, Any]] = []
+        for script, _flags in pushers:
+            cmd = [sys.executable, os.path.join(ROOT_DIR, script), port]
+            proc = subprocess.run(cmd, capture_output=True, text=True,
+                                  timeout=timeout)
+            results.append({"script": script, "rc": proc.returncode,
+                            "output": proc.stdout + proc.stderr})
+            if proc.returncode != 0:
+                return {"port": port, "stages": [s for s, _ in pushers],
+                        "ok": False, "output": results}
+        return {"port": port, "stages": [s for s, _ in pushers],
+                "ok": True, "output": results}
+
+    def cmd_harness(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
+        tool = str(req.get("tool") or "").lower()
+        if tool not in HARNESS_TOOLS:
+            raise BridgeError(P.ERR_UNSUPPORTED,
+                              "unsupported harness tool: %s" % tool)
+        args = req.get("args") or []
+        if isinstance(args, str):
+            args = [args]
+        if not isinstance(args, list):
+            raise BridgeError(P.ERR_IO, "args must be a list")
+        port = req.get("port")
+        argv = [str(port)] if port else []
+        argv += [str(arg) for arg in args]
+        if self.mock:
+            return {"tool": tool, "args": argv, "ok": True,
+                    "output": "harness (mock): %s %s" % (tool, " ".join(argv))}
+        script = os.path.join(ROOT_DIR, HARNESS_TOOLS[tool])
+        proc = subprocess.run([sys.executable, script] + argv,
+                              capture_output=True, text=True,
+                              timeout=self.timeout_for(req, "harness"))
+        return {"tool": tool, "args": argv, "ok": proc.returncode == 0,
+                "rc": proc.returncode, "output": proc.stdout + proc.stderr}
+
     # -- dispatch ----------------------------------------------------------
     COMMANDS = {
         "devices": cmd_devices, "status": cmd_status, "shell": cmd_shell,
         "push": cmd_push, "pull": cmd_pull, "screenshot": cmd_screenshot,
         "full-image": cmd_full_image, "verify": cmd_verify, "plan": cmd_plan,
         "pkg": cmd_pkg,
+        "provision": cmd_provision, "pim": cmd_pim, "sysinfo": cmd_sysinfo,
+        "logs": cmd_logs, "config": cmd_config, "wifi": cmd_wifi,
+        "batch": cmd_batch, "gallery": cmd_gallery, "tasks": cmd_tasks,
+        "store": cmd_store, "browser": cmd_browser, "harness": cmd_harness,
     }
 
     def handle(self, raw: str) -> None:

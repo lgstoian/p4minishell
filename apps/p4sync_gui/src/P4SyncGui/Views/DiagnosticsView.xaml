@@ -1,0 +1,52 @@
+<UserControl x:Class="P4SyncGui.Views.DiagnosticsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel>
+        <TextBlock Text="Diagnostics &amp; Logs" Style="{StaticResource PageTitle}" />
+        <TextBlock Text="Device diagnostics through the bridge: sysinfo, `debug save`/`trace` logs and the CONFIG.SYS table."
+                   Style="{StaticResource SubTitle}" Margin="0,4,0,18" />
+
+        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <TextBlock Text="Action" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ComboBox SelectedItem="{Binding Action}" Width="180"
+                              AutomationProperties.Name="Diagnostic action">
+                        <ComboBoxItem Content="sysinfo" IsSelected="True" />
+                        <ComboBoxItem Content="logs-save" />
+                        <ComboBoxItem Content="logs-trace" />
+                    </ComboBox>
+                    <Button Content="Run diagnostic" Style="{StaticResource PrimaryButton}" Margin="12,0,0,0"
+                            Command="{Binding RunCommand}" IsEnabled="{Binding App.IsIdle}"
+                            AutomationProperties.Name="Run the selected diagnostic" />
+                    <Button Content="Read config" Margin="8,0,0,0"
+                            Command="{Binding ConfigGetCommand}" IsEnabled="{Binding App.IsIdle}"
+                            AutomationProperties.Name="Read the device config table" />
+                </StackPanel>
+                <TextBlock Text="{Binding Output, Mode=OneWay}" Style="{StaticResource CodeBox}"
+                           Height="220" AutomationProperties.Name="Diagnostic output" />
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <TextBlock Text="Parsed rows" Style="{StaticResource SectionTitle}" />
+                <ListBox ItemsSource="{Binding Rows}" MinHeight="120" MaxHeight="260"
+                         AutomationProperties.Name="Diagnostic key and value rows">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="4,3">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="230" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Key}" Foreground="{DynamicResource MutedBrush}" />
+                                <TextBlock Text="{Binding Value}" Grid.Column="1" TextWrapping="Wrap" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

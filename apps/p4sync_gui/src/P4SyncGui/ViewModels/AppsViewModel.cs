@@ -41,14 +41,45 @@ public sealed class AppsViewModel : ObservableObject
         private set => Set(ref _commandText, value);
     }
 
+    private string _storeOutput = "(no store/browser query yet)";
+    public string StoreOutput
+    {
+        get => _storeOutput;
+        private set => Set(ref _storeOutput, value);
+    }
+
     public ICommand RunCommand { get; }
     public ICommand VerifyCrcCommand { get; }
+    public ICommand StoreCommand { get; }
+    public ICommand BrowserCommand { get; }
 
     public AppsViewModel(AppState app)
     {
         _app = app;
         RunCommand = new AsyncRelayCommand(_ => RunPkg());
         VerifyCrcCommand = new AsyncRelayCommand(_ => VerifyCrc());
+        StoreCommand = new AsyncRelayCommand(_ => RunStore());
+        BrowserCommand = new AsyncRelayCommand(_ => RunBrowser());
+    }
+
+    private async Task RunStore()
+    {
+        var reply = await _app.RunAsync("List installed apps", "store",
+            new Dictionary<string, object?> { ["action"] = "list" });
+        if (reply?.Ok != true) return;
+        var rows = BridgeData.Rows(reply.Data);
+        StoreOutput = string.Join(Environment.NewLine, rows.Select(r => r.Key + ": " + r.Value));
+        OnPropertyChanged(nameof(StoreOutput));
+    }
+
+    private async Task RunBrowser()
+    {
+        var reply = await _app.RunAsync("Browser status", "browser",
+            new Dictionary<string, object?> { ["action"] = "links" });
+        if (reply?.Ok != true) return;
+        var rows = BridgeData.Rows(reply.Data);
+        StoreOutput = string.Join(Environment.NewLine, rows.Select(r => r.Key + ": " + r.Value));
+        OnPropertyChanged(nameof(StoreOutput));
     }
 
     private async Task RunPkg()
