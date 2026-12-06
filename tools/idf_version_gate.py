@@ -74,6 +74,8 @@ HISTORICAL_PHRASES = (
     "v1.6.0:**",
     "As of v1.6.0",
     "v1.6.0 historical",
+    "over v1.6.0",
+    "over the v1.6.0",
 )
 
 MAJOR_RE = re.compile(r"#define\s+P4_CONFIG_VERSION_MAJOR\s+(\d+)")
@@ -326,6 +328,11 @@ def self_test() -> int:
     idf_current_ok = clean_sources()
     idf_current_ok["harness.md"] = "# ESP-IDF v5.6.0 and firmware v1.7.0\n"
     cases.append(("current IDF + firmware stamps accepted", idf_current_ok,
+                  [], True))
+
+    historical_ok = clean_sources()
+    historical_ok["readme.md"] = "It is an additive expansion over v1.6.0.\n"
+    cases.append(("historical 'over v1.6.0' accepted", historical_ok,
                   [], True))
 
     failed = 0
