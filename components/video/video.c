@@ -178,7 +178,13 @@ static uint8_t *video_read_frame(const char *path, size_t *size_out)
         return NULL;
     }
     length = ftell(file);
-    if (length <= 0 || (uint64_t)length > P4_CONFIG_IMAGE_MAX_BYTES) {
+    /* Two honest bounds: the encoded frame file (PSRAM read) and the decoded
+     * image cap. The frame-file bound is the one the config promises. */
+    if (length <= 0 || (uint64_t)length > P4_CONFIG_VIDEO_FRAME_BYTES) {
+        fclose(file);
+        return NULL;
+    }
+    if ((uint64_t)length > P4_CONFIG_IMAGE_MAX_BYTES) {
         fclose(file);
         return NULL;
     }

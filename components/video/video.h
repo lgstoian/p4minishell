@@ -46,8 +46,12 @@ extern "C" {
 #define P4_CONFIG_VIDEO_MAX_FRAMES 256
 #endif
 /** Hard cap on frames actually presented in one run (bounds a loop forever). */
-#ifndef P4_CONFIG_VIDEO_FRAME_BUDGET
-#define P4_CONFIG_VIDEO_FRAME_BUDGET 4096
+#ifndef P4_CONFIG_VIDEO_FRAME_LIMIT
+#define P4_CONFIG_VIDEO_FRAME_LIMIT 4096
+#endif
+/** Hard cap on one encoded frame file read into PSRAM. */
+#ifndef P4_CONFIG_VIDEO_FRAME_BYTES
+#define P4_CONFIG_VIDEO_FRAME_BYTES (1024 * 1024)
 #endif
 /** Default and maximum frame rate accepted by /fps:N. */
 #define VIDEO_DEFAULT_FPS 8

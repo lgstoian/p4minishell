@@ -40,6 +40,7 @@
 #include "board_bsp.h"
 #include "p4minishell_config.h"
 #include "p4minishell.h"
+#include "p4heap.h"
 #include "jsengine.h"
 
 #include "bluetooth.h"
@@ -919,6 +920,24 @@ void app_main(void)
     shell_init();
     command_init();
     jsengine_init();
+
+    /* Memory budget pre-flight: sum the configured PSRAM ceilings before the
+     * first bulk allocation and warn when they cannot all be live at once;
+     * probe the internal pool for the command-worker stack. Both are warnings,
+     * not aborts - the device still boots and the per-allocation failures are
+     * honest. */
+    {
+        p4heap_boot_budget_t boot;
+        if (!p4heap_boot_budget_check(&boot)) {
+            ESP_LOGW(SHELL_TAG, "configured PSRAM ceilings %u B exceed the %u B pool",
+                     (unsigned int)boot.configured_bytes, (unsigned int)boot.psram_total);
+        }
+        if (!p4heap_ready(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT,
+                          P4_CONFIG_COMMAND_TASK_STACK)) {
+            ESP_LOGW(SHELL_TAG, "internal heap cannot satisfy the %u B command worker stack",
+                     (unsigned int)P4_CONFIG_COMMAND_TASK_STACK);
+        }
+    }
 
     /* Initialize the display manager. It wraps
      * bsp_display_start_with_config() and owns all display state

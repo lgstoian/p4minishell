@@ -1120,6 +1120,11 @@ void tui_deinit(void)
         heap_caps_free(s_alt_cells);
         s_alt_cells = NULL;
     }
+    if (s_page) {
+        heap_caps_free(s_page);
+        s_page = NULL;
+    }
+    s_page_rows = 0;
     s_active = false;
 }
 

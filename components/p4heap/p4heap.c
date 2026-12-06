@@ -12,22 +12,152 @@
 #include <stdlib.h>
 #include <string.h>
 #include "esp_log.h"
+#include "p4minishell_config.h"
+
+/* Header placed before a tagged allocation. The tag is a caller-owned string
+ * literal: it is stored by pointer and never copied, so tagging costs 16
+ * bytes per block and no malloc. */
+#define P4HEAP_TAG_MAGIC UINT64_C(0x5034484541505447) /* "P4HEAPT" */
+
+typedef struct {
+    uint64_t magic;
+    const char *tag;
+    size_t size;
+} p4heap_tag_block_t;
+
+/* Per-pool high-water peaks and allocation counters. These are the
+ * observability state; they live in internal RAM because they are tiny and
+ * read on the diagnostic path. */
+static size_t s_psram_high_water;
+static size_t s_internal_high_water;
+static size_t s_dma_high_water;
+static uint32_t s_alloc_count;
+static uint32_t s_free_count;
+static uint32_t s_alloc_failures;
+static size_t s_live_bytes;
+
+/* Per-subsystem peak table. Tags are pointers to string literals; the table
+ * is small and never grows. */
+static p4heap_tag_stat_t s_tags[P4HEAP_TAG_MAX];
+static size_t s_tag_count;
+static uint32_t s_tag_overflow;
+
+/** Bytes currently used in the pool selected by @p caps. */
+static size_t p4heap_pool_used(uint32_t caps)
+{
+    size_t total = heap_caps_get_total_size(caps);
+    size_t free = heap_caps_get_free_size(caps);
+
+    return (total > free) ? (total - free) : 0;
+}
+
+/** Raise the high-water peak for the pool(s) an allocation drew from. */
+static void p4heap_sample_high_water(uint32_t caps)
+{
+    if (caps & MALLOC_CAP_SPIRAM) {
+        size_t used = p4heap_pool_used(MALLOC_CAP_SPIRAM);
+        if (used > s_psram_high_water) {
+            s_psram_high_water = used;
+        }
+    }
+    if (caps & (MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)) {
+        size_t used_internal = p4heap_pool_used(MALLOC_CAP_INTERNAL);
+        if (used_internal > s_internal_high_water) {
+            s_internal_high_water = used_internal;
+        }
+        if (caps & MALLOC_CAP_DMA) {
+            size_t used_dma = p4heap_pool_used(MALLOC_CAP_DMA);
+            if (used_dma > s_dma_high_water) {
+                s_dma_high_water = used_dma;
+            }
+        }
+    }
+}
+
+/** Count a successful allocation and raise its pool peak. */
+static void p4heap_note_alloc(uint32_t caps, size_t size)
+{
+    s_alloc_count++;
+    s_live_bytes += size;
+    p4heap_sample_high_water(caps);
+}
+
+/** Move @p delta bytes into/out of a subsystem's live/peak accounting. */
+static void p4heap_tag_note(const char *tag, ptrdiff_t delta)
+{
+    int i;
+    int free_slot = -1;
+
+    if (tag == NULL) {
+        return;
+    }
+    for (i = 0; i < (int)P4HEAP_TAG_MAX; i++) {
+        if (s_tags[i].tag == tag) {
+            break;
+        }
+        if (s_tags[i].tag == NULL && free_slot < 0) {
+            free_slot = i;
+        }
+    }
+    if (i == (int)P4HEAP_TAG_MAX) {
+        if (free_slot < 0) {
+            s_tag_overflow++;
+            return;
+        }
+        s_tags[free_slot].tag = tag;
+        s_tag_count++;
+        i = free_slot;
+    }
+    if (delta >= 0) {
+        s_tags[i].live_bytes += (size_t)delta;
+        if (s_tags[i].live_bytes > s_tags[i].high_water) {
+            s_tags[i].high_water = s_tags[i].live_bytes;
+        }
+    } else {
+        size_t decrease = (size_t)(-delta);
+        if (s_tags[i].live_bytes >= decrease) {
+            s_tags[i].live_bytes -= decrease;
+        } else {
+            s_tags[i].live_bytes = 0;
+        }
+    }
+}
 
 void *p4heap_alloc_psram(size_t size)
 {
+    void *p;
+
     if (size == 0) {
         size = 1;
     }
-    return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    p = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (p == NULL) {
+        s_alloc_failures++;
+        return NULL;
+    }
+    p4heap_note_alloc(MALLOC_CAP_SPIRAM, size);
+    return p;
 }
 
 void *p4heap_calloc_psram(size_t n, size_t size)
 {
+    void *p;
+
     if (n == 0 || size == 0) {
         n = (n == 0) ? 1 : n;
         size = (size == 0) ? 1 : size;
     }
-    return heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (n > SIZE_MAX / size) {
+        s_alloc_failures++;
+        return NULL;
+    }
+    p = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (p == NULL) {
+        s_alloc_failures++;
+        return NULL;
+    }
+    p4heap_note_alloc(MALLOC_CAP_SPIRAM, n * size);
+    return p;
 }
 
 void *p4heap_alloc_any(size_t size)
@@ -38,11 +168,18 @@ void *p4heap_alloc_any(size_t size)
         size = 1;
     }
     p = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (p == NULL) {
-        /* Plain malloc is PSRAM-first under
-         * CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0; this only helps when the
-         * SPIRAM-explicit request raced another task. */
-        p = malloc(size);
+    if (p != NULL) {
+        p4heap_note_alloc(MALLOC_CAP_SPIRAM, size);
+        return p;
+    }
+    /* Plain malloc is PSRAM-first under
+     * CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0; this only helps when the
+     * SPIRAM-explicit request raced another task. */
+    p = malloc(size);
+    if (p != NULL) {
+        p4heap_note_alloc(MALLOC_CAP_INTERNAL, size);
+    } else {
+        s_alloc_failures++;
     }
     return p;
 }
@@ -55,55 +192,131 @@ void *p4heap_calloc_any(size_t n, size_t size)
         n = (n == 0) ? 1 : n;
         size = (size == 0) ? 1 : size;
     }
+    if (n > SIZE_MAX / size) {
+        s_alloc_failures++;
+        return NULL;
+    }
     p = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (p == NULL) {
-        p = calloc(n, size);
+    if (p != NULL) {
+        p4heap_note_alloc(MALLOC_CAP_SPIRAM, n * size);
+        return p;
+    }
+    p = calloc(n, size);
+    if (p != NULL) {
+        p4heap_note_alloc(MALLOC_CAP_INTERNAL, n * size);
+    } else {
+        s_alloc_failures++;
     }
     return p;
 }
 
 void *p4heap_alloc_dma(size_t size)
 {
+    void *p;
+
     if (size == 0) {
         size = 1;
     }
-    return heap_caps_malloc(size, MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+    p = heap_caps_malloc(size, MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+    if (p == NULL) {
+        s_alloc_failures++;
+        return NULL;
+    }
+    p4heap_note_alloc(MALLOC_CAP_DMA, size);
+    return p;
 }
 
 void *p4heap_calloc_dma(size_t n, size_t size)
 {
+    void *p;
+
     if (n == 0 || size == 0) {
         n = (n == 0) ? 1 : n;
         size = (size == 0) ? 1 : size;
     }
-    return heap_caps_calloc(n, size, MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+    if (n > SIZE_MAX / size) {
+        s_alloc_failures++;
+        return NULL;
+    }
+    p = heap_caps_calloc(n, size, MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+    if (p == NULL) {
+        s_alloc_failures++;
+        return NULL;
+    }
+    p4heap_note_alloc(MALLOC_CAP_DMA, n * size);
+    return p;
 }
 
 void *p4heap_alloc_dma_aligned(size_t align, size_t size)
 {
+    void *p;
+
     if (size == 0) {
         size = 1;
     }
     if (align < sizeof(void *)) {
         align = sizeof(void *);
     }
-    return heap_caps_aligned_alloc(align, size, MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+    p = heap_caps_aligned_alloc(align, size, MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+    if (p == NULL) {
+        s_alloc_failures++;
+        return NULL;
+    }
+    p4heap_note_alloc(MALLOC_CAP_DMA, size);
+    return p;
 }
 
 void *p4heap_realloc_psram(void *ptr, size_t size)
 {
-    if (size == 0) {
-        size = 1;
-    }
-    return heap_caps_realloc(ptr, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-}
-
-void *p4heap_realloc_any(void *ptr, size_t size)
-{
+    p4heap_tag_block_t *header;
+    size_t old = 0;
     void *out;
 
     if (size == 0) {
         size = 1;
+    }
+    if (ptr != NULL) {
+        header = (p4heap_tag_block_t *)ptr - 1;
+        if (header->magic == P4HEAP_TAG_MAGIC) {
+            /* Tagged blocks must keep their subsystem accounting. */
+            return p4heap_realloc_tagged(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                         header->tag, ptr, size);
+        }
+        old = heap_caps_get_allocated_size(ptr);
+    }
+    out = heap_caps_realloc(ptr, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (out == NULL) {
+        s_alloc_failures++;
+        return NULL;
+    }
+    s_alloc_count++;
+    s_free_count++;
+    if (s_live_bytes >= old) {
+        s_live_bytes -= old;
+    } else {
+        s_live_bytes = 0;
+    }
+    s_live_bytes += size;
+    p4heap_sample_high_water(MALLOC_CAP_SPIRAM);
+    return out;
+}
+
+void *p4heap_realloc_any(void *ptr, size_t size)
+{
+    p4heap_tag_block_t *header;
+    size_t old = 0;
+    void *out;
+
+    if (size == 0) {
+        size = 1;
+    }
+    if (ptr != NULL) {
+        header = (p4heap_tag_block_t *)ptr - 1;
+        if (header->magic == P4HEAP_TAG_MAGIC) {
+            return p4heap_realloc_tagged(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                         header->tag, ptr, size);
+        }
+        old = heap_caps_get_allocated_size(ptr);
     }
     out = heap_caps_realloc(ptr, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (out == NULL && ptr != NULL) {
@@ -113,6 +326,19 @@ void *p4heap_realloc_any(void *ptr, size_t size)
     } else if (out == NULL) {
         out = realloc(NULL, size);
     }
+    if (out == NULL) {
+        s_alloc_failures++;
+        return NULL;
+    }
+    s_alloc_count++;
+    s_free_count++;
+    if (s_live_bytes >= old) {
+        s_live_bytes -= old;
+    } else {
+        s_live_bytes = 0;
+    }
+    s_live_bytes += size;
+    p4heap_sample_high_water(MALLOC_CAP_SPIRAM);
     return out;
 }
 
@@ -134,6 +360,31 @@ char *p4heap_strdup_psram(const char *s)
 
 void p4heap_free(void *ptr)
 {
+    p4heap_tag_block_t *header;
+    size_t block;
+
+    if (ptr == NULL) {
+        return;
+    }
+    header = (p4heap_tag_block_t *)ptr - 1;
+    if (header->magic == P4HEAP_TAG_MAGIC) {
+        p4heap_tag_note(header->tag, -(ptrdiff_t)header->size);
+        s_free_count++;
+        if (s_live_bytes >= header->size) {
+            s_live_bytes -= header->size;
+        } else {
+            s_live_bytes = 0;
+        }
+        heap_caps_free(header);
+        return;
+    }
+    block = heap_caps_get_allocated_size(ptr);
+    s_free_count++;
+    if (s_live_bytes >= block) {
+        s_live_bytes -= block;
+    } else {
+        s_live_bytes = 0;
+    }
     heap_caps_free(ptr);
 }
 
@@ -149,7 +400,7 @@ size_t p4heap_dma_largest(void)
 
 bool p4heap_dma_ready(size_t need)
 {
-    return p4heap_dma_largest() >= need;
+    return p4heap_ready(MALLOC_CAP_DMA | MALLOC_CAP_8BIT, need);
 }
 
 size_t p4heap_internal_largest(void)
@@ -157,61 +408,192 @@ size_t p4heap_internal_largest(void)
     return heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
 }
 
-/* ========================================================================
- * GRACEFUL DEGRADATION CASCADE (MS-DOS-inspired memory fallback chain)
- * ========================================================================
- *
- * When a critical allocation fails, the cascade walks through progressively
- * less-preferred memory pools instead of returning NULL immediately:
- *
- *   1. PSRAM      — preferred bulk pool, largest available
- *   2. Internal   — fallback when PSRAM is exhausted (loses bulk capacity)
- *   3. DMA-capable — last resort for small control blocks (preserves DMA)
- *
- * Each step logs a warning so the operator can see the degradation in the
- * debug log. Returns NULL only if every pool failed.
- */
-
-void *p4heap_alloc_cascade(size_t size, uint32_t *pool_out)
+size_t p4heap_internal_free(void)
 {
-    void *p;
-    uint32_t pool = 0;
+    return heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+}
+
+size_t p4heap_internal_total(void)
+{
+    return heap_caps_get_total_size(MALLOC_CAP_INTERNAL);
+}
+
+size_t p4heap_internal_min_free(void)
+{
+    return heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+}
+
+size_t p4heap_psram_free(void)
+{
+    return heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+}
+
+size_t p4heap_psram_largest(void)
+{
+    return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+}
+
+size_t p4heap_psram_total(void)
+{
+    return heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
+}
+
+bool p4heap_ready(uint32_t caps, size_t need)
+{
+    return heap_caps_get_largest_free_block(caps) >= need;
+}
+
+void p4heap_report(p4heap_report_t *out)
+{
+    if (out == NULL) {
+        return;
+    }
+    memset(out, 0, sizeof(*out));
+    out->psram_free = p4heap_psram_free();
+    out->psram_total = p4heap_psram_total();
+    out->psram_largest = p4heap_psram_largest();
+    out->psram_high_water = s_psram_high_water;
+    out->internal_free = p4heap_internal_free();
+    out->internal_total = p4heap_internal_total();
+    out->internal_largest = p4heap_internal_largest();
+    out->internal_min_free = p4heap_internal_min_free();
+    out->internal_high_water = s_internal_high_water;
+    out->dma_free = p4heap_dma_free();
+    out->dma_largest = p4heap_dma_largest();
+    out->dma_high_water = s_dma_high_water;
+    out->alloc_count = s_alloc_count;
+    out->free_count = s_free_count;
+    out->alloc_failures = s_alloc_failures;
+    out->live_bytes = s_live_bytes;
+    out->leaked_estimate = s_live_bytes;
+}
+
+void p4heap_high_water_reset(void)
+{
+    int i;
+
+    s_psram_high_water = 0;
+    s_internal_high_water = 0;
+    s_dma_high_water = 0;
+    for (i = 0; i < (int)P4HEAP_TAG_MAX; i++) {
+        s_tags[i].high_water = 0;
+    }
+}
+
+const p4heap_tag_stat_t *p4heap_tag_stats(size_t *count)
+{
+    if (count != NULL) {
+        *count = s_tag_count;
+    }
+    return s_tags;
+}
+
+static void *p4heap_alloc_tagged_internal(uint32_t caps, const char *tag,
+                                           size_t size, bool zero)
+{
+    p4heap_tag_block_t *header;
+    void *base;
 
     if (size == 0) {
         size = 1;
     }
-
-    /* Step 1: PSRAM (preferred). */
-    p = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (p != NULL) {
-        pool = MALLOC_CAP_SPIRAM;
-        goto done;
+    base = heap_caps_malloc(size + sizeof(*header), caps | MALLOC_CAP_8BIT);
+    if (base == NULL) {
+        s_alloc_failures++;
+        return NULL;
     }
-
-    /* Step 2: Internal RAM (PSRAM exhausted). */
-    p = heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (p != NULL) {
-        pool = MALLOC_CAP_INTERNAL;
-        ESP_LOGW("p4heap",
-                 "cascade: PSRAM exhausted, fell back to internal RAM (%u bytes)", (unsigned)size);
-        goto done;
+    header = (p4heap_tag_block_t *)base;
+    header->magic = P4HEAP_TAG_MAGIC;
+    header->tag = tag;
+    header->size = size;
+    if (zero) {
+        memset((uint8_t *)base + sizeof(*header), 0, size);
     }
+    p4heap_note_alloc(caps, size);
+    p4heap_tag_note(tag, (ptrdiff_t)size);
+    return (uint8_t *)base + sizeof(*header);
+}
 
-    /* Step 3: DMA-capable (last resort for small blocks). */
-    p = heap_caps_malloc(size, MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
-    if (p != NULL) {
-        pool = MALLOC_CAP_DMA;
-        ESP_LOGW("p4heap",
-                 "cascade: internal RAM exhausted, fell back to DMA pool (%u bytes)", (unsigned)size);
-        goto done;
+void *p4heap_alloc_tagged(uint32_t caps, const char *tag, size_t size)
+{
+    return p4heap_alloc_tagged_internal(caps, tag, size, false);
+}
+
+void *p4heap_calloc_tagged(uint32_t caps, const char *tag, size_t n, size_t size)
+{
+    if (n == 0 || size == 0) {
+        n = (n == 0) ? 1 : n;
+        size = (size == 0) ? 1 : size;
     }
-
-    ESP_LOGE("p4heap",
-             "cascade: all memory pools exhausted for %u bytes", (unsigned)size);
-
-done:
-    if (pool_out != NULL) {
-        *pool_out = pool;
+    if (n > SIZE_MAX / size) {
+        s_alloc_failures++;
+        return NULL;
     }
-    return p;
+    return p4heap_alloc_tagged_internal(caps, tag, n * size, true);
+}
+
+void *p4heap_realloc_tagged(uint32_t caps, const char *tag, void *ptr, size_t size)
+{
+    p4heap_tag_block_t *header;
+    size_t old = 0;
+    void *out;
+
+    if (size == 0) {
+        p4heap_free(ptr);
+        return NULL;
+    }
+    if (ptr != NULL) {
+        header = (p4heap_tag_block_t *)ptr - 1;
+        if (header->magic == P4HEAP_TAG_MAGIC) {
+            old = header->size;
+        }
+    }
+    out = p4heap_alloc_tagged_internal(caps, tag, size, false);
+    if (out == NULL) {
+        return NULL;
+    }
+    if (ptr != NULL) {
+        size_t copy = (old < size) ? old : size;
+        memcpy(out, ptr, copy);
+        p4heap_free(ptr);
+    }
+    return out;
+}
+
+/* Configured PSRAM ceilings summed by the boot budget check. The set is the
+ * worst-case concurrent bulk footprint; counts (browser slots, modal tables)
+ * are covered by their owning component's own budget, not here. */
+static const p4heap_ceiling_t s_default_ceilings[] = {
+    { "transcript", P4_CONFIG_TRANSCRIPT_BYTES },
+    { "transcript_recolor", P4_CONFIG_TRANSCRIPT_RECOLOR_BYTES },
+    { "transcript_work", P4_CONFIG_TRANSCRIPT_WORK_BYTES },
+    { "dom_arena", P4_CONFIG_DOM_ARENA_LIMIT_BYTES },
+    { "spell_dict", P4_CONFIG_SPELL_MAX_BYTES },
+    { "image_max", P4_CONFIG_IMAGE_MAX_BYTES },
+    { "http_body", P4_CONFIG_HTTP_MAX_BODY_BYTES },
+    { "html_render", P4_CONFIG_HTML_RENDER_MAX_BYTES },
+    { "async_transcript", P4_CONFIG_ASYNC_TRANSCRIPT_BYTES },
+};
+
+bool p4heap_boot_budget_check(p4heap_boot_budget_t *out)
+{
+    size_t sum = 0;
+    size_t total;
+    size_t i;
+
+    if (out != NULL) {
+        memset(out, 0, sizeof(*out));
+    }
+    for (i = 0; i < sizeof(s_default_ceilings) / sizeof(s_default_ceilings[0]); i++) {
+        sum += s_default_ceilings[i].bytes;
+    }
+    total = p4heap_psram_total();
+    if (out != NULL) {
+        out->configured_bytes = sum;
+        out->psram_total = total;
+        out->psram_free = p4heap_psram_free();
+        out->headroom = (total > sum) ? (total - sum) : 0;
+        out->over_budget = (sum > total);
+    }
+    return sum <= total;
 }

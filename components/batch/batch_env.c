@@ -1700,6 +1700,9 @@ bool batch_env_pool_init(void)
     if (s_shell_env_vars == NULL) {
         return false;
     }
+    if (s_bg_ctx == NULL) {
+        return false;
+    }
     memset(s_shell_env_vars, 0, SHELL_POOL_BYTES);
     return true;
 }

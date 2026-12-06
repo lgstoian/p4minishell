@@ -36,14 +36,23 @@ typedef struct {
     int sb_head;
 } ws_pane_t;
 
-static ws_pane_t s_panes[P4_CONFIG_WS_PANE_MAX];
+static ws_pane_t *s_panes = NULL;   /**< Lazily allocated PSRAM pane table. */
 static int s_pane_count = 0;
 static int s_focus_index = -1;
+
+/** Allocate the pane table on first use (PSRAM, never .bss). */
+static ws_pane_t *panes_ensure(void)
+{
+    if (s_panes == NULL) {
+        s_panes = p4heap_calloc_psram(P4_CONFIG_WS_PANE_MAX, sizeof(ws_pane_t));
+    }
+    return s_panes;
+}
 
 static ws_pane_t *pane_find(const char *name)
 {
     int i;
-    if (name == NULL) return NULL;
+    if (name == NULL || s_panes == NULL) return NULL;
     for (i = 0; i < P4_CONFIG_WS_PANE_MAX; i++) {
         if (s_panes[i].used && strcmp(s_panes[i].name, name) == 0) {
             return &s_panes[i];
@@ -55,6 +64,7 @@ static ws_pane_t *pane_find(const char *name)
 static ws_pane_t *pane_free_slot(void)
 {
     int i;
+    if (s_panes == NULL) return NULL;
     for (i = 0; i < P4_CONFIG_WS_PANE_MAX; i++) {
         if (!s_panes[i].used) return &s_panes[i];
     }
@@ -82,6 +92,7 @@ bool tui_pane_add(const char *name, int x, int y, int w, int h, const char *titl
     if (strlen(name) >= P4_CONFIG_WS_PANE_NAME_BYTES) return false;
     if (w < 3 || h < 3) return false;
     if (x < 1 || y < 1 || x + w - 1 > tui_get_cols() || y + h - 1 > tui_get_rows()) return false;
+    if (panes_ensure() == NULL) return false;
     if (pane_find(name) != NULL) return false;
 
     p = pane_free_slot();
@@ -149,7 +160,7 @@ bool tui_pane_focus(const char *name)
 bool tui_pane_cycle(void)
 {
     int i;
-    if (s_pane_count == 0) return false;
+    if (s_pane_count == 0 || s_panes == NULL) return false;
     for (i = 1; i <= P4_CONFIG_WS_PANE_MAX; i++) {
         int idx = (s_focus_index + i) % P4_CONFIG_WS_PANE_MAX;
         if (idx < 0) idx += P4_CONFIG_WS_PANE_MAX;
@@ -223,7 +234,7 @@ int tui_pane_count(void) { return s_pane_count; }
 bool tui_pane_get_name(int index, char *buf, size_t buf_size)
 {
     int i, n = 0;
-    if (buf == NULL || buf_size == 0) return false;
+    if (buf == NULL || buf_size == 0 || s_panes == NULL) return false;
     for (i = 0; i < P4_CONFIG_WS_PANE_MAX; i++) {
         if (s_panes[i].used) {
             if (n == index) {
@@ -238,7 +249,7 @@ bool tui_pane_get_name(int index, char *buf, size_t buf_size)
 
 int tui_pane_get_focus(void)
 {
-    if (s_focus_index < 0) return -1;
+    if (s_focus_index < 0 || s_panes == NULL) return -1;
     if (!s_panes[s_focus_index].used) return -1;
     return s_focus_index;
 }
@@ -277,6 +288,7 @@ bool tui_pane_clear(const char *name)
 void tui_pane_render(void)
 {
     int i, j;
+    if (s_panes == NULL) return;
     for (i = 0; i < P4_CONFIG_WS_PANE_MAX; i++) {
         ws_pane_t *p = &s_panes[i];
         if (!p->used || p->hidden) continue;
@@ -973,10 +985,12 @@ static ws_scroll_t *scroll_regions_ensure(void)
 void tui_workspace_reset(void)
 {
     int i;
-    for (i = 0; i < P4_CONFIG_WS_PANE_MAX; i++) {
-        pane_free_scrollback(&s_panes[i]);
+    if (s_panes != NULL) {
+        for (i = 0; i < P4_CONFIG_WS_PANE_MAX; i++) {
+            pane_free_scrollback(&s_panes[i]);
+        }
+        memset(s_panes, 0, P4_CONFIG_WS_PANE_MAX * sizeof(*s_panes));
     }
-    memset(s_panes, 0, sizeof(s_panes));
     s_pane_count = 0;
     s_focus_index = -1;
     if (s_widgets != NULL) {

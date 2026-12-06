@@ -663,11 +663,16 @@ windows:
     type: int
     description: "Maximum frames in one video playback manifest (P4_CONFIG_VIDEO_MAX_FRAMES)"
     range: "1..4096"
-  video_frame_budget:
+  video_frame_limit:
     value: 4096
     type: int
-    description: "Per-frame decoded byte budget for video playback (P4_CONFIG_VIDEO_FRAME_BUDGET)"
+    description: "Maximum frames played from one video manifest (P4_CONFIG_VIDEO_FRAME_LIMIT)"
     range: "512..65536"
+  video_frame_bytes:
+    value: 1048576
+    type: int
+    description: "Per-frame encoded byte cap for video playback (P4_CONFIG_VIDEO_FRAME_BYTES)"
+    range: "4096..4194304"
   video_gfx_max_w:
     value: 320
     type: int
@@ -2175,8 +2180,13 @@ batch_env:
   himem_job_quota_bytes:
     value: 1048576
     type: size_t
-    description: "Himem bytes one background job may hold at once (foreground uncapped)"
+    description: "Himem bytes one background job may hold at once"
     range: "0..16777216"
+  himem_total_budget_bytes:
+    value: 8388608
+    type: size_t
+    description: "Global himem budget shared by the foreground and every job (P4_CONFIG_HIMEM_TOTAL_BUDGET_BYTES)"
+    range: "0..33554432"
   alias_max:
     value: 32
     type: size_t

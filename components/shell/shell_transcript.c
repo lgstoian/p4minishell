@@ -144,8 +144,11 @@ static void shell_redirect_capture_add(const char *text, size_t len);
  */
 static bool shell_transcript_ensure(void)
 {
+    bool created_mutex = false;
+
     if (s_transcript_buf_lock == NULL) {
         s_transcript_buf_lock = xSemaphoreCreateRecursiveMutex();
+        created_mutex = (s_transcript_buf_lock != NULL);
     }
     if (s_transcript == NULL) {
         s_transcript = p4heap_alloc_psram(SHELL_TRANSCRIPT_BYTES);
@@ -157,6 +160,26 @@ static bool shell_transcript_ensure(void)
         s_clipboard = p4heap_alloc_psram(SHELL_CLIPBOARD_BYTES);
     }
     if (s_transcript == NULL || s_transcript_ansi == NULL || s_clipboard == NULL) {
+        /* All-or-nothing: a half-initialized model would make every append
+         * dereference a NULL buffer. Roll back whatever this call allocated
+         * (and the mutex, when this call created it) so a later retry starts
+         * clean and no partial block leaks. */
+        if (s_transcript != NULL) {
+            p4heap_free(s_transcript);
+            s_transcript = NULL;
+        }
+        if (s_transcript_ansi != NULL) {
+            p4heap_free(s_transcript_ansi);
+            s_transcript_ansi = NULL;
+        }
+        if (s_clipboard != NULL) {
+            p4heap_free(s_clipboard);
+            s_clipboard = NULL;
+        }
+        if (created_mutex && s_transcript_buf_lock != NULL) {
+            vSemaphoreDelete(s_transcript_buf_lock);
+            s_transcript_buf_lock = NULL;
+        }
         return false;
     }
     return true;

@@ -277,7 +277,9 @@ void *app_alloc(size_t size)
         if (block != NULL) {
             return block;
         }
-        /* PSRAM absent or exhausted: fall back to the internal heap. */
+        /* PSRAM absent or exhausted: plain malloc is PSRAM-first under
+         * CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0, with the internal reserve
+         * pool kept for DMA/internal-required allocations. */
     }
     return malloc(size);
 }

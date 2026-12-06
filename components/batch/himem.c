@@ -34,6 +34,14 @@
 #include "storage_path.h"
 #include "strutil.h"
 
+/* Proposed config macro (add to p4minishell_config.h/.yaml): global himem
+ * ceiling shared by the foreground and every background job. The default
+ * keeps the existing 16-handle table (16 x 4 MB = 64 MB) from exceeding the
+ * 32 MB PSRAM pool. */
+#ifndef P4_CONFIG_HIMEM_TOTAL_BUDGET_BYTES
+#define P4_CONFIG_HIMEM_TOTAL_BUDGET_BYTES (8 * 1024 * 1024)
+#endif
+
 #ifndef HIMEM_TAG
 #define HIMEM_TAG "himem"
 #endif
@@ -52,6 +60,9 @@ typedef struct {
  * (32 KB contiguous) and the Wi-Fi task (12 KB) need. */
 static himem_block_t *s_himem = NULL;
 static size_t *s_himem_slot_bytes = NULL;
+/* Global ceiling across foreground + every job, plus its high-water peak. */
+static size_t s_himem_total_bytes = 0;
+static size_t s_himem_high_water = 0;
 
 /** Ensure the tables exist (PSRAM). False when out of memory. */
 static bool himem_ensure_tables(void)
@@ -66,6 +77,10 @@ static bool himem_ensure_tables(void)
         s_himem_slot_bytes = p4heap_calloc_psram((size_t)1 + (size_t)P4_CONFIG_BG_TASKS,
                                                  sizeof(*s_himem_slot_bytes));
         if (s_himem_slot_bytes == NULL) {
+            /* All-or-nothing: do not leave a handle table without its
+             * per-slot accounting (a later alloc would dereference NULL). */
+            p4heap_free(s_himem);
+            s_himem = NULL;
             return false;
         }
     }
@@ -103,9 +118,15 @@ int himem_alloc(size_t size, int slot)
         s_himem_slot_bytes[slot] + size > (size_t)P4_CONFIG_HIMEM_JOB_QUOTA_BYTES) {
         return -1;
     }
+    /* Global ceiling shared by the foreground and all jobs: the handle table
+     * alone (16 x 4 MB) would otherwise exceed the 32 MB PSRAM pool. */
+    if (s_himem_total_bytes + size > (size_t)P4_CONFIG_HIMEM_TOTAL_BUDGET_BYTES) {
+        return -1;
+    }
     for (h = 0; h < (int)P4_CONFIG_HIMEM_HANDLES; h++) {
         if (!s_himem[h].used) {
-            s_himem[h].ptr = p4heap_calloc_psram(1, size);
+            s_himem[h].ptr = p4heap_calloc_tagged(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                                  "himem", 1, size);
             if (s_himem[h].ptr == NULL) {
                 return -1;
             }
@@ -113,9 +134,13 @@ int himem_alloc(size_t size, int slot)
             s_himem[h].size = size;
             s_himem[h].owner_slot = slot;
             s_himem[h].lock = 0;
-            /* Foreground holdings are uncapped but still tracked, so
-             * `himem info` accounts every byte. */
+            /* Foreground holdings are capped by the global budget too, but
+             * still tracked per slot so `himem info` accounts every byte. */
             s_himem_slot_bytes[slot] += size;
+            s_himem_total_bytes += size;
+            if (s_himem_total_bytes > s_himem_high_water) {
+                s_himem_high_water = s_himem_total_bytes;
+            }
             return h;
         }
     }
@@ -134,6 +159,7 @@ esp_err_t himem_free(int h, int slot)
         return ESP_ERR_INVALID_STATE;
     }
     s_himem_slot_bytes[s_himem[h].owner_slot] -= s_himem[h].size;
+    s_himem_total_bytes -= s_himem[h].size;
     p4heap_free(s_himem[h].ptr);
     memset(&s_himem[h], 0, sizeof(s_himem[h]));
     return ESP_OK;
@@ -241,6 +267,7 @@ void himem_free_owned(int slot)
     for (h = 0; h < (int)P4_CONFIG_HIMEM_HANDLES; h++) {
         if (s_himem[h].used && s_himem[h].owner_slot == slot) {
             s_himem_slot_bytes[slot] -= s_himem[h].size;
+            s_himem_total_bytes -= s_himem[h].size;
             p4heap_free(s_himem[h].ptr);
             memset(&s_himem[h], 0, sizeof(s_himem[h]));
         }
@@ -441,6 +468,8 @@ static void himem_cmd_info(void)
     }
     shell_print_field("handles", "%d/%d used", used, P4_CONFIG_HIMEM_HANDLES);
     shell_print_field("bytes", "%u total", (unsigned)bytes);
+    shell_print_field("total_budget", "%u bytes", (unsigned)P4_CONFIG_HIMEM_TOTAL_BUDGET_BYTES);
+    shell_print_field("high_water", "%u bytes", (unsigned)s_himem_high_water);
     shell_print_field("job quota", "%u bytes/job", (unsigned)P4_CONFIG_HIMEM_JOB_QUOTA_BYTES);
     batch_set_errorlevel(0);
 }
@@ -478,9 +507,9 @@ void shell_command_himem(int argc, char **argv)
         }
         h = himem_alloc((size_t)bytes, slot);
         if (h < 0) {
-            shell_print_error("himem: alloc failed (%u bytes%s)",
-                              (unsigned)bytes,
-                              slot > 0 ? ", job quota or table full" : ", table full or no PSRAM");
+            shell_print_error("himem: alloc failed (%u bytes%s)", (unsigned)bytes,
+                              slot > 0 ? ", job or total budget/table full"
+                                       : ", total budget or table full");
             batch_set_errorlevel(1);
             return;
         }

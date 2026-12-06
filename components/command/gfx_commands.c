@@ -149,22 +149,24 @@ static gfx_surface_t s_gfx_spr[GFX_SPR_SLOTS];
 
 /* Additive toolkit state: named tilemaps, one bounded particle emitter and
  * layer descriptors over borrowed sprite slots. The descriptor tables are
- * bulk data too: allocate them lazily from PSRAM (p4heap's any-pool prefers
- * SPIRAM and falls back to malloc) instead of reserving internal DRAM for
- * the life of the process. NULL means out of memory; the verbs report an
- * error and degrade instead of dereferencing it. */
+ * bulk data too: allocate them lazily from PSRAM (never internal DRAM, which
+ * the DMA consumers need) and tag them so `os mem`/the report can show the
+ * subsystem peak. NULL means out of memory; the verbs report an error and
+ * degrade instead of dereferencing it. */
 static gfx_tilemap_t *s_gfx_tilemaps_store;
 static gfx_layer_t *s_gfx_layers_store;
 
 static bool gfx_toolkit_ensure(void)
 {
     if (s_gfx_tilemaps_store == NULL) {
-        s_gfx_tilemaps_store = p4heap_calloc_any(GFX_TILEMAP_SLOTS,
-                                                sizeof(*s_gfx_tilemaps_store));
+        s_gfx_tilemaps_store = p4heap_calloc_tagged(
+            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, "gfx",
+            GFX_TILEMAP_SLOTS, sizeof(*s_gfx_tilemaps_store));
     }
     if (s_gfx_layers_store == NULL) {
-        s_gfx_layers_store = p4heap_calloc_any(GFX_LAYER_SLOTS,
-                                              sizeof(*s_gfx_layers_store));
+        s_gfx_layers_store = p4heap_calloc_tagged(
+            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, "gfx",
+            GFX_LAYER_SLOTS, sizeof(*s_gfx_layers_store));
     }
     return s_gfx_tilemaps_store != NULL && s_gfx_layers_store != NULL;
 }
@@ -181,7 +183,8 @@ static gfx_emitter_t *s_gfx_particles;
 static gfx_emitter_t *particles_ensure(void)
 {
     if (s_gfx_particles == NULL) {
-        s_gfx_particles = p4heap_calloc_any(1, sizeof(*s_gfx_particles));
+        s_gfx_particles = p4heap_calloc_tagged(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                               "gfx", 1, sizeof(*s_gfx_particles));
     }
     return s_gfx_particles;
 }
@@ -255,6 +258,21 @@ static void gfx_toolkit_state_free(void)
     }
     if (s_gfx_particles != NULL) {
         gfx_emitter_reset(s_gfx_particles, 0);
+    }
+    /* The descriptor tables and the emitter are bulk PSRAM state owned by
+     * the toolkit; free them with their contents so `gfx close` leaves no
+     * allocation behind (a later `gfx` session re-creates them lazily). */
+    if (s_gfx_tilemaps_store != NULL) {
+        p4heap_free(s_gfx_tilemaps_store);
+        s_gfx_tilemaps_store = NULL;
+    }
+    if (s_gfx_layers_store != NULL) {
+        p4heap_free(s_gfx_layers_store);
+        s_gfx_layers_store = NULL;
+    }
+    if (s_gfx_particles != NULL) {
+        p4heap_free(s_gfx_particles);
+        s_gfx_particles = NULL;
     }
 }
 

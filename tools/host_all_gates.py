@@ -273,6 +273,12 @@ GATES: Tuple[Gate, ...] = (
     Gate("gfx", "gfx toolkit wiring", ("gfx_toolkit_test.py", "--host"), "host"),
     Gate("gfx_canary", "gfx toolkit canary",
          ("gfx_toolkit_test.py", "--self-test"), "selftest"),
+    Gate("mem", "p4heap alloc/free + observability",
+         ("host_mem_gate.py", "--check"), "host",
+         "real p4heap.c: alloc/free balance, high-water reset, cap report, "
+         "tagged peaks, boot budget and readiness probes"),
+    Gate("mem_canary", "p4heap gate canary",
+         ("host_mem_gate.py", "--self-test"), "selftest"),
     Gate("apps", "reference apps fixtures", ("host_apps_gate.py", "--check"), "host"),
     Gate("apps_canary", "reference apps canary",
          ("host_apps_gate.py", "--self-test"), "selftest"),

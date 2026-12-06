@@ -4999,10 +4999,14 @@ void shell_command_about(void)
 
 void shell_command_mem(void)
 {
-    size_t free_heap = heap_caps_get_free_size(MALLOC_CAP_8BIT);
-    size_t total_heap = heap_caps_get_total_size(MALLOC_CAP_8BIT);
+    /* One report, two renderers: `mem` and `os mem` read the same p4heap
+     * snapshot, so the human and machine surfaces can never disagree on a
+     * pool. `mem.heap` stays the whole-heap figure (internal + PSRAM). */
+    p4heap_report_t rep;
+    p4heap_report(&rep);
+    size_t free_heap = rep.internal_free + rep.psram_free;
+    size_t total_heap = rep.internal_total + rep.psram_total;
     size_t min_free = heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT);
-    size_t free_internal = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     uint32_t task_count = uxTaskGetNumberOfTasks();
     unsigned int heap_pct = (unsigned int)(total_heap > 0 ? (free_heap * 100 / total_heap) : 0);
 
@@ -5014,22 +5018,31 @@ void shell_command_mem(void)
         shell_transcript_appendf_ansi(SH_OK "%u%%" SH_RST ")\n", heap_pct);
     }
     shell_transcript_appendf_ansi("  " SH_LBL "mem.heap_min:" SH_RST " %u bytes\n", (unsigned int)min_free);
-    shell_transcript_appendf_ansi("  " SH_LBL "mem.internal:" SH_RST " %u bytes free\n", (unsigned int)free_internal);
+    shell_transcript_appendf_ansi("  " SH_LBL "mem.internal:" SH_RST " %u bytes free\n",
+                             (unsigned int)rep.internal_free);
+    shell_transcript_appendf_ansi("  " SH_LBL "mem.internal.largest:" SH_RST " %u bytes\n",
+                             (unsigned int)rep.internal_largest);
+    shell_transcript_appendf_ansi("  " SH_LBL "mem.internal.high:" SH_RST " %u bytes\n",
+                             (unsigned int)rep.internal_high_water);
     /* DMA pool detail (bugs.md F23): `mem.internal` includes non-DMA RAM,
      * so hardware consumers (esp-aes descriptors, SDMMC bounce) go by
      * `mem.dma.largest` — one contiguous DMA block is what they allocate. */
     shell_transcript_appendf_ansi("  " SH_LBL "mem.dma.free:" SH_RST " %u bytes\n",
-                             (unsigned int)p4heap_dma_free());
+                             (unsigned int)rep.dma_free);
     shell_transcript_appendf_ansi("  " SH_LBL "mem.dma.largest:" SH_RST " %u bytes\n",
-                             (unsigned int)p4heap_dma_largest());
-    shell_transcript_appendf_ansi("  " SH_LBL "mem.internal.largest:" SH_RST " %u bytes\n",
-                             (unsigned int)p4heap_internal_largest());
+                             (unsigned int)rep.dma_largest);
+    shell_transcript_appendf_ansi("  " SH_LBL "mem.dma.high:" SH_RST " %u bytes\n",
+                             (unsigned int)rep.dma_high_water);
     shell_transcript_appendf_ansi("  " SH_LBL "mem.tasks:" SH_RST " %" PRIu32 "\n", task_count);
 #if CONFIG_SPIRAM
     shell_transcript_appendf_ansi("  " SH_LBL "mem.psram.free:" SH_RST " %u bytes\n",
-                             (unsigned int)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+                             (unsigned int)rep.psram_free);
     shell_transcript_appendf_ansi("  " SH_LBL "mem.psram.total:" SH_RST " %u bytes\n",
-                             (unsigned int)heap_caps_get_total_size(MALLOC_CAP_SPIRAM));
+                             (unsigned int)rep.psram_total);
+    shell_transcript_appendf_ansi("  " SH_LBL "mem.psram.largest:" SH_RST " %u bytes\n",
+                             (unsigned int)rep.psram_largest);
+    shell_transcript_appendf_ansi("  " SH_LBL "mem.psram.high:" SH_RST " %u bytes\n",
+                             (unsigned int)rep.psram_high_water);
 #else
     shell_transcript_appendf_ansi("  " SH_LBL "mem.psram:" SH_RST " " SH_MUTE "disabled" SH_RST "\n");
 #endif

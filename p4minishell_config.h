@@ -855,7 +855,8 @@
  * decoder and the existing gfx/TUI surfaces. Fallbacks in video_core.c keep
  * older builds working; these are the release values. */
 #define P4_CONFIG_VIDEO_MAX_FRAMES               256
-#define P4_CONFIG_VIDEO_FRAME_BUDGET             4096
+#define P4_CONFIG_VIDEO_FRAME_LIMIT              4096
+#define P4_CONFIG_VIDEO_FRAME_BYTES             (1024 * 1024)
 #define P4_CONFIG_VIDEO_GFX_MAX_W                320
 #define P4_CONFIG_VIDEO_GFX_MAX_H                240
 #define P4_CONFIG_VIDEO_TUI_COLS                 78
@@ -1912,11 +1913,15 @@
 /** Largest single `himem` block (keeps one staging buffer bounded). */
 #define P4_CONFIG_HIMEM_MAX_BYTES            (4 * 1024 * 1024)
 
-/** `himem` bytes one background job may hold at once (foreground uncapped).
- *  Together with per-job handle ownership (freed automatically at job exit)
- *  this is the memory side of process isolation: no job can starve the
- *  shell, and no job leaks blocks (no TSRs). */
+/** `himem` bytes one background job may hold at once. Together with per-job
+ *  handle ownership (freed automatically at job exit) this is the memory side
+ *  of process isolation: no job can starve the shell, and no job leaks blocks
+ *  (no TSRs). */
 #define P4_CONFIG_HIMEM_JOB_QUOTA_BYTES      (1 * 1024 * 1024)
+
+/** Global `himem` budget shared by the foreground and every job. Without it
+ *  16 handles x P4_CONFIG_HIMEM_MAX_BYTES could exceed PSRAM. */
+#define P4_CONFIG_HIMEM_TOTAL_BUDGET_BYTES    (8 * 1024 * 1024)
 
 /* ========================================================================
  * BATCH SYNCHRONIZATION (lock/unlock named mutexes, signal/wait events)

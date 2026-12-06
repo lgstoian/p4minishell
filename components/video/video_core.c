@@ -28,7 +28,7 @@ void video_options_default(video_options_t *out)
     out->loop = false;
     out->tui = false;
     out->bare = false;
-    out->frame_budget = P4_CONFIG_VIDEO_FRAME_BUDGET;
+    out->frame_budget = P4_CONFIG_VIDEO_FRAME_LIMIT;
     out->vga = false;
 }
 
@@ -190,7 +190,7 @@ bool video_budget_ok(const video_cursor_t *cursor)
         cursor->count <= 0) {
         return false;
     }
-    return cursor->frames_played < P4_CONFIG_VIDEO_FRAME_BUDGET;
+    return cursor->frames_played < P4_CONFIG_VIDEO_FRAME_LIMIT;
 }
 
 void video_cursor_begin(video_cursor_t *cursor, int count, int fps)

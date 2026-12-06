@@ -9,9 +9,12 @@
  * The shared allocation policy, exposed as a single set of helpers:
  *
  *   - Blocks of `P4_CONFIG_APPLIB_PSRAM_THRESHOLD_BYTES` or more are taken
- *     from PSRAM when available (heap_caps SPIRAM), falling back to the
- *     internal heap when PSRAM is absent or exhausted.
- *   - Smaller blocks use the internal heap.
+ *     from PSRAM (`MALLOC_CAP_SPIRAM`); when PSRAM is absent or exhausted
+ *     the helper falls back to plain `malloc()`, which is itself PSRAM-first
+ *     under `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0`.
+ *   - Smaller blocks use plain `malloc()` directly (PSRAM-first under the
+ *     project malloc policy, with the internal reserve pool kept for
+ *     DMA/internal-required allocations).
  *   - Every `app_*` allocation returns NULL on failure — the caller MUST
  *     check it. `app_free` is the matching release for all of them.
  */

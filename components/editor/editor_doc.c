@@ -34,7 +34,6 @@
 #include "shell.h"
 #include "p4minishell_config.h"
 #include "p4heap.h"
-#include "esp_heap_caps.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -53,7 +52,7 @@ void *editor_mem_alloc(size_t size)
     if (size == 0) {
         size = 1;
     }
-    ptr = p4heap_alloc_psram(size);
+    ptr = p4heap_alloc_tagged(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, "editor", size);
     return ptr;
 }
 
@@ -67,17 +66,19 @@ void *editor_mem_realloc(void *ptr, size_t size)
     if (size == 0) {
         size = 1;
     }
-    /* p4heap_realloc_psram leaves @p ptr valid on failure (NULL propagates
-     * to the caller, which keeps using the old block). */
-    out = p4heap_realloc_psram(ptr, size);
+    /* p4heap_realloc_tagged leaves @p ptr valid on failure (NULL propagates
+     * to the caller, which keeps using the old block) and preserves the
+     * "editor" subsystem peak. */
+    out = p4heap_realloc_tagged(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, "editor",
+                                ptr, size);
     return out;
 }
 
 void editor_mem_free(void *ptr)
 {
-    if (ptr != NULL) {
-        heap_caps_free(ptr);
-    }
+    /* p4heap_free() recognises the tagged header and updates the "editor"
+     * subsystem peak; untagged blocks fall through to heap_caps_free(). */
+    p4heap_free(ptr);
 }
 /* ========================================================================
  * LINE HELPERS
@@ -397,6 +398,21 @@ void editor_doc_replace_contents(editor_doc_t *dst, editor_doc_t *src)
     src->lines = NULL;
     src->line_count = 0;
     src->line_capacity = 0;
+    /* @p src is emptied, not just detached: leave it a clean, blank document
+     * so a later free/undo/save never observes the moved contents' metadata
+     * (CRLF, trailing newline, syntax, read-only, size, dirty flag). */
+    src->crlf = false;
+    src->trailing_newline = false;
+    src->content_bytes = 0;
+    src->readonly = false;
+    src->syntax = EDITOR_SYNTAX_PLAIN;
+    src->modified = false;
+    src->cursor_row = 0;
+    src->cursor_col = 0;
+    src->selection_active = false;
+    src->sel_row = 0;
+    src->sel_col = 0;
+    src->overwrite = false;
     dst->cursor_row = 0;
     dst->cursor_col = 0;
     dst->selection_active = false;

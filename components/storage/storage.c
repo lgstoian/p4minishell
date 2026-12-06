@@ -974,14 +974,29 @@ esp_err_t shell_list_directory_path(const char *normalized_path)
     return error;
 }
 
-/* Line accumulator for Markdown auto-render across fread chunks. */
-static char s_type_md_line[SHELL_COMMAND_BYTES];
+/* Line accumulator for Markdown auto-render across fread chunks. Bulk line
+ * state lives in PSRAM (lazily allocated on the first `type`), never .bss. */
+static char *s_type_md_line = NULL;
 static size_t s_type_md_len = 0;
+
+static bool shell_type_md_line_ensure(void)
+{
+    if (s_type_md_line == NULL) {
+        s_type_md_line = p4heap_alloc_psram(SHELL_COMMAND_BYTES);
+    }
+    return s_type_md_line != NULL;
+}
 
 /* Accumulate one char; false when an overlong line flushed verbatim. */
 static bool shell_type_md_accumulate(char ch)
 {
-    if (s_type_md_len + 1 < sizeof(s_type_md_line)) {
+    if (!shell_type_md_line_ensure()) {
+        /* Out of PSRAM: pass the character through rather than dropping it. */
+        char one[2] = { ch, '\0' };
+        shell_transcript_appendf("%s", one);
+        return true;
+    }
+    if (s_type_md_len + 1 < SHELL_COMMAND_BYTES) {
         s_type_md_line[s_type_md_len++] = ch;
         return true;
     }
@@ -1022,7 +1037,7 @@ static void shell_type_emit_md_line(void)
 {
     char *rendered;
 
-    if (s_type_md_len == 0) {
+    if (s_type_md_len == 0 || s_type_md_line == NULL) {
         return;
     }
     s_type_md_line[s_type_md_len] = '\0';

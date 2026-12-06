@@ -826,6 +826,9 @@ static bool s_transcript_force_follow = false;
 static char *s_transcript_staged = NULL;
 static SemaphoreHandle_t s_transcript_stage_lock = NULL;
 static lv_timer_t *s_transcript_apply_timer = NULL;
+/* Latched so a staging OOM is reported once per transition to disabled,
+ * not on every append/apply/trim call site. Cleared when staging recovers. */
+static bool s_transcript_staging_disabled_logged = false;
 
 /** Take/release the staging mutex (created in windows_init; unit-test paths
  *  run before the UI exists and never reach the staged buffer). */
@@ -923,6 +926,12 @@ static bool windows_transcript_staging_ensure(void)
     }
     if (s_transcript_staged == NULL || s_transcript_rows == NULL ||
         s_transcript_prefix == NULL || s_transcript_work == NULL) {
+        if (!s_transcript_staging_disabled_logged) {
+            ESP_LOGW(WINDOWS_TAG,
+                     "transcript staging disabled: out of PSRAM for the "
+                     "staged buffer/row model; on-screen render skipped");
+            s_transcript_staging_disabled_logged = true;
+        }
         if (s_transcript_staged != NULL) {
             heap_caps_free(s_transcript_staged);
             s_transcript_staged = NULL;
@@ -941,6 +950,7 @@ static bool windows_transcript_staging_ensure(void)
         }
         return false;
     }
+    s_transcript_staging_disabled_logged = false;
     return true;
 }
 

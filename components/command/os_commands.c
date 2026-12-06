@@ -16,7 +16,7 @@
  * Every `os <area>` line reads an accessor that already belongs to another
  * component: task count from FreeRTOS, start-pool state from batch, board
  * capabilities from board_caps, devices from usb/storage/networking, capacity
- * from storage, heap from p4heap/heap_caps, and trust from security/pkg. This
+ * from storage, heap from p4heap, and trust from security/pkg. This
  * file owns no driver, no registry, no socket and no second dispatcher: it
  * formats what the owners already publish into one machine-readable `key=value`
  * surface. A subsystem that cannot answer reports `unavailable` explicitly and
@@ -44,7 +44,6 @@
 #include "security_commands.h"
 #include "p4heap.h"
 
-#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -456,24 +455,47 @@ static bool os_net(os_field_t *fields, int *count)
     return true;
 }
 
-/* mem: heap_caps + p4heap pools + himem per-slot bytes. */
+/* mem: ONE p4heap report (per-pool free/largest/high-water) + himem per-slot
+ * bytes. `os.mem.internal_*` is the internal pool only — never the whole
+ * MALLOC_CAP_8BIT heap — and `os.mem.dma_largest` is the DMA pool's largest
+ * contiguous block (the F23 health metric). */
 static bool os_mem(os_field_t *fields, int *count)
 {
+    p4heap_report_t report;
     int i = 0;
     int slot;
 
+    p4heap_report(&report);
     os_field_set(&fields[i++], "os.mem.internal_free", true, "%u",
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
+                 (unsigned)report.internal_free);
     os_field_set(&fields[i++], "os.mem.internal_total", true, "%u",
-                 (unsigned)heap_caps_get_total_size(MALLOC_CAP_8BIT));
+                 (unsigned)report.internal_total);
     os_field_set(&fields[i++], "os.mem.internal_min", true, "%u",
-                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
+                 (unsigned)report.internal_min_free);
+    os_field_set(&fields[i++], "os.mem.internal_largest", true, "%u",
+                 (unsigned)report.internal_largest);
+    os_field_set(&fields[i++], "os.mem.internal_high", true, "%u",
+                 (unsigned)report.internal_high_water);
     os_field_set(&fields[i++], "os.mem.psram_free", true, "%u",
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+                 (unsigned)report.psram_free);
+    os_field_set(&fields[i++], "os.mem.psram_largest", true, "%u",
+                 (unsigned)report.psram_largest);
+    os_field_set(&fields[i++], "os.mem.psram_high", true, "%u",
+                 (unsigned)report.psram_high_water);
     os_field_set(&fields[i++], "os.mem.dma_free", true, "%u",
-                 (unsigned)p4heap_dma_free());
+                 (unsigned)report.dma_free);
     os_field_set(&fields[i++], "os.mem.dma_largest", true, "%u",
-                 (unsigned)p4heap_internal_largest());
+                 (unsigned)report.dma_largest);
+    os_field_set(&fields[i++], "os.mem.dma_high", true, "%u",
+                 (unsigned)report.dma_high_water);
+    {
+        size_t himem_total = 0;
+        for (slot = 0; slot <= P4_CONFIG_BG_TASKS; slot++) {
+            himem_total += himem_slot_bytes(slot);
+        }
+        os_field_set(&fields[i++], "os.mem.himem_total", true, "%u",
+                     (unsigned)himem_total);
+    }
     for (slot = 0; slot <= P4_CONFIG_BG_TASKS && i < OS_MAX_FIELDS; slot++) {
         os_field_set(&fields[i++], "os.mem.himem", true, "%d=%u", slot,
                      (unsigned)himem_slot_bytes(slot));

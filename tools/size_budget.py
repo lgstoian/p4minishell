@@ -64,11 +64,13 @@ HEADROOM_BYTES = 4096
 
 DEFAULT_CEILING_BYTES = MODAL_TABLES_PASS_DIRAM_BYTES + HEADROOM_BYTES
 
-# Internal-DRAM windows for the ESP32-P4: sram_low (IRAM/DRAM0) followed by
-# sram_high (DRAM1). Both are "internal RAM" for the idf.py size DIRAM figure.
-# --dram-window overrides these for other parts or linker layouts.
+# Internal-DRAM windows for the ESP32-P4: sram_low (IRAM/DRAM0) and sram_high
+# (DRAM1), with the non-RAM gap between them excluded. Both are "internal RAM"
+# for the idf.py size DIRAM figure. --dram-window overrides these for other
+# parts or linker layouts.
 DEFAULT_DRAM_WINDOWS = (
-    (0x4FF00000, 0x80000),
+    (0x4FF00000, 0x2CBD0),   # sram_low (IRAM/DRAM0)
+    (0x4FF40000, 0x40000),   # sram_high (DRAM1)
 )
 
 SHF_ALLOC = 0x2
