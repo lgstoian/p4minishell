@@ -37,47 +37,39 @@ def run(dev, ctx):
     _push(dev, "website", "INDEX.HTML", "WEB/INDEX.HTML")
     _push(dev, "website", "PAGE2.HTML", "WEB/PAGE2.HTML")
     _push(dev, "website", "LOGO.BMP", "WEB/LOGO.BMP")
-    _push(dev, "website", "WEB.BAT", "WEB.BAT")
+    _push(dev, "browser", "BROWSER.BAT", "BROWSER.BAT")
     _push(dev, "", "APPLIB.BAT", "APPLIB.BAT")
 
     out = dev.run("dir WEB/INDEX.HTML", timeout=20)
     c.expect("website fixture deployed", "INDEX.HTML", out)
 
+    # BROWSER is the one web front door (it replaces the retired WEB.BAT shim):
+    # it opens the default /WEB/INDEX.HTML page in the browser modal app.
     dev.session.reset_input()
-    dev.session.write_line("launch WEB")
-    head = dev.session.read_until(b"[M-WEB]", 60)
-    c.expect("WEB start marker", "[M-WEB]", head.decode("utf-8", "replace"))
+    dev.session.write_line("launch BROWSER")
+    head = dev.session.read_until(b"[M-BROWSER]", 60)
+    c.expect("BROWSER start marker", "[M-BROWSER]",
+             head.decode("utf-8", "replace"))
+    tail = dev.session.read_until(b"[M-BROWSER-OPEN]", 60)
+    c.expect("BROWSER opened the page", "[M-BROWSER-OPEN]",
+             tail.decode("utf-8", "replace"))
 
-    tail = dev.session.read_until(b"[M-WEB-LOADED]", 60)
-    text = tail.decode("utf-8", "replace")
-    c.expect("page rendered", "[M-WEB-LOADED]", text)
+    # Capture while the browser modal holds the page (the app-written
+    # WEB/SHOT.BMP path belonged to the retired WEB.BAT shim).
+    try:
+        bmp = dev.screenshot(out_dir=OUT_DIR, name="browser-website")
+        c.check("showcase screenshot captured",
+                bmp is not None and bmp.width > 0 and bmp.height > 0,
+                "no decoded frame")
+    except Exception as exc:  # noqa: BLE001
+        c.check("showcase screenshot captured", False, str(exc))
 
-    # The app renders, captures the framebuffer to WEB/SHOT.BMP, then reports
-    # done. Pull that BMP (rather than streaming) so the capture happens while
-    # the page is still on screen.
-    rest = dev.session.read_until(b"[M-WEB-DONE]", 90)
+    dev.session.write_line("q")   # close the browser modal
+    rest = dev.session.read_until(b"[M-BROWSER-DONE]", 90)
     rest_text = rest.decode("utf-8", "replace")
-    c.expect("WEB finished", "[M-WEB-DONE]", rest_text)
-    c.check("page render did not fail", "[M-WEB-FAIL]" not in rest_text,
+    c.expect("BROWSER finished", "[M-BROWSER-DONE]", rest_text)
+    c.check("page render did not fail", "[M-BROWSER-FAIL]" not in rest_text,
             rest_text[-300:])
-
-    # The app dispatches the RUN DEMO onclick and reads the status row back with
-    # `tui dump`; the screenshot is captured before the click, so the event is
-    # asserted here instead of being visible in the capture.
-    c.check("in-page JS event updated the status", "JS EVENT OK" in rest_text,
-            rest_text[-400:])
-
-    if "[M-WEB-DONE]" in rest_text and "[M-WEB-FAIL]" not in rest_text:
-        try:
-            data = dev.pull_file("WEB/SHOT.BMP")
-            os.makedirs(OUT_DIR, exist_ok=True)
-            bmp_path = os.path.join(OUT_DIR, "browser-website.bmp")
-            with open(bmp_path, "wb") as f:
-                f.write(data)
-            c.check("showcase screenshot captured", len(data) > 1000,
-                    "%d bytes (PNG conversion is a docs step)" % len(data))
-        except Exception as exc:  # noqa: BLE001
-            c.check("showcase screenshot captured", False, str(exc))
 
     # Link interaction: the page registers tappable regions ("browser <href>"
     # commands); `browser links` lists them and `browser link <n>` runs one,
@@ -102,10 +94,9 @@ def run(dev, ctx):
         out = dev.run("echo html-modal-closed", timeout=20)
         c.expect("blocking html modal closes on q", "html-modal-closed", out)
         c.check("blocking html did not print an error",
-                "[M-WEB-FAIL]" not in out and "Unknown command" not in out,
+                "Unknown command" not in out and "usage:" not in out.lower(),
                 out[-300:])
     except Exception as exc:  # noqa: BLE001 - a stuck modal is a failure
         c.check("blocking html modal closes on q", False, str(exc))
 
-    dev.run("del /f WEB/SHOT.BMP", timeout=30)
     return c

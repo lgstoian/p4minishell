@@ -514,7 +514,7 @@ def app_surfaces(sw: Sweep) -> None:
         ("TCMD", "q"),
         ("ELITE", "5"),
         ("PICS", "5"),
-        ("PALMTOP", "7"),
+        ("PIM", "5"),
         ("DIAG", "9"),
         ("COMPANION", "6"),
     ]

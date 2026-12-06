@@ -2,19 +2,19 @@
 # SPDX-License-Identifier: MIT
 """Performance + graphical frame-smoothness suite.
 
-Deploys the three animation/diagnostic demos (BOUNCE, SNAKE, DIAG), then:
+Deploys the animation/diagnostic apps (GFXTOOL, SNAKE, DIAG), then:
 
-* runs BOUNCE and parses the firmware-measured ``gfx stats:`` line
-  (frames / min / avg / max / jitter / dropped, via
-  :func:`p4test.perf.parse_perf_report`);
-* times the ``[M-BOUNCE-FRAME]`` stream on the host with
+* drives GFXTOOL's migrated bounce demo and times the
+  ``[M-GFXTOOL-DEMO-BOUNCE-FRAME]`` stream on the host with
   :func:`p4test.perf.measure_markers` (a serial-bound cross-check);
 * drives a short SNAKE session and parses ``tui stats:``;
-* optionally drives DIAG's menu into its benchmark section;
+* optionally drives DIAG's menu into its benchmark section and parses the
+  firmware-measured ``gfx stats:`` line
+  (:func:`p4test.perf.parse_perf_report`);
 * asserts a host-side screenshot differs between two animation frames.
 
-The gfx benchmark belongs to BOUNCE; DIAG is best-effort because it is
-menu-driven (a failure there is a note, not a suite failure).
+DIAG is best-effort because it is menu-driven (a failure there is a note, not
+a suite failure).
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ import time
 
 from p4test import screenshot as p4shot
 from p4test.asserts import Checklist
-from p4test.perf import parse_perf_report, run_timed
+from p4test.perf import measure_markers, parse_perf_report
 from p4test.session import PanicError
 
 NAME = "perf"
@@ -33,8 +33,8 @@ OUT_DIR = os.path.join("screenshots", "regression")
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APPS = os.path.join(ROOT, "apps")
 FILES = [
-    (os.path.join(APPS, "gfxdemo", "BOUNCE.BAT"), "BOUNCE.BAT"),
-    (os.path.join(APPS, "gfxdemo", "BOUNCE.APPINFO"), "APPS/BOUNCE.APPINFO"),
+    (os.path.join(APPS, "gfxdemo", "GFXTOOL.BAT"), "GFXTOOL.BAT"),
+    (os.path.join(APPS, "gfxdemo", "GFXTOOL.APPINFO"), "APPS/GFXTOOL.APPINFO"),
     (os.path.join(APPS, "diag", "DIAG.BAT"), "DIAG.BAT"),
     (os.path.join(APPS, "diag", "DIAG.APPINFO"), "APPS/DIAG.APPINFO"),
     (os.path.join(APPS, "snake", "SNAKE.BAT"), "SNAKE.BAT"),
@@ -136,7 +136,7 @@ def _cleanup(dev, c):
     """Remove the on-device BMP/TXT artifacts the demos wrote, and make sure
     no full-screen surface (TUI/gfx/app mode) is left owning the worker."""
     # An animation quit that did not complete can leave TUI or the gfx canvas
-    # active, and the next BOUNCE/gfx run then refuses ("TUI mode is active").
+    # active, and the next GFXTOOL/gfx run then refuses ("TUI mode is active").
     # Closing both is harmless when neither is active.
     for cmd in ("draw close", "gfx close"):
         try:
@@ -145,7 +145,8 @@ def _cleanup(dev, c):
             raise
         except Exception:  # noqa: BLE001
             pass
-    for name in ("BOUNCE.BMP", "SNAKE.BMP", "DIAG_BENCH.BMP", "DIAG.TXT"):
+    for name in ("GFXTOOL.BMP", "GFXTOOL_SCREEN.BMP", "SNAKE.BMP",
+                 "DIAG_BENCH.BMP", "DIAG.TXT"):
         try:
             dev.run("del %s" % name, timeout=15)
         except PanicError:
@@ -207,38 +208,34 @@ def run(dev, ctx):
 
     _deploy(dev, c, FILES)
 
-    # -- BOUNCE: firmware stats + host-timed frame markers in ONE run --------
-    # The old suite launched BOUNCE twice: once for the gfx stats below and a
-    # second time (measure_markers, 11 s) just to timestamp [M-BOUNCE-FRAME]
-    # lines. run_timed keeps the same marker-synchronised run - so every check
-    # below still sees the identical output - and timestamps the frame markers
-    # from that single launch instead. No assertion is dropped or weakened.
-    out, marks = run_timed(dev, "launch BOUNCE", marker="[M-BOUNCE-FRAME]",
-                           duration=11.0, timeout=200.0, target_fps=30)
-    c.expect("bounce start marker", "[M-BOUNCE]", out)
-    c.expect("bounce done marker", "[M-BOUNCE-DONE]", out)
-
-    line = _stat_line(out, "gfx stats:")
-    stats = parse_perf_report(line)
-    if stats is None:
-        c.check("bounce gfx stats parsed", False,
-                "no parsable gfx stats line: %r" % line)
-    else:
-        c.check("bounce frames > 0", stats.frames > 0, stats.as_text())
-        c.check("bounce avg interval sane (<200ms)",
-                0.0 < stats.interval_ms_avg < 200.0, stats.as_text())
-        if not quick:
-            c.check("bounce smoothness score >= 40",
-                    stats.smoothness_score() >= 40.0, stats.as_text())
-        c.note("BOUNCE gfx stats: " + stats.as_text())
-
-    # -- BOUNCE: host-timed [M-BOUNCE-FRAME] markers --------------------------
+    # -- GFXTOOL bounce demo: host-timed frame markers -----------------------
+    # The former BOUNCE app is now a labelled leg of the GFXTOOL workbench.
+    # Launch, wait for the workbench menu, select the bounce demo, then time
+    # its per-frame markers on the host (the serial-bound cross-check).
+    dev.session.reset_input()
+    dev.session.write_line("launch GFXTOOL")
+    head = dev.session.read_until(b"[M-GFXTOOL]", 60)
+    c.expect("gfxtool start marker", "[M-GFXTOOL]", head)
+    c.expect("gfxtool menu marker", "[M-GFXTOOL-MENU]",
+             dev.session.read_until(b"[M-GFXTOOL-MENU]", 60))
+    dev.session.read_for(2.0)
+    dev.session.write_line("2")   # Bounce demo (the migrated BOUNCE leg)
+    marks = measure_markers(dev.session, "",
+                            marker="[M-GFXTOOL-DEMO-BOUNCE-FRAME]",
+                            duration=11.0, target_fps=30)
     if not quick:
-        _run(dev, c, "shell after marker run", "echo p4perfok", timeout=60)
-        c.check("bounce frame markers timed", marks.frames >= 2, marks.as_text())
-        c.note("BOUNCE marker pacing: " + marks.as_text())
+        c.check("gfxtool bounce frame markers timed", marks.frames >= 2,
+                marks.as_text())
+        c.check("gfxtool bounce avg interval sane (<200ms)",
+                0.0 < marks.interval_ms_avg < 200.0, marks.as_text())
+        c.check("gfxtool bounce smoothness score >= 40",
+                marks.smoothness_score() >= 40.0, marks.as_text())
+        c.note("GFXTOOL bounce marker pacing: " + marks.as_text())
     else:
         c.note("host marker timing skipped in quick mode")
+    dev.session.write_line("5")   # Quit the workbench
+    c.expect("gfxtool done marker", "[M-GFXTOOL-DONE]",
+             dev.session.read_until(b"[M-GFXTOOL-DONE]", 40))
 
     # -- SNAKE: tui stats -----------------------------------------------------
     _run(dev, c, "tui stats reset", "tui stats reset", timeout=15)
@@ -274,7 +271,8 @@ def run(dev, ctx):
     if not quick:
         _diag_benchmark(dev, c)
     else:
-        c.note("DIAG benchmark skipped in quick mode; BOUNCE covers gfx stats")
+        c.note("DIAG benchmark skipped in quick mode; GFXTOOL covers the "
+               "animation markers")
 
     # -- host screenshot of an animation frame changes ------------------------
     _screenshot_diff(dev, c)

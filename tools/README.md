@@ -346,9 +346,10 @@ holder per port.
   (`ui key` + the `ui state` `ghost=` field). Pure completion/search helpers
   are unit-tested in `test/main/test_completion.c` and
   `test/main/test_history_search.c`.
-- `plot_test.py` — runs `PLOT.BAT`, pulls canvas BMPs with `pull.py` and checks
-  world-coordinate pixels (func/axes/data/bar/point/line), plus a TUI-mode
-  screenshot to `spikes/plot_tui.bmp`.
+- `plot_test.py` — reproduces the former `PLOT.BAT` reference canvas with the
+  `plot` verbs, pulls canvas BMPs with `pull.py` and checks world-coordinate
+  pixels (func/axes/data/bar/point/line), plus a TUI-mode screenshot to
+  `spikes/plot_tui.bmp`.
 - `unit_run.py` — build-independent capture of the unit-test summaries, one
   or two ports concurrently (`unit_run.py COM3 COM6`).
 - `host_unit_run.py` — the hardware-free counterpart: builds and runs the
@@ -378,8 +379,8 @@ holder per port.
   DOS-presentation assertions (boxed frame rows, status/footer line, no
   empty-box glyphs or raw debug labels) were added to the parsed-row checks.
   Refresh the exact assertion count with `--check`. No serial port, no device;
-  `apps/webapp/WEBAPP.BAT` is the board-facing
-  reference shim for the same `webapp` facade. See `harness.md` §2.2.
+  `apps/browser/BROWSER.BAT` (and `SHOWCASE.BAT`'s webapp panel) is the
+  board-facing reference for the same `webapp` facade. See `harness.md` §2.2.
 - `host_browser_gate.py` — host-only **real-execution browser pre-gate, never
   hardware sign-off**: discovers the shipped `host_webapp_render.elf`, WSL-routes
   the POSIX ELF on Windows and executes the ONE firmware DOM renderer on 15
@@ -430,13 +431,13 @@ holder per port.
   the signed `NATIVE/<APP>.P4X` fixture in `tools/host/fixtures/native/`.
   `check` never maps or runs the payload; the throwaway P-256 key is test-only
   and never installed on a board (`SECURITY.md`).
-- `host_apps_gate.py` — v1.7 host-only **reference-app pre-gate**: drives all
-  **36 `.bat` apps** (including the flagship showcase) through the
-  SAME real interpreter ELF by loading `host_batch_run.py` as a library
-  (fixtures in `tools/host/fixtures/apps/`, exact baselines in `baseline/`).
-  Every app carries an additive `[M-RICH-*]` block; all pre-existing `[M-*]`
-  markers are preserved. Current result:
-  **37 apps, 1060 host assertions PASS, 58 hardware-dependent surfaces SKIP
+- `host_apps_gate.py` — v1.7 host-only **reference-app pre-gate**: drives the
+  **21 survivor apps** (20 launch apps plus the shared APPLIB library, including
+  the flagship showcase) through the SAME real interpreter ELF by loading
+  `host_batch_run.py` as a library (fixtures in `tools/host/fixtures/apps/`,
+  exact baselines in `baseline/`). Every app carries an additive `[M-RICH-*]`
+  block; all pre-existing `[M-*]` markers are preserved. Current result:
+  **21 apps, 680 host assertions PASS, 47 hardware-dependent surfaces SKIP
   with a named reason (gfx/TUI/modal/webapp/native — never faked), 22 canaries**.
   The DOS-redesign pass adds per-app screen-structure assertions (panel/header
   counts, box-border rows and colour runs where available) and distinctness
@@ -447,7 +448,7 @@ holder per port.
   regenerated on a board** before hardware transcript parity can pass.
 - **App identity proofs** — `gallery_audit.py` plus `gallery_audit_selftest.py`
   (red canary) reject a shell screenshot published as an app image, and
-  `appdiff.py` gates app transcript parity (pending the v1.6 board rebaseline
+  `appdiff.py` gates app transcript parity (pending the v1.7 board rebaseline
   above). Host-generated app proofs are labelled as such in `docs/apps.md`.
 - `regression.py` — one-command host regression: one reset, then the full
   p4test suite plus the unique-coverage drivers (companion deep/db/alarm,

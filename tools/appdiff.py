@@ -11,6 +11,12 @@ cannot silently change behaviour.
 Only the batch-app *control flow* is under test here, so the transcript is the
 signal of record; screenshots are captured for review but not diffed.
 
+``ALL_APPS`` is the survivor launch-app set from ``apps/app_manifest.py`` (the
+shared APPLIB library is not a launch app). The drivers for the apps added by
+the 21-app consolidation are derived from each ``.BAT``'s own markers and have
+NOT been rebaselined on a board; a missing baseline is reported as MISSING, and
+the pre-v1.7 transcripts remain honestly STALE.
+
 Usage:
     python tools/appdiff.py COM3 --update     # capture baseline (current fw)
     python tools/appdiff.py COM3              # compare
@@ -35,26 +41,52 @@ from p4test.session import P4Error  # noqa: E402
 
 BASE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "appdiff", "baseline")
 
-# Mirrors suites/s14_apps.py. (name, start_marker, done_marker, timeout)
+# The survivor reference apps (the launch apps in apps/app_manifest.py). APPLIB
+# is the shared gosub library, not a launch app, so it is deliberately absent.
+# The retired standalone apps (BOUNCE/PLOT/RICH/CONTROL/HYBRID/PALMTOP/WEBAPP/
+# WEB and the companion/PIM modules) are covered by their survivor's legs.
+ALL_APPS = (
+    "ADVENT", "BROWSER", "CALC", "CHAT", "COMPANION", "DIAG", "ELITE",
+    "GFXTOOL", "MOOD", "NOTES", "PICS", "PIM", "PKGTEST", "SHEET",
+    "SHOWCASE", "SNAKE", "TASKMGR", "TCMD", "UITEST", "WRITER",
+)
+# Apps that run to completion on their own: (name, start_marker, done_marker,
+# timeout). Interactive apps are driven through their documented exit key.
 NONSTOP = [
-    ("BOUNCE", "[M-BOUNCE]", "[M-BOUNCE-DONE]", 220.0),
-    ("GFXTOOL", "[M-GFXTOOL]", "[M-GFXTOOL-DONE]", 120.0),
-    ("PLOT", "[M-PLOT]", "[M-PLOT-DONE]", 60.0),
+    ("PKGTEST", "[M-PKGTEST]", "[M-PKGTEST-DONE]", 60.0),
     ("UITEST", "[M-UITEST]", "[M-UITEST-DONE]", 60.0),
-    ("CONTROL", "[M-CONTROL]", "[M-CONTROL-DONE]", 60.0),
+    ("WRITER", "[M-WRITER]", "[M-WRITER-DONE]", 60.0),
 ]
 # Interactive apps: (name, start, exit_line, exit_marker, open_wait, shot)
 DRIVE = [
     ("ADVENT", "[M-ADV]", "quit", "[M-ADV-QUIT]", 2.5, True),
-    ("MOOD", "[M-MOOD]", "6", None, 5.0, False),
-    ("TCMD", "[M-TCMD]", "q", "[M-TCMD-DONE]", 3.0, False),
-    ("ELITE", "[M-ELITE-DOCKED]", "5", "[M-ELITE-DONE]", 3.0, False),
-    ("PICS", "[M-PICS]", "5", None, 4.0, True),
-    ("PALMTOP", "[M-PALM]", "7", None, 4.0, True),
-    ("DIAG", "[M-DIAG]", "9", "[M-DIAG-DONE]", 4.0, False),
+    ("BROWSER", "[M-BROWSER]", "q", "[M-BROWSER-DONE]", 6.0, False),
+    ("CALC", "[M-SHEET-CALC]", "q", "[M-SHEET-CALC-CLOSE]", 4.0, False),
+    ("CHAT", "[M-CHAT]", "9", "[M-CHAT-DONE]", 3.0, False),
     ("COMPANION", "[C-MENU]", "6", "[C-EXIT]", 2.0, True),
+    ("DIAG", "[M-DIAG]", "9", "[M-DIAG-DONE]", 4.0, False),
+    ("ELITE", "[M-ELITE-DOCKED]", "5", "[M-ELITE-DONE]", 3.0, False),
+    ("GFXTOOL", "[M-GFXTOOL]", "5", "[M-GFXTOOL-DONE]", 10.0, False),
+    ("MOOD", "[M-MOOD]", "6", None, 5.0, False),
+    ("PICS", "[M-PICS]", "5", None, 4.0, True),
+    ("PIM", "[M-PIM]", "5", "[M-PIM-DONE]", 4.0, False),
+    ("SHEET", "[M-SHEET]", "q", "[M-SHEET-CLOSE]", 3.0, False),
+    ("SHOWCASE", "[M-SHOWCASE]", "9", "[M-SHOWCASE-DONE]", 4.0, False),
+    ("TASKMGR", "[M-TMGR]", "9", "[M-TMGR-BACK]", 4.0, False),
+    ("TCMD", "[M-TCMD]", "q", "[M-TCMD-DONE]", 3.0, False),
 ]
-ALL_APPS = [n for n, *_ in NONSTOP] + [n for n, *_ in DRIVE] + ["SNAKE", "NOTES"]
+# Apps with their own hand-written driver in run_app().
+SPECIAL = ("SNAKE", "NOTES")
+
+
+def driver_names():
+    """Every app run_app() knows how to drive."""
+    return {n for n, *_ in NONSTOP} | {n for n, *_ in DRIVE} | set(SPECIAL)
+
+
+def driver_gaps():
+    """Apps in ALL_APPS with no driver (or a driver for a removed app)."""
+    return sorted(set(ALL_APPS) ^ driver_names())
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Z0-9]")
 _P4TAG = re.compile(r"P4TAG\d+X\d+")
@@ -79,7 +111,7 @@ DUMP_END = "tui.dump.end"
 ROW_RE = re.compile(r"^(\d{3})\|(.*)$")
 RUN_RE = re.compile(r"^(\d{3})@(.*)$")
 RUN_ITEM_RE = re.compile(r"^(\d+)-(\d+):(\d+)$")
-TUI_PAGE_APPS = frozenset(("PICS", "PALMTOP", "COMPANION", "MOOD", "NOTES"))
+TUI_PAGE_APPS = frozenset(("PICS", "COMPANION", "MOOD", "NOTES"))
 FRAME_MAX_RATIO = 0.02
 STRUCT_ERRORS: List[str] = []
 
@@ -100,6 +132,10 @@ def baseline_is_stale(text: str) -> bool:
 
 def list_coverage() -> int:
     """Print the app coverage and the state of every committed baseline."""
+    gaps = driver_gaps()
+    if gaps:
+        print("appdiff: DRIVER COVERAGE GAP: %s" % ", ".join(gaps))
+        return 1
     stale = 0
     missing = 0
     for name in ALL_APPS:
@@ -415,7 +451,7 @@ def run_app(dev: Device, name: str, update: bool = False) -> Tuple[str, str]:
             # sees it (no [M-DIAG-DONE]).
             out += session.read_until(b"[M-DIAG-MENU]", 40,
                                       required=True).decode("utf-8", "replace")
-        if name in ("PICS", "PALMTOP", "COMPANION", "MOOD"):
+        if name in ("PICS", "COMPANION", "MOOD"):
             targets = _targets_text(dev)
         else:
             targets = ""
@@ -434,7 +470,7 @@ def run_app(dev: Device, name: str, update: bool = False) -> Tuple[str, str]:
         if not targets.strip():
             STRUCT_ERRORS.append("%s: ui targets empty for a TUI page app" % name)
         check_tui_structure(name, dev, update)
-    if name in ("ADVENT", "PICS", "PALMTOP", "COMPANION"):
+    if name in ("ADVENT", "PICS", "COMPANION"):
         check_golden_frame(name, dev, update)
     # Return the shell and prove it is alive before the next app.
     for _ in range(6):
@@ -527,6 +563,11 @@ def main() -> int:
     if args.self_test:
         return appdiff_self_test()
 
+    gaps = driver_gaps()
+    if gaps:
+        print("appdiff: DRIVER COVERAGE GAP: %s" % ", ".join(gaps),
+              file=sys.stderr)
+        return 1
     apps = ALL_APPS
     if args.only:
         want = {a.strip().upper() for a in args.only.split(",")}

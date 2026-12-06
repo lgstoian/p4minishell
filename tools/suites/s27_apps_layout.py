@@ -22,8 +22,8 @@ On the panel (Tab5 only)
   * portrait: TCMD's own BMP (its documented ``p`` snap key) spans the grid
     width and its frame reaches the bottom of the published grid - at least
     60% of the panel height, the acceptance bar for the bug;
-  * portrait: the menu apps DIAG/SYS/NOTES/FILES paint a screen that fills at
-    least 60% of the panel (their page frame plus the modal that owns the
+  * portrait: the menu apps DIAG/COMPANION/NOTES/PIM paint a screen that fills
+    at least 60% of the panel (their page frame plus the modal that owns the
     menu - modals are panel-height surfaces);
   * landscape: TCMD's frame is still the classic 25-row one (last ink row 23
     of the authored page) and still spans the 80-column grid, so the
@@ -67,9 +67,9 @@ MIN_PORTRAIT_COVER = 60.0
 # pages the fix must also fill.
 MENU_APPS = (
     dict(app="DIAG", start="[M-DIAG-MENU]", quit="9", end="[M-DIAG-DONE]"),
-    dict(app="SYS", start="[M-SYS]", quit="6", end="[M-SYS-BACK]"),
+    dict(app="COMPANION", start="[C-MENU]", quit="6", end="[C-EXIT]"),
     dict(app="NOTES", start="[M-NOTE]", quit="8", end=None, pre="ok"),
-    dict(app="FILES", start="[M-FILES]", quit="9", end="[M-FILES-BACK]"),
+    dict(app="PIM", start="[M-PIM]", quit="5", end="[M-PIM-DONE]"),
 )
 
 # ``draw`` sub-verbs whose numeric arguments are grid coordinates.

@@ -7,7 +7,8 @@ Usage: python svc_test.py [COMx]
 1. `start SVC` -> [M-SVC] service started, a tick arrives.
 2. `ps` shows bg0 running; `alarm status` reads the scheduler.
 3. `taskkill bg0` -> [M-SVC] service stopped.
-4. `call AGENDA.BAT` -> [M-AGENDA-DONE].
+4. `pim today` -> [M-PIM-TODAY] .. [M-PIM-TODAY-END] (the PIM hub's agenda
+   surface; the former standalone AGENDA.BAT is now a module of that hub).
 """
 import sys
 import time
@@ -37,8 +38,8 @@ def main():
     ok = ("stop requested" in out or "[M-SVC] service stopped" in out) and ok
     time.sleep(3)
     show("echo after-stop")
-    out = show("call AGENDA.BAT")
-    ok = ("M-AGENDA-DONE" in out) and ok
+    out = show("pim today")
+    ok = ("[M-PIM-TODAY]" in out and "[M-PIM-TODAY-END]" in out) and ok
     print("RESULT %s" % ("OK" if ok else "FAIL"), flush=True)
     sh.close()
 

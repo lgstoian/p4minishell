@@ -11,8 +11,8 @@ This suite:
 
 * pushes APPLIB.BAT plus a few self-terminating / menu apps from the repo (so
   it can run standalone, before or after s14_apps),
-* sets the opt-in flag and drives HYBRID (nonstop), CHAT (menu quit) and one
-  game/demo (PLOT) to prove the probe runs in every app shape,
+* sets the opt-in flag and drives SHOWCASE (menu quit), CHAT (menu quit) and
+  GFXTOOL's migrated PLOT demo leg to prove the probe runs in every app shape,
 * checks locale persistence through a real reboot (`config LOCALE=DE` ->
   reboot -> `locale` -> restore US),
 * checks the JS and browser verb surfaces directly.
@@ -64,18 +64,29 @@ def run(dev, ctx):
     c = Checklist(NAME)
 
     _push(dev, "", "APPLIB.BAT")
-    _push(dev, "hybrid", "HYBRID.BAT")
+    _push(dev, "showcase", "SHOWCASE.BAT")
     _push(dev, "chat", "CHAT.BAT")
-    _push(dev, "gfxdemo", "PLOT.BAT")
+    _push(dev, "gfxdemo", "GFXTOOL.BAT")
 
-    # -- opt-in probe runs inside a nonstop app -----------------------------
+    # -- opt-in probe runs inside a menu app (the flagship showcase) --------
     dev.run("set P4_APP_FEATURES=1", timeout=15)
-    out = dev.run("launch HYBRID", timeout=60, settle=1.0)
-    c.expect("HYBRID started", "[M-HYBRID]", out)
-    c.expect("HYBRID finished", "[M-HYBRID-DONE]", out)
-    _expect_features(c, "HYBRID", out)
+    dev.session.write_line("launch SHOWCASE")
+    head = dev.session.read_until(b"[M-SHOWCASE]", 60)
+    head_text = head.decode("utf-8", "replace")
+    c.expect("SHOWCASE started", "[M-SHOWCASE]", head_text)
+    _expect_features(c, "SHOWCASE", head_text)
+    # The probe runs before the menu render; give the `list` widget time to own
+    # the input before selecting Quit (item 9, "q Back").
+    time.sleep(3.0)
+    dev.session.write_line("9")
+    tail = dev.session.read_until(b"[M-SHOWCASE-DONE]", 40)
+    if b"[M-SHOWCASE-DONE]" not in tail:
+        dev.session.write_line("9")
+        tail += dev.session.read_until(b"[M-SHOWCASE-DONE]", 20)
+    c.expect("SHOWCASE exit marker", "[M-SHOWCASE-DONE]",
+             tail.decode("utf-8", "replace"))
 
-    # -- probe runs in a menu app too, without disturbing its exit ----------
+    # -- probe runs in a second menu app too, without disturbing its exit ---
     dev.session.write_line("launch CHAT")
     head = dev.session.read_until(b"[M-CHAT]", 60)
     c.expect("CHAT start marker", "[M-CHAT]", head.decode("utf-8", "replace"))
@@ -91,11 +102,22 @@ def run(dev, ctx):
         tail += dev.session.read_until(b"[M-CHAT-DONE]", 20)
     c.expect("CHAT exit marker", "[M-CHAT-DONE]", tail.decode("utf-8", "replace"))
 
-    # -- probe runs in a demo/game-shaped nonstop app -----------------------
-    out = dev.run("launch PLOT", timeout=70, settle=1.0)
-    c.expect("PLOT started", "[M-PLOT]", out)
-    c.expect("PLOT finished", "[M-PLOT-DONE]", out)
-    _expect_features(c, "PLOT", out)
+    # -- probe runs in a gfx/demo-shaped app (GFXTOOL's migrated PLOT leg) ---
+    dev.session.write_line("launch GFXTOOL")
+    head = dev.session.read_until(b"[M-GFXTOOL-MENU]", 90)
+    head_text = head.decode("utf-8", "replace")
+    c.expect("GFXTOOL started", "[M-GFXTOOL]", head_text)
+    _expect_features(c, "GFXTOOL", head_text)
+    # Menu 3 is the migrated PLOT demo; menu 5 quits the workbench.
+    time.sleep(3.0)
+    dev.session.write_line("3")
+    tail = dev.session.read_until(b"[M-GFXTOOL-DEMO-PLOT-DONE]", 90)
+    c.expect("GFXTOOL plot demo", "[M-GFXTOOL-DEMO-PLOT-DONE]",
+             tail.decode("utf-8", "replace"))
+    dev.session.write_line("5")
+    tail = dev.session.read_until(b"[M-GFXTOOL-DONE]", 40)
+    c.expect("GFXTOOL exit marker", "[M-GFXTOOL-DONE]",
+             tail.decode("utf-8", "replace"))
 
     # -- direct verb surface (independent of the probe) ---------------------
     out = dev.run("js eval \"print('[M-JS-DIRECT]')\"", timeout=20)

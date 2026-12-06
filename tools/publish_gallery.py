@@ -7,6 +7,10 @@ identity audit passes. A test run NEVER writes documentation directly: it
 stages into screenshots/gallery/, and this explicit command is the only path
 that updates the committed PNG set.
 
+The staged set comes from tools/suites/s25_apps_gallery.py, which drives the
+survivor reference apps (the 21-app consolidation); this command publishes
+whatever that run staged and invents no app list of its own.
+
 Usage:
     python tools/publish_gallery.py           # audit + show what would change
     python tools/publish_gallery.py --yes     # perform the copy

@@ -16,7 +16,7 @@ def main():
     port = sys.argv[1] if len(sys.argv) > 1 else "COM3"
     sh = boot(port)
     ok = True
-    for app in ["SPR", "BOUNCE", "SNAKE", "TCMD", "ELITE", "ADVENT",
+    for app in ["SPR", "SHOWCASE", "SNAKE", "TCMD", "ELITE", "ADVENT",
                 "NOTES", "MOOD"]:
         try:
             out = run_quiet(sh, "asset check " + app)

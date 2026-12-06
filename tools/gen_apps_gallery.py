@@ -19,6 +19,16 @@ import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# Stems of the retired standalone apps (the 21-app consolidation). Their
+# hardware captures can still sit in docs/assets/apps from an earlier campaign;
+# the gallery must not present a removed app as a current reference app. The
+# survivor set is whatever PNGs the current s25_apps_gallery run stages.
+REMOVED_STEMS = frozenset({
+    "agenda", "bounce", "control", "files", "files-notes", "fun", "hybrid",
+    "net", "net-msg", "palmtop", "plot", "rich", "set", "sys", "tasks",
+    "today", "web", "webapp",
+})
+
 
 def appinfo_for(stem: str) -> tuple[str, str]:
     """Find `<STEM>.APPINFO` anywhere under apps/ and return (title, desc)."""
@@ -48,8 +58,10 @@ def main() -> int:
 
     shots = sorted(n for n in os.listdir(args.assets) if n.lower().endswith(".png")) \
         if os.path.isdir(args.assets) else []
+    shots = [n for n in shots
+             if os.path.splitext(n)[0].lower() not in REMOVED_STEMS]
     if not shots:
-        print("no screenshots in", args.assets)
+        print("no current-app screenshots in", args.assets)
         return 1
 
     lines = [

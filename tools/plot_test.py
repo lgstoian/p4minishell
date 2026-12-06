@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: MIT
 """plot_test.py - HW verification for the `plot` coordinate layer.
 
-Canvas: PLOT.BAT (axes+grid, sin/cos, world line) -> gfx save -> pull BMP ->
+Canvas: the reference axes+grid + sin/cos + world line (the former PLOT.BAT
+demo, reproduced with the same `plot` verbs) -> gfx save -> pull BMP ->
 pixel checks; then data/bar/point/line/polar/para/table/usage stages with
 their own saves+pulls. TUI: `plot tui on` + axes + func, verified via an
 in-session screenshot (saved to spikes/plot_tui.bmp).
@@ -137,17 +138,25 @@ def main():
 
     sh = boot(port)
     try:
-        # ---- Stage A: reference app (axes+grid, sin/cos, world line) ----
-        run = run_quiet(sh, "PLOT.BAT", timeout=60)
-        check("marker start", "[M-PLOT]" in run, True)
-        check("marker done", "[M-PLOT-DONE]" in run, True)
-        check("saved", "gfx: saved" in run, True)
+        # ---- Stage A: reference canvas (axes+grid, sin/cos, world line) ---
+        # The former PLOT.BAT demo, reproduced with the same `plot` verbs.
+        for cmd in ("gfx init 320 200", "gfx clear 0",
+                    "gfx gradient 0 0 320 200 0x000000 0x101820 v",
+                    "plot window -6.8 6.8 -1.6 1.6", "plot axes",
+                    "plot axes /grid", "plot func \"cos(X)\" 11",
+                    "plot func \"sin(X)\" 15", "plot func \"sin(X)\" 15",
+                    "plot func \"cos(X)\" 11",
+                    "plot line -6.28 0 6.28 0 8", "gfx show"):
+            run_quiet(sh, cmd)
+        out = run_quiet(sh, "gfx save _PLOTREF.BMP")
+        check("saved", "gfx: saved" in out, True)
+        run_quiet(sh, "gfx close")
 
         # ---- Stage B: usage/domain errors (transcript only) ----
         check("usage bogus", "unknown subcommand" in run_quiet(sh, "plot bogus"), True)
         out = run_quiet(sh, "plot func")
         check("usage func", "usage: plot func" in out, True)
-        # Canvas-dependent checks need an open canvas (PLOT.BAT closed its).
+        # Canvas-dependent checks need an open canvas (Stage A closed its).
         run_quiet(sh, "gfx init 320 200")
         out = run_quiet(sh, "plot data NOPE.TXT")
         check("missing file", "cannot open" in out, True)
@@ -201,8 +210,8 @@ def main():
 
     # ---- Pull canvases and check pixels ----
     os.makedirs(TMP, exist_ok=True)
-    p = os.path.join(TMP, "PLOT.BMP")
-    if pull(port, "PLOT.BMP", p):
+    p = os.path.join(TMP, "_PLOTREF.BMP")
+    if pull(port, "_PLOTREF.BMP", p):
         b = Bmp(p)
         check("dims", (b.w, b.h), (320, 200))
         # sin zero-crossing passes just left of column 160 (240-sample

@@ -152,7 +152,7 @@ def state_editor_editing(dev, out):
     sh(dev, "cls")
     # A release app file has fixed content; CONFIG.SYS is rewritten at boot
     # (ensure+apply), so its rendered text is not stable across runs.
-    dev.send("edit APPS/WEB.BAT")
+    dev.send("edit BROWSER.BAT")
     time.sleep(3.0)
     shot(dev, "editor-editing", out)
     dev.send("\\q")

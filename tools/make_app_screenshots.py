@@ -28,7 +28,7 @@ HOST-PROOF footer. A pass is a board-free pre-gate only, never hardware sign-off
 Usage
 -----
     python tools/make_app_screenshots.py --check      # committed PNGs == fresh render?
-    python tools/make_app_screenshots.py --update     # (re)write the 17 PNGs + docs copies
+    python tools/make_app_screenshots.py --update     # (re)write the 14 PNGs + docs copies
     python tools/make_app_screenshots.py --self-test  # red canaries: --check can fail
 """
 from __future__ import annotations
@@ -62,13 +62,18 @@ COLS, ROWS = wp.COLS, wp.ROWS
 GRID_X, GRID_Y = wp.GRID_X, wp.GRID_Y
 FOOTER_Y = wp.FOOTER_Y
 
-# The 16 APPLIB-tiled dashboards plus the flagship SHOWCASE. SNAKE (arena),
-# WEB/WEBAPP (HTML page) and companion LIB are non-headless in the gate but
-# have no tiled APPLIB dashboard, so they are deliberately not in this set.
+# Exactly the survivor reference apps whose host fixture renders a real 80x25
+# DOS cell grid (see tools/host/fixtures/apps/*.BAT): the APPLIB-tiled
+# dashboards plus the flagship SHOWCASE. The survivors that do NOT render a
+# headless DOS page are deliberately absent, because this gate decodes the
+# committed cell report and would have nothing honest to paint:
+#   * BROWSER - a modal `browser app` surface, no draw verbs in the fixture;
+#   * GFXTOOL - a gfx canvas workbench, no draw verbs in the fixture;
+#   * SNAKE   - an interactive TUI arena whose fixture is a transcript extract;
+#   * WRITER / PKGTEST / UITEST - headless one-shot transcript emitters.
 APPS: Tuple[str, ...] = (
-    "ADVENT", "TCMD", "MOOD", "CHAT", "DIAG", "ELITE", "NOTES", "PALMTOP",
-    "PICS", "TASKMGR", "COMPANION", "SYS", "NET", "FILES", "FUN", "SET",
-    "SHOWCASE",
+    "ADVENT", "CALC", "CHAT", "COMPANION", "DIAG", "ELITE", "MOOD", "NOTES",
+    "PICS", "PIM", "SHEET", "SHOWCASE", "TASKMGR", "TCMD",
 )
 
 # Shipped DOS palette indices (make_webapp_proof.PALETTE_NAMES).
@@ -81,7 +86,10 @@ DEFAULT_CELL_FG = 16  # tui_frame default: remapped, never rendered as a colour
 
 NOTICE = "HOST PROOF - NOT A DEVICE CAPTURE"
 BAR_BG = (24, 20, 14)          # warm DOS chrome strip, not a new palette
-SHELL_TOKENS = ("P4>", "p4>", "C:\\>", "shell>", "VER ", "dir /")
+# " VER " (prompt-separated) rather than "VER ": the bare form also matched a
+# legitimate app label ("OVER CALC"), a false positive that would hide a real
+# survivor dashboard behind the shell-chrome guard.
+SHELL_TOKENS = ("P4>", "p4>", "C:\\>", "shell>", " VER ", "dir /")
 CELL_BEGIN = "=== TUI CELL GRID ==="
 CELL_END = "=== TUI CELL GRID END ==="
 

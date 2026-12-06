@@ -11,7 +11,7 @@ from bg_run import run_quiet, boot
 def main():
     port = sys.argv[1] if len(sys.argv) > 1 else "COM3"
     sh = boot(port)
-    for cmd in ["pkg list", "pkg info BOUNCE", "pkg verify BOUNCE",
+    for cmd in ["pkg list", "pkg info GFXTOOL", "pkg verify GFXTOOL",
                 "pkg verify NOPE", "pkg info bad/name", "pkg bogus"]:
         out = run_quiet(sh, cmd)
         print("=== %s ===" % cmd)

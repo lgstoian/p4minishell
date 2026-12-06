@@ -15,9 +15,9 @@ Coverage:
   * web image sink + fallback: a scratch HTML page with a good image, a
     missing image and an empty canvas is opened in the one DOM engine; the
     device-side `webapp images` report is parsed field by field;
-  * interactive BOUNCE / GFXTOOL: preserved markers plus the new state, key,
-    hit and life transitions, parsed and range-checked, and SHOWCASE's
-    additive gfx-tools capability line;
+  * interactive GFXTOOL (including its migrated BOUNCE demo leg): preserved
+    markers plus the new state, hit and life transitions, parsed and
+    range-checked, and SHOWCASE's additive gfx-tools capability line;
   * honest limits: operator-only keys are not fabricated - only the bounded
     headless default path is asserted. A genuine hardware prerequisite (no SD
     card, no display) is a loud failure, never a green wash.
@@ -55,8 +55,7 @@ from app_manifest import APP_PAYLOADS, payload_path, remote_target  # noqa: E402
 from suites.s25_apps_gallery import _make_sprites  # noqa: E402 (one sprite recipe)
 
 PAYLOAD_NAMES = {
-    "APPLIB.BAT", "BOUNCE.BAT", "GFXTOOL.BAT", "SHOWCASE.BAT",
-    "WEBAPP.BAT", "RICH.HTML",
+    "APPLIB.BAT", "GFXTOOL.BAT", "SHOWCASE.BAT", "RICH.HTML",
 }
 
 # Scratch gfx probe. The /if errorlevel tripwires make a refused verb a loud
@@ -127,13 +126,12 @@ body { color: #cccccc; background-color: #000000; }
 </body></html>
 """
 
+# The former BOUNCE app is now the GFXTOOL workbench's bounce demo leg; its
+# markers carry the GFXTOOL-DEMO-BOUNCE prefix.
 BOUNCE_UI_RE = re.compile(
-    r"\[M-BOUNCE-UI\] state=(\w+) score=(\d+) lives=(\d+) level=(\d+)")
-BOUNCE_KEY_RE = re.compile(r"\[M-BOUNCE-KEY\] key=([a-z]) state=(\w+)")
-BOUNCE_FRAME_RE = re.compile(r"\[M-BOUNCE-FRAME\] (\d+)")
-BOUNCE_DONE_RE = re.compile(r"\[M-BOUNCE-DONE\] frames=(\d+)")
-BOUNCE_STATES = {"start", "help", "play", "pause", "over", "quit"}
-BOUNCE_KEYS = set("adpnqhrs")
+    r"\[M-GFXTOOL-DEMO-BOUNCE-UI\] score=(\d+) lives=(\d+)")
+BOUNCE_FRAME_RE = re.compile(r"\[M-GFXTOOL-DEMO-BOUNCE-FRAME\] (\d+)")
+BOUNCE_DONE_RE = re.compile(r"\[M-GFXTOOL-DEMO-BOUNCE-DONE\] frames=(\d+)")
 
 GFX_UI_RE = re.compile(
     r"\[M-GFXTOOL-UI\] state=(\w+) prim=(\w+) param=(\d+) view=(\w+)")
@@ -347,12 +345,9 @@ def _web_images(dev, c):
         c.check("canvas fallback content is shown", "CHART OFFLINE" in dump,
                 "dump tail=%r" % dump[-260:])
 
-    # The image work must not break the shipped page's event/tick path.
-    page = _send(dev, c, "WEBAPP.BAT", timeout=120)
-    c.expect("WEBAPP page still publishes its marker", "[M-RICH-WEBAPP]", page)
-    c.expect("WEBAPP page still finishes", "[M-RICH-WEBAPP-DONE]", page)
-    # Drive the same event/tick probe directly: the v1.6 scratch file is owned
-    # by s28, so this suite carries its own copy instead of depending on it.
+    # The image work must not break the shipped page's event/tick path. Drive
+    # the event/tick probe directly: the v1.6 scratch file is owned by s28, so
+    # this suite carries its own copy instead of depending on it.
     tick = _send(dev, c, "S29WEB.BAT", timeout=120)
     c.expect("event/tick probe finished",
              "[M-S29-WEB] event+tick dispatched", tick)
@@ -362,116 +357,102 @@ def _web_images(dev, c):
 
 
 def _bounce(dev, c):
-    """Headless interactive path: preserved markers + new control states."""
-    # Each bounded choice /T defaults after 1s of play, so 240 ticks can take
-    # several minutes on an untouched board; never time out a real game.
-    out = _send(dev, c, "BOUNCE.BAT", timeout=420)
-    c.expect("BOUNCE started", "[M-BOUNCE]", out)
-    c.expect("BOUNCE finished", "[M-BOUNCE-DONE] frames=", out)
-    identity = DOS_LINE_RE.findall(out)
-    c.check("BOUNCE publishes one headless DOS identity", len(identity) == 1,
-            "%d line(s)" % len(identity))
+    """The migrated BOUNCE leg inside GFXTOOL: preserved physics markers.
+
+    The workbench is interactive, so the leg is selected from its top menu
+    (item 2) and the demo runs its bounded 96-frame loop with the default key.
+    """
+    s = dev.session
+    s.reset_input()
+    s.write_line("GFXTOOL.BAT")
+    head = s.read_until(b"[M-GFXTOOL-MENU]", 180.0).decode("utf-8", "replace")
+    c.expect("GFXTOOL menu reached", "[M-GFXTOOL-MENU]", head)
+    s.read_for(2.0)
+    s.write_line("2")   # Bounce demo (the migrated BOUNCE leg)
+    demo = s.read_until(b"[M-GFXTOOL-DEMO-BOUNCE-DONE]", 240.0)
+    demo = demo.decode("utf-8", "replace")
+    c.expect("bounce demo started", "[M-GFXTOOL-DEMO-BOUNCE]", demo)
+    c.expect("bounce demo finished",
+             "[M-GFXTOOL-DEMO-BOUNCE-DONE] frames=", demo)
+
+    identity = DOS_LINE_RE.findall(head)
+    c.check("GFXTOOL bounce leg publishes one headless DOS identity",
+            len(identity) == 1, "%d line(s)" % len(identity))
     if identity:
-        screen, panels, head, theme, bars, table, spark, status = identity[0]
-        c.check("BOUNCE DOS id is its own",
-                screen.upper().startswith("BOUNCE-"), "screen=%r" % screen)
-        c.check("BOUNCE honestly reports a headless page",
+        screen, panels, head_t, theme, bars, table, spark, status = identity[0]
+        c.check("GFXTOOL bounce leg DOS id is its own",
+                screen.upper().startswith("GFXTOOL-"), "screen=%r" % screen)
+        c.check("GFXTOOL bounce leg honestly reports a headless page",
                 int(panels) == 0 and int(bars) == 0 and int(spark) == 0 and
-                table == "N" and status == "N" and head.upper() == "NONE" and
+                table == "N" and status == "N" and head_t.upper() == "NONE" and
                 theme == "mono",
                 "panels=%s head=%r theme=%s bars=%s table=%s spark=%s status=%s"
-                % (panels, head, theme, bars, table, spark, status))
-    c.expect("BOUNCE gfx/language tour still runs",
-             "[M-RICH-BOUNCE] smooth gfx + language tour", out)
-    c.expect("BOUNCE func result is exact",
-             "[M-RICH-BOUNCE-F] speed=13", out)
+                % (panels, head_t, theme, bars, table, spark, status))
 
-    frames = [int(n) for n in BOUNCE_FRAME_RE.findall(out)]
-    done = BOUNCE_DONE_RE.findall(out)
-    c.check("BOUNCE emitted physics frames", len(frames) > 0,
+    frames = [int(n) for n in BOUNCE_FRAME_RE.findall(demo)]
+    done = BOUNCE_DONE_RE.findall(demo)
+    c.check("bounce demo emitted physics frames", len(frames) > 0,
             "%d frame markers" % len(frames))
-    c.check("BOUNCE frame counter advances by one",
+    c.check("bounce demo frame counter advances by one",
             frames == list(range(1, len(frames) + 1)),
             "first=%r last=%r count=%d" % (
                 frames[:1], frames[-1:], len(frames)))
-    c.check("BOUNCE done count matches the last frame",
+    c.check("bounce demo done count matches the last frame",
             len(done) == 1 and bool(frames) and
             frames[-1] <= int(done[0]) <= frames[-1] + 1,
             "done=%r last=%r" % (done, frames[-1:]))
 
-    states = BOUNCE_UI_RE.findall(out)
-    c.check("BOUNCE reports UI state transitions", len(states) >= 2,
-            "%d transitions" % len(states))
-    c.check("BOUNCE UI states are legal",
-            all(row[0] in BOUNCE_STATES for row in states),
-            "states=%r" % sorted({row[0] for row in states}))
-    c.check("BOUNCE UI starts in start state",
-            bool(states) and states[0][0] == "start",
-            "first=%r" % (states[:1],))
-    c.check("BOUNCE UI ends in a terminal state",
-            bool(states) and states[-1][0] in ("over", "quit"),
-            "last=%r" % (states[-1:],))
-    c.check("BOUNCE UI score is non-negative",
-            all(int(row[1]) >= 0 for row in states),
-            "scores=%r" % sorted({row[1] for row in states}))
-    c.check("BOUNCE lives stay in range",
-            all(0 <= int(row[2]) <= 3 for row in states),
-            "lives=%r" % sorted({row[2] for row in states}))
-    c.check("BOUNCE level is non-negative",
-            all(int(row[3]) >= 0 for row in states),
-            "levels=%r" % sorted({row[3] for row in states}))
+    states = BOUNCE_UI_RE.findall(demo)
+    c.check("bounce demo reports its UI state", len(states) >= 1,
+            "%d UI markers" % len(states))
+    c.check("bounce demo score is non-negative",
+            all(int(row[0]) >= 0 for row in states),
+            "scores=%r" % sorted({row[0] for row in states}))
+    c.check("bounce demo lives stay in range",
+            all(0 <= int(row[1]) <= 3 for row in states),
+            "lives=%r" % sorted({row[1] for row in states}))
 
-    keys = BOUNCE_KEY_RE.findall(out)
-    c.check("BOUNCE accepted bounded default keys", len(keys) > 0,
-            "%d key markers" % len(keys))
-    c.check("BOUNCE key tokens are legal",
-            all(row[0] in BOUNCE_KEYS for row in keys),
-            "keys=%r" % sorted({row[0] for row in keys}))
-    c.check("BOUNCE headless path used its default start/quit keys",
-            bool({row[0] for row in keys} & {"s", "q"}),
-            "keys=%r" % sorted({row[0] for row in keys}))
-
-    try:
-        raw = _pull_bmp(dev, c, "BOUNCE.BMP")
-        bmp = parse_bmp(raw) if raw is not None else None
-    except Exception as exc:  # noqa: BLE001
-        c.check("BOUNCE saved a decodable screenshot", False,
-                "%s: %s" % (type(exc).__name__, exc))
-        return out
-    c.check("BOUNCE screenshot matches the live panel",
-            (bmp.width, bmp.height) == dev.display_size(),
-            "frame=%dx%d live=%r" % (bmp.width, bmp.height,
-                                     dev.display_size()))
-    return out
+    s.read_for(2.0)
+    s.write_line("5")   # Quit the workbench
+    tail = s.read_until(b"[M-GFXTOOL-DONE]", 60.0).decode("utf-8", "replace")
+    c.expect("GFXTOOL finished after the bounce leg", "[M-GFXTOOL-DONE]", tail)
+    return demo
 
 
 def _gfxtool(dev, c):
-    """Preserved GFXTOOL markers plus the new selection/view control states."""
-    out = _send(dev, c, "GFXTOOL.BAT", timeout=180)
+    """Preserved GFXTOOL markers plus the new selection/view control states.
+
+    The workbench is interactive: launch it, read the startup transcript up to
+    its top menu, then quit through the menu (item 5).
+    """
+    s = dev.session
+    s.reset_input()
+    s.write_line("GFXTOOL.BAT")
+    head = s.read_until(b"[M-GFXTOOL-MENU]", 180.0).decode("utf-8", "replace")
     for marker in ("[M-GFXTOOL]", "[M-RICH-GFXTOOL]",
                    "[M-RICH-GFXTOOL-F] area=360", "[M-GFXTOOL-BLIT]",
                    "[M-RICH-GFXTOOL-ATLAS] sheet+composite stamped",
                    "[M-RICH-GFXTOOL-TILELAYER] tile map + alpha layer stamped",
-                   "[M-GFXTOOL-DONE]"):
-        c.expect("GFXTOOL emitted " + marker, marker, out)
-    identity = DOS_LINE_RE.findall(out)
+                   "[M-GFXTOOL-MENU]"):
+        c.expect("GFXTOOL emitted " + marker, marker, head)
+    identity = DOS_LINE_RE.findall(head)
     c.check("GFXTOOL publishes one headless DOS identity", len(identity) == 1,
             "%d line(s)" % len(identity))
     if identity:
         c.check("GFXTOOL DOS id is its own",
                 identity[0][0].upper().startswith("GFXTOOL-"),
                 "screen=%r" % identity[0][0])
-    img = "[M-GFXTOOL-IMG]" in out
-    noimg = "[M-GFXTOOL-NOIMG]" in out
+    img = "[M-GFXTOOL-IMG]" in head
+    noimg = "[M-GFXTOOL-NOIMG]" in head
     c.check("GFXTOOL reports exactly one image outcome", img != noimg,
             "img=%s noimg=%s" % (img, noimg))
 
-    states = GFX_UI_RE.findall(out)
-    c.check("GFXTOOL reports UI state transitions", len(states) > 0,
-            "%d transitions" % len(states))
-    c.check("GFXTOOL UI states are legal",
-            all(row[0] in ("menu", "done") for row in states),
-            "states=%r" % sorted({row[0] for row in states}))
+    s.read_for(2.0)
+    s.write_line("5")   # Quit the workbench
+    tail = s.read_until(b"[M-GFXTOOL-DONE]", 60.0).decode("utf-8", "replace")
+    c.expect("GFXTOOL finished", "[M-GFXTOOL-DONE]", tail)
+
+    states = GFX_UI_RE.findall(tail)
     c.check("GFXTOOL UI reaches done",
             any(row[0] == "done" for row in states),
             "states=%r" % sorted({row[0] for row in states}))
@@ -484,25 +465,14 @@ def _gfxtool(dev, c):
     c.check("GFXTOOL UI views are legal",
             all(row[3] in GFX_VIEWS for row in states),
             "views=%r" % sorted({row[3] for row in states}))
-
-    # The bounded default reads quit immediately, so a headless run publishes
-    # no KEY marker: those are operator-driven. Assert the bound instead of
-    # fabricating key presses.
-    menus = sum(1 for row in states if row[0] == "menu")
-    c.check("GFXTOOL workbench stopped within its bounded turns",
-            menus >= 1 and menus <= 24, "menu states=%d" % menus)
-    keys = GFX_KEY_RE.findall(out)
-    c.check("any operator key that did arrive is legal",
-            all(row[0] in GFX_KEYS for row in keys),
-            "keys=%r" % sorted({row[0] for row in keys}))
-    return out
+    return head + tail
 
 
 def _showcase(dev, c):
     """The flagship app lists every rich gfx verb in one identity line.
 
     SHOWCASE is a modal menu, not a one-shot batch: it must be driven. Item 5
-    prints the gfx-tools line; item 6 ("q Back") reaches :sc_done. A bare `q`
+    prints the gfx-tools line; item 9 ("q Back") reaches :sc_done. A bare `q`
     only maps to errorlevel -1 and redisplays the menu.
     """
     s = dev.session
@@ -513,7 +483,7 @@ def _showcase(dev, c):
     got += chunk
     c.check("SHOWCASE reached its menu", b"[M-SHOWCASE-READY]" in chunk,
             chunk[-200:].decode("utf-8", "replace"))
-    for key in ("5", "", "6"):
+    for key in ("5", "x", "9"):
         s.write_line(key)
         got += dev.read_for(4.0).encode("utf-8", "replace")
     got += s.read_until(b"[M-SHOWCASE-DONE]", 90.0)

@@ -11,7 +11,7 @@ end-to-end:
 * an app installed on USB reports ``APPDRIVE=usb:`` and an absolute
   ``usb:/APPS`` root;
 * the same app installed on SD reports ``sd:`` (no cross-drive leakage);
-* a real reference app (HYBRID) runs from USB to completion.
+* a real reference app (PKGTEST) runs from USB to completion.
 
 The suite needs a mounted USB stick. Without one it reports an explicit
 ``SuiteResult(skipped=1)`` and records no checks, so a run cannot look like it
@@ -129,15 +129,15 @@ def run(dev, ctx):
     c.expect("SD app root", "root=sd:/APPS", out)
 
     # 3) A real reference app from USB.
-    for name, sub in (("APPLIB.BAT", ""), ("HYBRID.BAT", "hybrid"),
-                      ("HYBRID.APPINFO", "hybrid")):
+    for name, sub in (("APPLIB.BAT", ""), ("PKGTEST.BAT", "pkgtest"),
+                      ("PKGTEST.APPINFO", "pkgtest")):
         local = os.path.join(APPS, sub, name) if sub else os.path.join(APPS, name)
         remote = ("usb:/APPS/" if name.endswith(".APPINFO") else "usb:/") + name
         _push_local(dev, c, local, remote)
 
-    out = _run(dev, c, "run HYBRID from USB", "launch HYBRID", timeout=90)
-    c.expect("reference app starts from USB", "[M-HYBRID]", out)
-    c.expect("reference app completes from USB", "[M-HYBRID-DONE]", out)
+    out = _run(dev, c, "run PKGTEST from USB", "launch PKGTEST", timeout=90)
+    c.expect("reference app starts from USB", "[M-PKGTEST]", out)
+    c.expect("reference app completes from USB", "[M-PKGTEST-DONE]", out)
 
     _run(dev, c, "cleanup sd fixture", "del /f APPS/USBROOT.BAT", timeout=20)
     return c

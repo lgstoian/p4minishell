@@ -15,7 +15,8 @@ def main():
     port = sys.argv[1] if len(sys.argv) > 1 else "COM3"
     sh = boot(port)
     for cmd in ["del VA.BAT", "del VB.BAT", "del VC.BAT", "del BGTEST.BAT",
-                "del BOUNCE.BMP", "del SPR32.BMP", "del SPR_OUT.BMP",
+                "del GFXTOOL.BMP", "del GFXTOOL_SCREEN.BMP",
+                "del SPR32.BMP", "del SPR_OUT.BMP",
                 "del SNAKE.BMP", "del ELITE.BMP", "del ELITE.SAV",
                 "del TCMD.BMP", "del _LT.txt", "del _RT.txt",
                 "del APPS/TESTA.ASSETS", "dir"]:

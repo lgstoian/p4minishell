@@ -138,6 +138,12 @@ VGA_VERBS = ["vga", "init", "close", "palette", "pixel", "fill",
              "image", "present", "scale", "stats", "dirty", "column", "vsync"]
 RICH_MARKERS = ("[M-RICHGFX]", "[M-RICHGFX-SKY]", "[M-RICHGFX-SMOOTH]",
                 "[M-RICHGFX-DITHER]", "[M-RICHGFX-ALPHA]", "[M-RICHGFX-DONE]")
+# The shipped demo now lives in GFXTOOL's workbench (the standalone RICH.BAT
+# was consolidated into it), so its markers carry the GFXTOOL prefix.
+RICH_DEMO_MARKERS = ("[M-GFXTOOL-DEMO-RICH]", "[M-GFXTOOL-DEMO-RICH-SKY]",
+                     "[M-GFXTOOL-DEMO-RICH-SMOOTH]", "[M-GFXTOOL-DEMO-RICH-DITHER]",
+                     "[M-GFXTOOL-DEMO-RICH-ALPHA]", "[M-GFXTOOL-DEMO-RICH-DONE]",
+                     "[M-GFXTOOL-DEMO-RICH-IMG]", "[M-GFXTOOL-DEMO-RICH-NOIMG]")
 RICH_CORE_TOKENS = (
     "gfx_surface_blit_scaled_smooth(&s_gfx",
     "gfx_surface_gradient_stops(&s_gfx",
@@ -306,7 +312,7 @@ def host_checks_texts(header, raster, verbs, tests, expected, fixture, extra):
                  "gfx image /smooth "):
         check("rich fixture verb " + verb, verb in richgfx, True)
     demo = extra["richdemo"]
-    for marker in RICH_MARKERS + ("[M-RICHGFX-IMG]", "[M-RICHGFX-NOIMG]"):
+    for marker in RICH_DEMO_MARKERS:
         check("rich demo marker " + marker, marker in demo, True)
 
     return 0 if not FAILS else 1
@@ -321,7 +327,7 @@ def read_extra():
         "cells_h": read_text(os.path.join(ROOT, "components", "imagefile", "imagefile_cells.h")),
         "rich": read_text(os.path.join(GFX_FIXTURES, "GFXRICH.BAT")),
         "richgfx": read_text(os.path.join(GFX_FIXTURES, "GFXRICHGFX.BAT")),
-        "richdemo": read_text(os.path.join(ROOT, "apps", "gfxdemo", "RICH.BAT")),
+        "richdemo": read_text(os.path.join(ROOT, "apps", "gfxdemo", "GFXTOOL.BAT")),
     }
 
 

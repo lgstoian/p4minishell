@@ -16,12 +16,11 @@ Two capture paths, both going through :mod:`p4test.screenshot`:
   viewer), so this is how every menu/app prompt is captured. No Ctrl-C is
   ever sent: the app under test must survive the shot.
 * **app-written BMP** (``parse_bmp`` on a file the app saved itself) for the
-  three surfaces a host capture cannot reach: TCMD and SNAKE sit in a
-  ``choice`` key wait that owns the console input, and the canvas apps
-  (BOUNCE/GFXTOOL/PLOT) run a no-I/O frame loop that would queue the
-  command until after the canvas closed. Those apps already write their own
-  BMPs (documented keys ``p`` for TCMD/SNAKE, the end-of-run save for the
-  canvas apps); the suite pulls that file and feeds it through the same
+  surfaces a host capture cannot reach: TCMD and SNAKE sit in a ``choice`` key
+  wait that owns the console input, and GFXTOOL's workbench only saves its
+  canvas when the menu quits. Those apps already write their own BMPs
+  (documented keys ``p`` for TCMD/SNAKE, the end-of-run save for GFXTOOL); the
+  suite pulls that file and feeds it through the same
   :class:`~p4test.screenshot.Bmp` pixel model.
 
 Each app gets exactly one gallery gate: the PNG opens at the native panel
@@ -79,6 +78,7 @@ sys.path.insert(0, APPS)
 from app_manifest import (  # noqa: E402
     APP_PAYLOADS,
     COMPANION_PAYLOADS,
+    SERVICE_PAYLOADS,
     payload_path,
     remote_target,
 )
@@ -100,8 +100,8 @@ from app_manifest import (  # noqa: E402
 # a screenshot of the shell after they exit is NOT their documentation. This is
 # the exact false green that shipped 13 wrong PNGs in v1.4.3.
 NON_VISUAL = {
-    "agenda", "aliases", "appl", "control", "hybrid", "lib", "pkgtest",
-    "uitest", "writer", "svc", "memlog", "moodsvc",
+    "aliases", "appl", "lib", "pkgtest", "uitest", "writer",
+    "svc", "memlog", "moodsvc",
 }
 
 SPECS = [
@@ -111,8 +111,6 @@ SPECS = [
          quit=["q"], end="[M-TCMD-DONE]"),
     dict(app="diag", cmd="launch DIAG", start="[M-DIAG-MENU]",
          shot="stream", shot_delay=1.0, quit=["9"], end="[M-DIAG-DONE]"),
-    dict(app="palmtop", cmd="launch PALMTOP", start="[M-PALM]",
-         shot="stream", shot_delay=3.0, quit=["7"], end_shell=True),
     dict(app="notes", cmd="launch NOTES", start="[M-NOTE]",
          # Dismiss the welcome dialog, then wait for the real menu marker:
          # capturing after "ok" photographed a nearly empty "Text" prompt.
@@ -120,22 +118,23 @@ SPECS = [
          quit=["8"], end_shell=True),
     dict(app="companion", cmd="launch COMPANION", start="[C-MENU]",
          shot="stream", shot_delay=2.0, quit=["6"], end="[C-EXIT]"),
-    dict(app="sys", cmd="launch SYS", start="[M-SYS]",
-         shot="stream", shot_delay=3.0, quit=["6"], end="[M-SYS-BACK]"),
-    dict(app="files", cmd="launch FILES", start="[M-FILES]",
-         shot="stream", shot_delay=3.0, quit=["9"], end="[M-FILES-BACK]"),
-    dict(app="net", cmd="launch NET", start="[M-NET]",
-         shot="stream", shot_delay=3.0, quit=["8"], end="[M-NET-BACK]"),
-    dict(app="fun", cmd="launch FUN", start="[M-FUN]",
-         shot="stream", shot_delay=3.0, quit=["9"], end="[M-FUN-BACK]"),
-    dict(app="set", cmd="launch SET", start="[M-SET]",
-         shot="stream", shot_delay=3.0, quit=["13"], end="[M-SET-BACK]"),
     dict(app="chat", cmd="launch CHAT", start="[M-CHAT]",
          shot="stream", shot_delay=3.0, quit=["9"], end="[M-CHAT-DONE]"),
     dict(app="taskmgr", cmd="launch TASKMGR", start="[M-TMGR]",
          shot="stream", shot_delay=4.0, quit=["9"], end="[M-TMGR-BACK]"),
     dict(app="elite", cmd="launch ELITE", start="[M-ELITE-DOCKED]",
          shot="stream", shot_delay=2.0, quit=["5"], end="[M-ELITE-DONE]"),
+    dict(app="browser", cmd="launch BROWSER", start="[M-BROWSER]",
+         shot="stream", shot_delay=3.0, quit=["q"], end="[M-BROWSER-DONE]"),
+    dict(app="sheet", cmd="launch SHEET", start="[M-SHEET]",
+         shot="stream", shot_delay=2.0, quit=["q"], end="[M-SHEET-CLOSE]"),
+    dict(app="calc", cmd="launch CALC", start="[M-SHEET-CALC]",
+         shot="stream", shot_delay=2.0, quit=["q"],
+         end="[M-SHEET-CALC-CLOSE]"),
+    dict(app="pim", cmd="launch PIM", start="[M-PIM]",
+         shot="stream", shot_delay=2.0, quit=["5"], end="[M-PIM-DONE]"),
+    dict(app="showcase", cmd="launch SHOWCASE", start="[M-SHOWCASE]",
+         shot="stream", shot_delay=3.0, quit=["9"], end="[M-SHOWCASE-DONE]"),
 
     # ---- pictures: the documented first entry is the full-color viewer --
     dict(app="pics", cmd="launch PICS", start="[M-PICS]",
@@ -171,27 +170,14 @@ SPECS = [
          shot=("file", "MOOD_TREND.BMP"), quit=["ok", "ok", "6", "6"],
          quit_settle=4.0, end_shell=True),
 
-    # ---- canvas apps: use the BMP the app saves off its frame loop ------
-    dict(app="bounce", cmd="launch BOUNCE", start="[M-BOUNCE]",
-         done="[M-BOUNCE-DONE]", shot=("file", "BOUNCE.BMP")),
+    # ---- canvas app: the workbench saves its screen at done ------------
     dict(app="gfxtool", cmd="launch GFXTOOL", start="[M-GFXTOOL]",
-         done="[M-GFXTOOL-DONE]", shot=("file", "GFXTOOL_SCREEN.BMP")),
-    dict(app="plot", cmd="launch PLOT", start="[M-PLOT]",
-         done="[M-PLOT-DONE]", shot=("file", "PLOT_SCREEN.BMP")),
-
-    # ---- browser showcase: the app captures its own clean boot state ---
-    dict(app="web", cmd="launch WEB", start="[M-WEB-LOADED]",
-         done="[M-WEB-DONE]", shot=("file", "WEB/SHOT.BMP")),
+         quit=["5"], end="[M-GFXTOOL-DONE]",
+         shot=("file", "GFXTOOL_SCREEN.BMP")),
 
     # ---- one-shot transcripts ------------------------------------------
     dict(app="writer", cmd="launch WRITER", start="[M-WRITER]",
          done="[M-WRITER-DONE]", shot="stream"),
-    dict(app="agenda", cmd="launch AGENDA", start="[M-AGENDA]",
-         done="[M-AGENDA-DONE]", shot="stream", shot_delay=1.0),
-    dict(app="control", cmd="launch CONTROL", start="[M-CONTROL]",
-         done="[M-CONTROL-DONE]", shot="stream"),
-    dict(app="hybrid", cmd="launch HYBRID", start="[M-HYBRID]",
-         done="[M-HYBRID-DONE]", shot="stream"),
     dict(app="pkgtest", cmd="launch PKGTEST", start="[M-PKGTEST]",
          done="[M-PKGTEST-DONE]", shot="stream"),
     dict(app="uitest", cmd="launch UITEST", start="[M-UITEST]",
@@ -202,14 +188,6 @@ SPECS = [
          shot="stream"),
     dict(app="aliases", cmd="alias /load ALIASES.BAT & alias", start=None,
          shot="stream", shot_delay=1.0),
-
-    # ---- extra sub-screens that document a feature in place ------------
-    dict(app="files-notes", cmd="launch FILES", start="[M-FILES]",
-         pre=[(4.0, "6", "[M-FILES-NOTES]")], shot="stream", shot_delay=3.0,
-         quit=["5"], end="[M-FILES-BACK]"),
-    dict(app="net-msg", cmd="launch NET", start="[M-NET]",
-         pre=[(4.0, "7", "[M-NET-OUTBOX]")], shot="stream", shot_delay=1.0,
-         quit=["1"], quit_settle=2.0, end="[M-NET-MSG-BACK]"),
 ]
 
 # Background-service surfaces: start the real script in a pool slot, wait for
@@ -223,13 +201,12 @@ BG_SPECS = [
 ]
 
 TEMP_FILES = [
-    "BOUNCE.BMP", "SNAKE.BMP", "GFXTOOL.BMP", "PLOT.BMP", "TCMD.BMP",
-    "GFXTOOL_SCREEN.BMP", "PLOT_SCREEN.BMP",
+    "SNAKE.BMP", "GFXTOOL.BMP", "TCMD.BMP", "GFXTOOL_SCREEN.BMP",
     "DIAG_BENCH.BMP", "ELITE.BMP", "DIAG.TXT", "ADVENT.SAV", "ELITE.SAV",
     "ADVENT.BMP", "MOOD_TREND.BMP",
     "_mood.txt", "_m.txt", "_s.txt", "_tz.txt", "_d.txt", "_palm.csv",
     "SYS_SNAP.TXT", "TMGR_SNAP.TXT", "WRITERDEMO.MD", "WRITERDEMO.HTML",
-    "WRITERDEMO.TXT", "WRITERDEMO.PRN", "WEB/SHOT.BMP",
+    "WRITERDEMO.TXT", "WRITERDEMO.PRN",
     "_memlog.txt", "MEMLOG.CSV", "MEMLOG.OLD", "_moods.txt", "MOODLAST.INI",
     "funurl.txt", "_joke.txt", "_calc.txt", "_theme.txt", "_font.txt",
     "_set.txt", "_dir.txt", "_search.txt", "_trash.txt", "_clip.txt",
@@ -303,7 +280,7 @@ def _deploy(dev, c, tmp):
     # gallery is entirely local, so tear the link down completely: a bare
     # disconnect leaves the saved profile armed, and the reconnect watchdog
     # re-associates mid-sweep with `wifi`/`httpd` lines that split raw markers
-    # such as [M-CONTROL-DONE] and make a healthy app look wedged.
+    # such as [M-SHOWCASE-DONE] and make a healthy app look wedged.
     for cmd in ("httpd stop", "wifi forget all", "wifi disconnect"):
         try:
             dev.run(cmd, timeout=20)
@@ -313,7 +290,7 @@ def _deploy(dev, c, tmp):
     for name in ("APPS", "WEB", "EMOJI", "DOCS", "TEMPLATES", "DICTS",
                  "NOTES", "tmp"):
         _run(dev, c, "mkdir %s" % name, "md %s" % name, timeout=20)
-    payloads = APP_PAYLOADS + COMPANION_PAYLOADS
+    payloads = APP_PAYLOADS + COMPANION_PAYLOADS + SERVICE_PAYLOADS
     pushed = dev.deploy_cached(
         [(payload_path(subdir, name), remote_target(name, target))
          for subdir, name, target in payloads],
@@ -442,7 +419,7 @@ def _publish(dev, c, app, bmp, want, source, identity_ok=True):
             return False
 
     ink, colours = _ink(bmp)
-    # A TUI screen is deliberately low-colour (TCMD/BOUNCE are 4-5 colours:
+    # A TUI screen is deliberately low-colour (TCMD/GFXTOOL are 4-5 colours:
     # background, ink, accent, sprite). A blank capture has ONE colour, so
     # require a second/third tone plus real ink, not a palette count that
     # would reject a legitimate monochrome app.

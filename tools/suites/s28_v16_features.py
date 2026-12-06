@@ -15,7 +15,8 @@ Coverage (one or more real checks per row):
     usage text, and a deliberately corrupted payload that must be refused
     (never executed);
   * batch func/return %RESULT%, for /K, trap /on, str /rev|count|pad,
-    map /values|incr: deterministic P4V16.BAT markers plus CONTROL/ELITE;
+    map /values|incr: deterministic P4V16.BAT markers plus ELITE and the
+    SHOWCASE control leg;
   * mpick / mprog / mformx / mstack: their real command surfaces, driven with
     short ``/t:`` timeouts so the suite cannot hang on a modal;
   * draw run|sprite and tui frame|focus|layout|scroll|route: on-device fields,
@@ -62,13 +63,13 @@ DOS_LINE_RE = re.compile(
     r'head="([^"]*)"\s+theme=(amber|green|ice|mono)\s+bars=(\d+)\s+'
     r'table=([YN])\s+spark=(\d+)\s+status=([YN])', re.MULTILINE)
 # Only the apps whose shipped fixture is a framed dashboard are asserted as
-# dashboards here; the gfx/native/control-flow apps honestly publish a
-# headless identity and are asserted as such instead.
+# dashboards here; the gfx app honestly publishes a headless identity and is
+# asserted as such instead.
 DOS_DASHBOARDS = (
-    ("ELITE", "ELITE"), ("WEBAPP", "WEBAPP"), ("TASKMGR", "TMGR"),
+    ("ELITE", "ELITE"), ("TASKMGR", "TMGR"), ("SHOWCASE", "SHOWCASE"),
 )
 DOS_HEADLESS = (
-    ("CONTROL", "CONTROL"), ("GFXTOOL", "GFXTOOL"), ("HYBRID", "HYBRID"),
+    ("GFXTOOL", "GFXTOOL"),
 )
 sys.path.insert(0, str(APPS))
 from app_manifest import APP_PAYLOADS, payload_path, remote_target  # noqa: E402
@@ -77,8 +78,8 @@ from suites.s25_apps_gallery import _make_sprites  # noqa: E402 (one sprite reci
 NATIVE_BAD = "V16BAD"
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 PAYLOAD_NAMES = {
-    "APPLIB.BAT", "CONTROL.BAT", "ELITE.BAT", "GFXTOOL.BAT",
-    "HYBRID.BAT", "WEBAPP.BAT", "INDEX.HTML", "RICH.HTML",
+    "APPLIB.BAT", "ELITE.BAT", "GFXTOOL.BAT", "SHOWCASE.BAT",
+    "INDEX.HTML", "RICH.HTML",
 }
 
 # Self-contained v1.6 language probe. Every marker is asserted below; nothing
@@ -286,18 +287,14 @@ def _language(dev, c):
              "[M-S28-TRAP] handler skipped (WRONG)", out, want=False)
 
     # The shipped apps that document the same abilities must still emit them.
-    control = _send(dev, c, "CONTROL.BAT", timeout=120)
-    for marker in ("[M-RICH-CONTROL]", "[M-RICH-CONTROL-F]",
-                   "[M-RICH-CONTROL-K]", "[M-RICH-CONTROL-S]",
-                   "[M-RICH-CONTROL-T]", "[M-CONTROL-DONE]"):
-        c.expect("CONTROL emitted " + marker, marker, control)
+    # The former CONTROL app is now a labelled leg of SHOWCASE (see _showcase).
     elite = _drive_app(dev, c, "ELITE.BAT",
                        ("[M-RICH-ELITE-S]", "[M-DOS-ELITE]"), "6",
                        timeout=120.0)
     c.expect("ELITE market tour marker", "[M-RICH-ELITE]", elite)
     c.expect("ELITE map /values marker", "[M-RICH-ELITE-S] vals=", elite)
     c.expect("ELITE func result marker", "[M-RICH-ELITE-F] cargo=", elite)
-    return {"CONTROL": control, "ELITE": elite}
+    return {"ELITE": elite}
 
 
 def _gfx(dev, c, tmp):
@@ -314,12 +311,12 @@ def _gfx(dev, c, tmp):
         dev.session.read_for(1.0)
     else:
         c.check("shell ready before GFXTOOL", False, "no echo after recovery")
-    # The workbench is key-driven: exercise gradient, atlas and snapshot
-    # before saving so the pulled BMP proves those raster paths, not a blank
-    # default canvas.
+    # The workbench is a `list` menu then a `choice` key loop: select item 1
+    # (Toolkit workbench), exercise gradient/atlas/snapshot, then quit. The
+    # pulled BMP proves those raster paths, not a blank default canvas.
     out = _drive_app(dev, c, "GFXTOOL.BAT",
-                     ("[M-RICH-GFXTOOL-ATLAS]",), "q", timeout=180.0,
-                     drive_keys=("g", "a", "s"))
+                     ("[M-GFXTOOL-MENU]",), "q", timeout=180.0,
+                     drive_keys=("1", "g", "a", "s"))
     for marker in ("[M-GFXTOOL]", "[M-RICH-GFXTOOL]", "[M-RICH-GFXTOOL-F]",
                    "[M-RICH-GFXTOOL-ATLAS]", "[M-GFXTOOL-SNAP]"):
         c.expect("GFXTOOL emitted " + marker, marker, out)
@@ -496,10 +493,11 @@ def _tui(dev, c):
 
 
 def _webapp(dev, c):
-    """Drive the one DOM engine via webapp event/tick; assert DOM state."""
-    app = _send(dev, c, "WEBAPP.BAT", timeout=120)
-    c.expect("WEBAPP rich page marker", "[M-RICH-WEBAPP]", app)
-    c.expect("WEBAPP event/tick done marker", "[M-RICH-WEBAPP-DONE]", app)
+    """Drive the one DOM engine via webapp event/tick; assert DOM state.
+
+    The former WEBAPP.BAT facade is now SHOWCASE's webapp panel; the scratch
+    probe below drives the same ``webapp`` verbs on the shipped RICH.HTML.
+    """
     out = _send(dev, c, "P4V16W.BAT", timeout=120)
     c.expect("webapp event/tick probe finished",
              "[M-S28-WEB] event+tick dispatched", out)
@@ -507,19 +505,52 @@ def _webapp(dev, c):
     c.check("event/tick changed the live page",
             "clicked" in out or "ready" in out,
             "dump tail=%r" % out[-260:])
-    return app
-
-
-def _native_shim(dev, c):
-    """The documented .bat front door must report an honest outcome."""
-    out = _send(dev, c, "HYBRID.BAT", timeout=90)
-    c.expect("HYBRID shim ran", "[M-HYBRID]", out)
-    c.expect("HYBRID shim finished", "[M-HYBRID-DONE]", out)
-    launched = "[M-RICH-HYBRID-NATIVE] signed P4X launched" in out
-    skipped = "[M-RICH-HYBRID-SKIP] no signed demo payload installed" in out
-    c.check("natrun shim reports launch or honest skip", launched or skipped,
-            "tail=%r" % out[-240:])
     return out
+
+
+def _showcase(dev, c):
+    """The flagship dashboard: startup identity + the migrated CONTROL/HYBRID legs.
+
+    SHOWCASE is a modal menu: item 7 is the hybrid leg, item 6 the control leg,
+    item 9 ("q Back") reaches :sc_done. The former CONTROL/HYBRID apps are now
+    labelled legs of this one dashboard.
+    """
+    s = dev.session
+    s.reset_input()
+    s.write_line("SHOWCASE.BAT")
+    got = s.read_until(b"[M-SHOWCASE-READY]", 150.0)
+    c.check("SHOWCASE reached its menu", b"[M-SHOWCASE-READY]" in got,
+            got[-200:].decode("utf-8", "replace"))
+    # 7: the migrated HYBRID leg (batch front door + signed native payload).
+    s.read_for(2.0)
+    s.write_line("7")
+    got += s.read_until(b"[M-HYBRID-DONE]", 120.0)
+    # 6: the migrated CONTROL leg, then dismiss its `pause`.
+    s.read_for(2.0)
+    s.write_line("6")
+    got += s.read_until(b"[M-SHOWCASE-CONTROL-DONE]", 120.0)
+    s.read_for(1.5)
+    s.write_line("x")
+    got += s.read_until(b"[M-SHOWCASE-READY]", 60.0)
+    # 9: q Back.
+    s.read_for(1.0)
+    s.write_line("9")
+    got += s.read_until(b"[M-SHOWCASE-DONE]", 60.0)
+    text = ANSI_RE.sub("", got.decode("utf-8", "replace")
+                       .replace("\r\n", "\n").replace("\r", "\n"))
+    c.expect("SHOWCASE ran", "[M-RICH-SHOWCASE]", text)
+    c.expect("SHOWCASE finished", "[M-SHOWCASE-DONE]", text)
+    c.expect("hybrid leg ran", "[M-HYBRID]", text)
+    c.expect("hybrid leg finished", "[M-HYBRID-DONE]", text)
+    launched = "[M-RICH-HYBRID-NATIVE] signed P4X launched" in text
+    skipped = "[M-RICH-HYBRID-SKIP] no signed demo payload installed" in text
+    c.check("natrun shim reports launch or honest skip", launched or skipped,
+            "tail=%r" % text[-240:])
+    for marker in ("[M-SHOWCASE-CONTROL]", "CONTROL: switch diag",
+                   "CONTROL: while 3", "[M-CONTROL-PARITY]",
+                   "[M-SHOWCASE-CONTROL-DONE]"):
+        c.expect("SHOWCASE control leg emitted " + marker, marker, text)
+    return text
 
 
 def _dos_identity(c, outputs):
@@ -585,8 +616,8 @@ def run(dev, ctx):
         outputs["GFXTOOL"] = _gfx(dev, c, tmp)
         outputs["TASKMGR"] = _modal(dev, c)
         _tui(dev, c)
-        outputs["WEBAPP"] = _webapp(dev, c)
-        outputs["HYBRID"] = _native_shim(dev, c)
+        _webapp(dev, c)
+        outputs["SHOWCASE"] = _showcase(dev, c)
         _dos_identity(c, outputs)
         for name in ("P4V16.BAT", "P4V16M.BAT", "P4V16W.BAT",
                      "NATIVE/%s.P4X" % NATIVE_BAD):

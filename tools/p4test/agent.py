@@ -181,7 +181,7 @@ class DogfoodAgent:
     @staticmethod
     def _whole_screen_blue(bmp) -> bool:
         """True only for a whole-screen DSI-underrun "BSOD", not an app's
-        legitimate blue chrome (the ``list`` modal in PALMTOP/PICS was a
+        legitimate blue chrome (the ``list`` modal in PIM/PICS was a
         false positive of the old mean-only test).
 
         Ignores the top 40px header band and requires both a blue-dominant

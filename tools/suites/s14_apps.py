@@ -40,10 +40,12 @@ sys.path.insert(0, APPS)
 
 # The deploy list is the single source in apps/app_manifest.py (shared with
 # push_apps.py and companion/push_sd.py). `APP_PAYLOADS` includes the shared
-# APPLIB.BAT and the CHAT app; `COMPANION_PAYLOADS` covers the menu tree.
+# APPLIB.BAT and the CHAT app; `COMPANION_PAYLOADS` covers the menu tree;
+# `SERVICE_PAYLOADS` carries MOODSVC/SVC/MEMLOG for the resident-service leg.
 from app_manifest import (  # noqa: E402
     APP_PAYLOADS,
     COMPANION_PAYLOADS,
+    SERVICE_PAYLOADS,
     payload_path,
     remote_target,
 )
@@ -54,29 +56,22 @@ from app_manifest import (  # noqa: E402
 # extra-must-see). The `extra` list pins the post-authoring feature lines
 # (and markers) that the app must have emitted on its way to `done`.
 NONSTOP = [
-    ("HYBRID", "[M-HYBRID]", "[M-HYBRID-DONE]", 60.0, []),
-    ("BOUNCE", "[M-BOUNCE]", "[M-BOUNCE-DONE]", 200.0, ["[M-BOUNCE-FRAME]"]),
-    ("GFXTOOL", "[M-GFXTOOL]", "[M-GFXTOOL-DONE]", 120.0, ["[M-GFXTOOL-BLIT]"]),
-    ("PLOT", "[M-PLOT]", "[M-PLOT-DONE]", 60.0, []),
     ("UITEST", "[M-UITEST]", "[M-UITEST-DONE]", 60.0, []),
-    ("CONTROL", "[M-CONTROL]", "[M-CONTROL-DONE]", 60.0,
-     ["CONTROL: switch diag", "CONTROL: while 3", "CONTROL: if-group taken",
-      "CONTROL: fora 0=alpha", "CONTROL: fora 1=beta",
-      "CONTROL: substr cde replace Abcdefgh", "CONTROL: delayed now",
-      "Parity: dot ok", "Parity: slash ok", "Parity: paren ok",
-      "Parity: colon ok", "CONTROL: nul-ok", "CONTROL: handle-merge",
-      "CONTROL: stdin-type ok", "CONTROL: shift-2 a-c",
-      "CONTROL: eol-keep ;kept"]),
     ("WRITER", "[M-WRITER]", "[M-WRITER-DONE]", 60.0, []),
+    ("PKGTEST", "[M-PKGTEST]", "[M-PKGTEST-DONE]", 60.0, []),
 ]
 
 # Plain drives (smoke + screenshot): (name, start, exit_line, exit_marker,
-# open_wait, shot). The interaction-heavy apps each get a dedicated deep
-# driver below instead.
+# open_wait, shot). The interaction-heavy apps (SHOWCASE, GFXTOOL) each get a
+# dedicated deep driver below instead.
 DRIVE = [
     ("PICS", "[M-PICS]", "5", None, 4.0, True),
     ("COMPANION", "[C-MENU]", "6", "[C-EXIT]", 2.0, True),
     ("CHAT", "[M-CHAT]", "9", "[M-CHAT-DONE]", 2.0, False),
+    ("BROWSER", "[M-BROWSER]", "q", "[M-BROWSER-DONE]", 6.0, True),
+    ("SHEET", "[M-SHEET]", "q", "[M-SHEET-CLOSE]", 3.0, False),
+    ("CALC", "[M-SHEET-CALC]", "q", "[M-SHEET-CALC-CLOSE]", 4.0, False),
+    ("PIM", "[M-PIM]", "5", "[M-PIM-DONE]", 4.0, False),
 ]
 
 
@@ -218,7 +213,8 @@ def _deploy(dev, c):
             time.sleep(1.0)
     dev.deploy_cached(
         [(payload_path(subdir, name), remote_target(name, target))
-         for subdir, name, target in APP_PAYLOADS + COMPANION_PAYLOADS],
+         for subdir, name, target in
+         APP_PAYLOADS + COMPANION_PAYLOADS + SERVICE_PAYLOADS],
         lambda local, remote: _push(dev, c, local, remote))
 
 
@@ -289,9 +285,8 @@ def _oneshot(dev, c, name, start, done, timeout, extra):
 
 def _check_gfx_pacing(c, name, out):
     """An animation's own frame stats: a present that silently degrades is a
-    user-visible crawl even when every marker arrives. BOUNCE echoes a line
-    per frame and used to decay from 33 ms to 400+ ms as the hidden transcript
-    grew; the transcript apply is now suspended while an app owns the screen."""
+    user-visible crawl even when every marker arrives. DIAG's benchmark prints
+    a firmware-measured `gfx stats` line after its 150-frame loop."""
     stats = [line for line in out.splitlines() if "gfx stats" in line]
     if not stats:
         return
@@ -661,43 +656,126 @@ def _elite(dev, c):
             tail[-300:].decode("utf-8", "replace"))
 
 
-def _palm(dev, c):
-    """Walk the palmtop-parity entries: calculator (ask value), stopwatch,
-    CSV sheet, TCP probe and the crypt note viewer, then Back."""
+def _gfxtool(dev, c):
+    """Drive the GFXTOOL workbench's migrated demo legs (the former BOUNCE,
+    PLOT and RICH apps) and quit. The workbench is interactive: its top menu is
+    a `list`, so each leg is selected by its 1-based entry number."""
     s = dev.session
     s.reset_input()
-    s.write_line("launch PALMTOP")
-    head = s.read_until(b"[M-PALM]", 60)
-    c.check("PALMTOP start marker", b"[M-PALM]" in head,
+    s.write_line("launch GFXTOOL")
+    head = s.read_until(b"[M-GFXTOOL]", 60)
+    c.check("GFXTOOL start marker", b"[M-GFXTOOL]" in head,
             head[-300:].decode("utf-8", "replace"))
-    _screenshot(dev, c, "apps_palmtop")
-
-    s.read_for(4.0)
-    s.write_line("1")    # Calculator
-    s.read_for(3.0)
-    s.write_line("42")   # ask value
-    tail = s.read_until(b"[M-PALM-CALC]", 45)
-    c.check("PALMTOP calc marker", b"[M-PALM-CALC]" in tail,
-            tail[-300:].decode("utf-8", "replace"))
+    c.check("GFXTOOL canvas was available", b"[M-GFXTOOL-FAIL]" not in head, "")
+    c.check("GFXTOOL menu marker", _wait(s, "[M-GFXTOOL-MENU]", 90), "")
     s.read_for(2.0)
-    s.write_line("x")    # pause key
-    s.read_for(3.0)
+    _screenshot(dev, c, "apps_gfxtool")
 
-    for sel, marker in (("2", "[M-PALM-TIMER]"), ("3", "[M-PALM-CSV]"),
-                        ("6", "[M-PALM-TCP]")):
-        tail = _press(s, sel, marker, settle=4.0, timeout=60.0)
-        c.check("PALMTOP %s" % marker, marker.encode() in tail,
+    # Menu 2: the migrated BOUNCE leg (paddle + ball + particles).
+    tail = _press(s, "2", "[M-GFXTOOL-DEMO-BOUNCE-DONE]", settle=4.0,
+                  timeout=180.0)
+    c.check("GFXTOOL bounce demo marker",
+            b"[M-GFXTOOL-DEMO-BOUNCE-DONE]" in tail,
+            tail[-300:].decode("utf-8", "replace"))
+    c.check("GFXTOOL bounce demo UI", b"[M-GFXTOOL-DEMO-BOUNCE-UI]" in tail, "")
+    # Menu 3: the migrated PLOT leg (world-coordinate graphs).
+    tail = _press(s, "3", "[M-GFXTOOL-DEMO-PLOT-DONE]", settle=4.0,
+                  timeout=120.0)
+    c.check("GFXTOOL plot demo marker", b"[M-GFXTOOL-DEMO-PLOT-DONE]" in tail,
+            tail[-300:].decode("utf-8", "replace"))
+    # Menu 4: the migrated RICH leg (gradient stops, smooth sprite, dither).
+    tail = _press(s, "4", "[M-GFXTOOL-DEMO-RICH-DONE]", settle=4.0,
+                  timeout=120.0)
+    c.check("GFXTOOL rich demo marker", b"[M-GFXTOOL-DEMO-RICH-DONE]" in tail,
+            tail[-300:].decode("utf-8", "replace"))
+    # Menu 5: Quit.
+    tail = _press(s, "5", "[M-GFXTOOL-DONE]", settle=3.0, timeout=60.0)
+    c.check("GFXTOOL done marker", b"[M-GFXTOOL-DONE]" in tail,
+            tail[-300:].decode("utf-8", "replace"))
+    c.check("GFXTOOL returned to the shell", _shell_echo(dev), "")
+
+
+def _showcase(dev, c):
+    """Drive the flagship SHOWCASE's migrated legs: the former WEBAPP, CONTROL,
+    HYBRID and PALMTOP apps now run as labelled legs of the one dashboard."""
+    s = dev.session
+    s.reset_input()
+    s.write_line("launch SHOWCASE")
+    head = s.read_until(b"[M-SHOWCASE]", 60)
+    c.check("SHOWCASE start marker", b"[M-SHOWCASE]" in head,
+            head[-300:].decode("utf-8", "replace"))
+    c.check("SHOWCASE ready marker", _wait(s, "[M-SHOWCASE-READY]", 60), "")
+    s.read_for(2.0)
+    _screenshot(dev, c, "apps_showcase")
+
+    def leg(sel, marker, label, timeout=120.0):
+        tail = _press(s, sel, marker, settle=4.0, timeout=timeout)
+        c.check("%s marker %s" % (label, marker), marker.encode() in tail,
                 tail[-300:].decode("utf-8", "replace"))
-        s.read_for(2.0)
-        s.write_line("x")  # pause key
-        s.read_for(3.0)
+        return tail
+
+    def dismiss_pause():
+        s.read_for(1.5)
+        s.write_line("x")   # `pause` waits for a key, not a menu selection
+        return _wait(s, "[M-SHOWCASE-READY]", 60)
+
+    # 4: the migrated WEBAPP leg (webapp facade over WEB/RICH.HTML). This leg
+    # returns straight to the dashboard (no `pause`), so just wait for READY.
+    tail = leg("4", "[M-WEBAPP-DONE]", "SHOWCASE webapp leg")
+    c.check("SHOWCASE webapp facade marker", b"[M-WEBAPP]" in tail, "")
+    c.check("SHOWCASE webapp leg returned to the menu",
+            _wait(s, "[M-SHOWCASE-READY]", 60), "")
+
+    # 6: the migrated CONTROL leg (gosub/on/switch/while/for-A + DOS parity).
+    tail = leg("6", "[M-SHOWCASE-CONTROL-DONE]", "SHOWCASE control leg")
+    for pat in ("[M-SHOWCASE-CONTROL]", "CONTROL: switch diag",
+                "CONTROL: while 3", "CONTROL: if-group taken",
+                "CONTROL: fora 0=alpha", "CONTROL: fora 1=beta",
+                "CONTROL: substr cde replace Abcdefgh", "CONTROL: delayed now",
+                "[M-CONTROL-PARITY]", "CONTROL: nul-ok",
+                "CONTROL: handle-merge", "CONTROL: stdin-type ok",
+                "CONTROL: shift-2 a-c", "CONTROL: eol-keep ;kept"):
+        c.expect("SHOWCASE control leg %s" % pat, pat, tail)
+    c.check("SHOWCASE control leg returned to the menu", dismiss_pause(), "")
+
+    # 7: the migrated HYBRID leg (batch front door + signed native payload).
+    tail = leg("7", "[M-HYBRID-DONE]", "SHOWCASE hybrid leg")
+    c.expect("hybrid shim reaches native entry", "HELLO_RESULT=ok", tail)
+    c.expect("hybrid shim sees no BAD markers", "[M-HYBRID] BAD", tail,
+             want=False)
+
+    # 8: the migrated PALMTOP leg (palmtop-parity primitives).
+    tail = leg("8", "[M-SHOWCASE-PALMTOP]", "SHOWCASE palmtop leg")
+    c.expect("palmtop leg start marker", "[M-PALM]", tail)
+
+    # Calculator: the leg opens an `ask` for the value before the marker.
+    s.read_for(3.0)
+    s.write_line("1")    # Calculator
+    s.read_for(2.5)
+    s.write_line("42")   # ask value
+    sub = s.read_until(b"[M-PALM-CALC]", 45)
+    c.check("palmtop calc marker", b"[M-PALM-CALC]" in sub,
+            sub[-300:].decode("utf-8", "replace"))
+    s.read_for(1.5)
+    s.write_line("x")     # dismiss the sub-screen's `pause`
+    c.check("palmtop calc returned to the leg menu",
+            _wait(s, "[M-SHOWCASE-PALMTOP]", 60), "")
+
+    for sel, marker, label in (("2", "[M-PALM-TIMER]", "timer"),
+                               ("3", "[M-PALM-CSV]", "csv"),
+                               ("6", "[M-PALM-TCP]", "tcp")):
+        sub = _press(s, sel, marker, settle=4.0, timeout=90.0)
+        c.check("palmtop %s marker" % label, marker.encode() in sub,
+                sub[-300:].decode("utf-8", "replace"))
+        s.read_for(1.5)
+        s.write_line("x")
+        c.check("palmtop %s returned to the leg menu" % label,
+                _wait(s, "[M-SHOWCASE-PALMTOP]", 60), "")
 
     # Encrypt a note: the marker precedes the note viewer (q closes it).
-    tail = _press(s, "4", "[M-PALM-CRYPT]", settle=4.0, timeout=45.0)
-    c.check("PALMTOP crypt marker", b"[M-PALM-CRYPT]" in tail,
-            tail[-300:].decode("utf-8", "replace"))
-    s.read_for(3.0)
-    # Close the note viewer; retry in case the first q raced the modal opening.
+    sub = _press(s, "4", "[M-PALM-CRYPT]", settle=4.0, timeout=60.0)
+    c.check("palmtop crypt marker", b"[M-PALM-CRYPT]" in sub,
+            sub[-300:].decode("utf-8", "replace"))
     viewer_closed = False
     for _ in range(4):
         if _shell_echo(dev):
@@ -706,22 +784,19 @@ def _palm(dev, c):
         s.read_for(1.0)
         s.write_line("q")
         s.read_for(2.0)
-    c.check("PALMTOP note viewer closed", viewer_closed, "")
+    c.check("palmtop note viewer closed", viewer_closed, "")
+    c.check("palmtop crypt returned to the leg menu",
+            _wait(s, "[M-SHOWCASE-PALMTOP]", 60), "")
 
-    s.read_for(2.0)
-    # Back to the shell. The sub-app may be draining output when the first
-    # `7` lands, so retry until the shell actually answers (an open `list`
-    # ignores a stray line and keeps the app on its menu).
-    returned = viewer_closed
-    for _ in range(5):
-        if returned:
-            break
-        s.write_line("7")
-        s.read_for(1.5)
-        if _shell_echo(dev):
-            returned = True
-            break
-    c.check("PALMTOP returned to the shell", returned, "")
+    # 7: Back to the dashboard, then q (item 9): quit the showcase.
+    s.read_for(1.0)
+    s.write_line("7")
+    c.check("palmtop leg backed out to the dashboard",
+            _wait(s, "[M-SHOWCASE-READY]", 60), "")
+    tail = _press(s, "9", "[M-SHOWCASE-DONE]", settle=3.0, timeout=60.0)
+    c.check("SHOWCASE done marker", b"[M-SHOWCASE-DONE]" in tail,
+            tail[-300:].decode("utf-8", "replace"))
+    c.check("SHOWCASE returned to the shell", _shell_echo(dev), "")
 
 
 def _diag(dev, c):
@@ -744,6 +819,7 @@ def _diag(dev, c):
             tail[-300:].decode("utf-8", "replace"))
     c.check("DIAG bench frame count", b"frame pacing (150 frames)" in tail,
             tail[-300:].decode("utf-8", "replace"))
+    _check_gfx_pacing(c, "DIAG", tail)
 
     tail = _press(s, "9", "[M-DIAG-DONE]", settle=4.0, timeout=60.0)   # Exit
     c.check("DIAG done marker", b"[M-DIAG-DONE]" in tail,
@@ -1020,10 +1096,9 @@ def _companion_deep(dev, c):
 
 def _cleanup(dev, c):
     artifacts = [
-        "BOUNCE.BMP", "SNAKE.BMP", "GFXTOOL.BMP", "PLOT.BMP", "TCMD.BMP",
-        "GFXTOOL_SCREEN.BMP", "PLOT_SCREEN.BMP", "ADVENT.BMP",
-        "MOOD_TREND.BMP", "DIAG_BENCH.BMP", "ELITE.BMP", "DIAG.TXT",
-        "ADVENT.SAV", "ELITE.SAV",
+        "SNAKE.BMP", "GFXTOOL.BMP", "TCMD.BMP", "GFXTOOL_SCREEN.BMP",
+        "ADVENT.BMP", "MOOD_TREND.BMP", "DIAG_BENCH.BMP", "ELITE.BMP",
+        "DIAG.TXT", "ADVENT.SAV", "ELITE.SAV",
         "_z.txt", "_zinit.txt", "_m.txt", "_s.txt", "_tz.txt", "_d.txt",
         "_mood.txt", "_LT.txt", "_RT.txt", "_palm.csv",
         "SYS_SNAP.TXT", "funurl.txt", "_joke.txt", "_known.txt", "_net.txt",
@@ -1092,8 +1167,8 @@ def run(dev, ctx):
     quick = bool(ctx.get("quick"))
 
     # Defensive: TUI mode (owned by `draw`) can still be active from a previous
-    # app/run, and then BOUNCE/GFXTOOL refuse with "gfx: TUI mode is active".
-    # Close it before touching the display.
+    # app/run, and then GFXTOOL refuses with "gfx: TUI mode is active". Close it
+    # before touching the display.
     try:
         dev.run("draw close", timeout=15)
     except PanicError:
@@ -1105,24 +1180,13 @@ def run(dev, ctx):
     _push_sprites(dev, c)
 
     listed = _run(dev, c, "launch /list", "launch /list", timeout=25)
-    c.expect("launch lists deployed apps", "BOUNCE", listed)
+    c.expect("launch lists the flagship", "SHOWCASE", listed)
+    c.expect("launch lists the PIM hub", "PIM", listed)
     c.expect("launch lists the companion", "COMPANION", listed)
 
     for name, start, done, timeout, extra in NONSTOP:
         out = _oneshot(dev, c, name, start, done, timeout, extra)
         _check_gfx_pacing(c, name, out)
-        if name == "GFXTOOL":
-            # Its :nofx branch also emits DONE; only this marker distinguishes
-            # "gfx ready" from "the canvas could not be created".
-            c.check("GFXTOOL canvas was available", "[M-GFXTOOL-FAIL]" not in out,
-                    out[-200:])
-
-    # Hybrid model: every app launches through a .BAT shim, even when a
-    # linked-in C entry does the work (see ABI.md).
-    c.expect("launch tags hybrid shims", "[hybrid]", listed)
-    hybrid = _run(dev, c, "launch HYBRID", "launch HYBRID", timeout=60.0)
-    c.expect("hybrid shim reaches native entry", "HELLO_RESULT=ok", hybrid)
-    c.expect("hybrid shim sees no BAD markers", "[M-HYBRID] BAD", hybrid, want=False)
 
     _lib(dev, c)
     _advent(dev, c)
@@ -1133,9 +1197,15 @@ def run(dev, ctx):
     _notes(dev, c)
     _elite(dev, c)
     _drive(dev, c, *DRIVE[0])    # PICS
-    _palm(dev, c)
+    _gfxtool(dev, c)             # the migrated BOUNCE/PLOT/RICH demo legs
+    _showcase(dev, c)            # the migrated WEBAPP/CONTROL/HYBRID/PALMTOP legs
     _diag(dev, c)
     _drive(dev, c, *DRIVE[1])    # COMPANION smoke + screenshot
+    _drive(dev, c, *DRIVE[2])    # CHAT
+    _drive(dev, c, *DRIVE[3])    # BROWSER
+    _drive(dev, c, *DRIVE[4])    # SHEET
+    _drive(dev, c, *DRIVE[5])    # CALC
+    _drive(dev, c, *DRIVE[6])    # PIM
     _companion_deep(dev, c)
     # Services use marker-synced `service install` calls; a foreground app left
     # holding the worker would swallow the marker and wedge the rest of the run.
