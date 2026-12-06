@@ -33,14 +33,13 @@ FIXTURE = b"HTTPGET-STREAM-FIXTURE-0123456789\n" * 8
 STREAM_OUT = "HTTPOUT.TXT"
 
 
-def _ip_from(dev):
-    """The station address from ipconfig, ignoring DNS lines and '-'.
+def _ip_from(out):
+    """The station address from an `ipconfig` dump, ignoring DNS lines and '-'.
 
     `ipconfig` lists DNS servers as bare dotted quads too, so matching the
     first dotted quad would return `100.100.1.1` while the station has no
     address. Only an `ipv4:` line that is not '-' counts.
     """
-    out = dev.run("ipconfig", timeout=15)
     for line in out.splitlines():
         if "ipv4:" not in line.lower():
             continue
@@ -57,16 +56,17 @@ def _connected_ip(dev, timeout_s=150):
     retries with exponential backoff, so association can take 30-60 s. Do NOT
     re-issue `wifi connect` while waiting: that resets the backoff and aborts an
     association in progress. Requiring two samples rules out a single stale
-    ``connected: yes``.
+    ``connected: yes``. Both reads are queued as one batch per sample.
     """
     if getattr(dev, "_no_station_ip", False):
         return None
     deadline = time.time() + timeout_s
     streak = 0
     while time.time() < deadline:
-        status = dev.run("wifi status", timeout=15)
-        if "connected: yes" in status:
-            ip = _ip_from(dev)
+        sample = dev.run_script(("wifi status", "ipconfig"), timeout=25,
+                                labels=("status", "ip"))
+        if "connected: yes" in sample["status"]:
+            ip = _ip_from(sample["ip"])
             if ip:
                 streak += 1
                 if streak >= 2:
@@ -92,9 +92,9 @@ def _ensure_httpd(dev, ssid, password):
     # the suites have churned the heap) can fail with ESP_ERR_HTTPD_TASK.
     # `httpd start` is idempotent, and the per-leg delays reap stale sessions.
     for _ in range(4):
-        dev.run("httpd start", timeout=20)
-        out = dev.run("httpd status", timeout=20)
-        if "state: running" in out:
+        sample = dev.run_script(("httpd start", "httpd status"), timeout=30,
+                                labels=("start", "status"))
+        if "state: running" in sample["status"]:
             return True
         dev.run("wifi connect %s %s" % (ssid, password), timeout=45, settle=2.0)
         _connected_ip(dev, timeout_s=20)
@@ -127,24 +127,26 @@ def run(dev, ctx):
     c = Checklist(NAME)
 
     # -- offline option surface --------------------------------------------
-    out = dev.run("httpget", timeout=15)
-    c.expect("bare httpget prints usage", "Usage: httpget", out)
-
-    out = dev.run("httpget /nope http://127.0.0.1/", timeout=15)
-    c.expect("unknown option refused", "unknown option", out)
-
-    out = dev.run("httpget /post", timeout=15)
-    c.expect("post without a field refused", "/post expects NAME=VALUE", out)
-
-    out = dev.run("httpget /h:NOEQUALS http://127.0.0.1/", timeout=15)
-    c.expect("header without '=' refused", "/h: expects", out)
-
-    out = dev.run("httpget /cookie", timeout=15)
-    c.check("cookie show responds", "no stored cookies" in out or "=" in out,
-            out[-200:])
-
-    out = dev.run("httpget /cookie clear", timeout=15)
-    c.expect("cookie clear responds", "cookie jar cleared", out)
+    # All six probes are independent of the link; one queued batch.
+    offline = (
+        ("bare", "httpget"),
+        ("bad_opt", "httpget /nope http://127.0.0.1/"),
+        ("post", "httpget /post"),
+        ("header", "httpget /h:NOEQUALS http://127.0.0.1/"),
+        ("cookie_show", "httpget /cookie"),
+        ("cookie_clear", "httpget /cookie clear"),
+    )
+    outs = dev.run_script([cmd for _l, cmd in offline], timeout=60,
+                          labels=[label for label, _c in offline])
+    c.expect("bare httpget prints usage", "Usage: httpget", outs["bare"])
+    c.expect("unknown option refused", "unknown option", outs["bad_opt"])
+    c.expect("post without a field refused", "/post expects NAME=VALUE",
+             outs["post"])
+    c.expect("header without '=' refused", "/h: expects", outs["header"])
+    c.check("cookie show responds",
+            "no stored cookies" in outs["cookie_show"] or "=" in outs["cookie_show"],
+            outs["cookie_show"][-200:])
+    c.expect("cookie clear responds", "cookie jar cleared", outs["cookie_clear"])
 
     ssid, password = (ctx.get("wifi") or (None, None))
     if not ssid:

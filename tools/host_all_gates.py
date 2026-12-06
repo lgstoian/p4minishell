@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import importlib.util
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import io
 import os
 import re
@@ -332,6 +333,15 @@ GATES: Tuple[Gate, ...] = (
          ("p4sync_release_gate.py", "--self-test"), "selftest",
          "zip version, embedded bridge/GUI sha256, GUI/README contract and "
          "command-set drift canaries; the full --check runs at package time"),
+    # Integrated debugger: the structured event ring + formatters are host-side
+    # testable; the target verbs (mem/peek/poke/disk/task/snapshot/gdb/coredump)
+    # are exercised by tools/suites/s30_debug.py on hardware.
+    Gate("debug", "debug event schema contract",
+         ("host_debug_gate.py", "--check"), "proof",
+         "real parse_debuglog over committed goldens: structured csv/json, "
+         "escaped fields, legacy 5-line text and index,entry csv backward compat"),
+    Gate("debug_canary", "debug schema guard canary",
+         ("host_debug_gate.py", "--self-test"), "selftest"),
     # Unified read-only OS subsystem facade (delegates to existing owners).
     Gate("os", "OS subsystem facade", ("host_os_gate.py", "--check"), "proof",
          "real pure C facade over existing accessors: pm/drv/io/fs/disk/net/"
@@ -431,6 +441,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                              "'selftests' selects every canary)")
     parser.add_argument("--verbose", action="store_true",
                         help="echo each gate's full output")
+    parser.add_argument("--jobs", type=int, default=0,
+                        help="run up to N gates concurrently (default: min(4, CPU "
+                             "count); 1 forces serial). Gates are independent; a "
+                             "gate that writes a shared artifact must not be added.")
     args = parser.parse_args(argv)
 
     if args.list:
@@ -451,12 +465,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     print("HOST-ONLY PRE-GATES - NO BOARD - NOT HARDWARE SIGN-OFF")
     print("harness.md section 0 still governs hardware sign-off.\n")
-    results: List[Tuple[Gate, int, float, str]] = []
-    for gate in gates:
-        started = time.time()
-        rc, output = run_gate(gate)
-        duration = time.time() - started
-        results.append((gate, rc, duration, output))
+    def report(index: int, gate: Gate, rc: int, duration: float, output: str) -> None:
         print("  [%s] %-20s %5.1fs  %s" % ("PASS" if rc == 0 else "FAIL",
                                            gate.gid, duration, gate.title))
         if rc == 0 and args.verbose:
@@ -466,6 +475,36 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             lines = tidy(output).splitlines()
             for line in lines[-18:]:
                 print("      " + line, file=sys.stderr)
+
+    jobs = max(1, args.jobs or min(len(gates), os.cpu_count() or 4))
+    collected: Dict[int, Tuple[Gate, int, float, str]] = {}
+    if jobs == 1:
+        for index, gate in enumerate(gates):
+            started = time.time()
+            rc, output = run_gate(gate)
+            collected[index] = (gate, rc, time.time() - started, output)
+            report(index, gate, rc, collected[index][2], output)
+    else:
+        # Gates are independent processes; the summary order stays deterministic
+        # because results are collected by index and printed from this thread.
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            future_map = {}
+            start_times = {}
+            for index, gate in enumerate(gates):
+                start_times[index] = time.time()
+                future_map[pool.submit(run_gate, gate)] = index
+            for future in as_completed(future_map):
+                index = future_map[future]
+                gate = gates[index]
+                try:
+                    rc, output = future.result()
+                except Exception as exc:  # noqa: BLE001
+                    rc, output = 1, "gate raised: %s" % exc
+                duration = time.time() - start_times[index]
+                collected[index] = (gate, rc, duration, output)
+                report(index, gate, rc, duration, output)
+
+    results: List[Tuple[Gate, int, float, str]] = [collected[i] for i in range(len(gates))]
 
     passed = sum(1 for _g, rc, _d, _o in results if rc == 0)
     failed = len(results) - passed

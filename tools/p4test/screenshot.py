@@ -13,10 +13,15 @@ from __future__ import annotations
 import os
 import struct
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional, Tuple
 
 from .session import DeviceSession, P4Error
+
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover - Pillow is required, numpy is not
+    np = None
 
 DEFAULT_OUT = os.path.join(os.getcwd(), "screenshots")
 
@@ -41,49 +46,62 @@ class Bmp:
     data: bytes          # raw pixel bytes
     stride: int
     data_offset: int
+    _array: object = field(default=None, repr=False, compare=False)
+
+    def _build_array(self):
+        """Materialise an origin-top-left ``(height, width, 3)`` uint8 view."""
+        if np is None:
+            raise P4Error("numpy is required for pixel assertions "
+                          "(pip install numpy)")
+        channels = self.bpp // 8
+        if channels < 3:
+            raise P4Error("unsupported BMP bpp=%d" % self.bpp)
+        rows = self.height
+        raw = np.frombuffer(self.data, dtype=np.uint8,
+                            count=rows * self.stride,
+                            offset=self.data_offset).reshape(rows, self.stride)
+        block = raw[:, :self.width * channels].reshape(rows, self.width, channels)
+        # BMP stores BGR(A); the public model is RGB.
+        rgb = block[..., 2::-1]
+        if not self.top_down:
+            rgb = rgb[::-1]
+        self._array = rgb
+        return rgb
+
+    @property
+    def array(self):
+        """Lazily built numpy pixels; one conversion per capture."""
+        if self._array is None:
+            return self._build_array()
+        return self._array
 
     def px(self, x: int, y: int) -> Tuple[int, int, int]:
         """Return (r, g, b) at (x, y), origin top-left."""
-        row = y if self.top_down else (self.height - 1 - y)
-        off = self.data_offset + row * self.stride + x * (self.bpp // 8)
-        b = self.data[off]
-        g = self.data[off + 1]
-        r = self.data[off + 2]
-        return r, g, b
+        r, g, b = self.array[y, x]
+        return int(r), int(g), int(b)
 
     def region_mean(self, x: int, y: int, w: int, h: int) -> Tuple[float, float, float]:
-        sr = sg = sb = 0
-        n = 0
-        for yy in range(max(0, y), min(self.height, y + h)):
-            for xx in range(max(0, x), min(self.width, x + w)):
-                r, g, b = self.px(xx, yy)
-                sr += r
-                sg += g
-                sb += b
-                n += 1
-        if n == 0:
+        x0, y0 = max(0, x), max(0, y)
+        x1, y1 = min(self.width, x + w), min(self.height, y + h)
+        if x1 <= x0 or y1 <= y0:
             return (0.0, 0.0, 0.0)
-        return (sr / n, sg / n, sb / n)
+        block = self.array[y0:y1, x0:x1].reshape(-1, 3).astype(np.float32)
+        mean = block.mean(axis=0)
+        return (float(mean[0]), float(mean[1]), float(mean[2]))
 
     def count_near(self, x: int, y: int, w: int, h: int,
                    rgb: Tuple[int, int, int], tol: int = TOL_RGB) -> int:
-        tr, tg, tb = rgb
-        n = 0
-        for yy in range(max(0, y), min(self.height, y + h)):
-            for xx in range(max(0, x), min(self.width, x + w)):
-                r, g, b = self.px(xx, yy)
-                if abs(r - tr) <= tol and abs(g - tg) <= tol and abs(b - tb) <= tol:
-                    n += 1
-        return n
+        x0, y0 = max(0, x), max(0, y)
+        x1, y1 = min(self.width, x + w), min(self.height, y + h)
+        if x1 <= x0 or y1 <= y0:
+            return 0
+        block = self.array[y0:y1, x0:x1].astype(np.int16)
+        delta = np.abs(block - np.array(rgb, dtype=np.int16)).max(axis=2)
+        return int((delta <= tol).sum())
 
     def to_image(self):
         from PIL import Image
-        img = Image.new("RGB", (self.width, self.height))
-        px = img.load()
-        for yy in range(self.height):
-            for xx in range(self.width):
-                px[xx, yy] = self.px(xx, yy)
-        return img
+        return Image.fromarray(self.array, "RGB")
 
     def save_png(self, path: str) -> str:
         self.to_image().save(path)
@@ -196,14 +214,10 @@ def diff_ratio(a: Bmp, b: Bmp, tol: int = TOL_DIFF) -> float:
     """Fraction of sampled pixels that differ by more than ``tol``."""
     if a.width != b.width or a.height != b.height:
         return 1.0
-    diff = 0
-    total = 0
-    for yy in range(0, a.height, 4):
-        for xx in range(0, a.width, 4):
-            pa = a.px(xx, yy)
-            pb = b.px(xx, yy)
-            if (abs(pa[0] - pb[0]) > tol or abs(pa[1] - pb[1]) > tol
-                    or abs(pa[2] - pb[2]) > tol):
-                diff += 1
-            total += 1
-    return diff / max(1, total)
+    if np is None:  # pragma: no cover - numpy is installed in every lane
+        return 1.0
+    pa = a.array[::4, ::4].astype(np.int16)
+    pb = b.array[::4, ::4].astype(np.int16)
+    delta = np.abs(pa - pb).max(axis=2)
+    return float((delta > tol).mean())
+

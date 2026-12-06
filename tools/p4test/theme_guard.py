@@ -84,34 +84,20 @@ def describe(hits):
 
 
 def scan_bmp(bmp, tol=6, min_pixels=MIN_PIXELS, stride=2):
-    """Same scan for a p4test.screenshot.Bmp without building a PIL image."""
-    counts = {name: 0 for name in DEFAULT_THEME_COLORS}
-    boxes = {}
+    """Same scan for a p4test.screenshot.Bmp using its numpy pixel array."""
+    import numpy as np
 
-    for y in range(0, bmp.height, stride):
-        for x in range(0, bmp.width, stride):
-            c = bmp.px(x, y)
-            for name, t in DEFAULT_THEME_COLORS.items():
-                if (abs(c[0] - t[0]) <= tol and
-                        abs(c[1] - t[1]) <= tol and
-                        abs(c[2] - t[2]) <= tol):
-                    counts[name] += 1
-                    b = boxes.get(name)
-                    if b is None:
-                        boxes[name] = [x, y, x, y]
-                    else:
-                        if x < b[0]:
-                            b[0] = x
-                        if y < b[1]:
-                            b[1] = y
-                        if x > b[2]:
-                            b[2] = x
-                        if y > b[3]:
-                            b[3] = y
-                    break
-
+    sampled = bmp.array[::stride, ::stride].astype(np.int16)
     hits = {}
-    for name, count in counts.items():
-        if count >= min_pixels:
-            hits[name] = {"count": count, "bbox": tuple(boxes[name])}
+    for name, target in DEFAULT_THEME_COLORS.items():
+        delta = np.abs(sampled - np.array(target, dtype=np.int16)).max(axis=2)
+        mask = delta <= tol
+        count = int(mask.sum())
+        if count < min_pixels:
+            continue
+        ys, xs = np.nonzero(mask)
+        bbox = (int(xs.min()) * stride, int(ys.min()) * stride,
+                int(xs.max()) * stride, int(ys.max()) * stride)
+        hits[name] = {"count": count, "bbox": bbox}
     return hits
+

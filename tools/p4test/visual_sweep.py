@@ -246,7 +246,7 @@ class Sweep:
                 self.dev.run(cmd, timeout=timeout)
             except Exception as exc:  # noqa: BLE001
                 notes += " | %r failed: %s" % (cmd, exc)
-        time.sleep(0.4)
+        self.dev.wait_quiet(budget=0.4, floor=0.15)
         return self._snap(group, name, notes)
 
     def modal_capture(self, group: str, name: str, cmd: str, answer: str = "q",
@@ -469,13 +469,13 @@ def _tcmd_capture(sw: Sweep, name: str = "tcmd_open", attempts: int = 3) -> Capt
             pass
         session.reset_input()
         session.write_line("launch TCMD")
-        time.sleep(10.0)          # TCMD populates its panes a few seconds in
+        sw.dev.wait_quiet(budget=10.0, floor=2.0)  # panes populate a few seconds in
         for _ in range(4):        # several snaps so one lands after a redraw
             session.write_line("p")
-            time.sleep(2.0)
+            sw.dev.wait_quiet(budget=2.0, floor=0.5)
         for _ in range(5):
             session.write(b"\x03\r\n")
-            time.sleep(0.7)
+            sw.dev.wait_quiet(budget=0.7, floor=0.2)
             try:
                 if "P4APPOK" in sw.dev.run("echo P4APPOK", timeout=12):
                     break
@@ -525,14 +525,14 @@ def app_surfaces(sw: Sweep) -> None:
             continue
         session.reset_input()
         session.write_line("launch %s" % name)
-        time.sleep(4.0)
+        sw.dev.wait_quiet(budget=4.0, floor=1.0)
         sw._snap("apps", name.lower() + "_open")
         session.read_for(1.0)
         # Escape whatever surface the app owns (foreground break + modal close)
         # and prove the shell is back before the next launch.
         for _ in range(5):
             session.write(b"\x03\r\n")
-            time.sleep(0.7)
+            sw.dev.wait_quiet(budget=0.7, floor=0.2)
             try:
                 out = sw.dev.run("echo P4APPOK", timeout=12)
                 if "P4APPOK" in out:
@@ -619,11 +619,11 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     print("visual sweep: port=%s groups=%s" % (args.port or "default",
                                                ",".join(groups)))
-    dev = Device(args.port, boot=True, settle_ms=6000)
+    dev = Device(args.port, boot=True)
     # Quiesce the boot Wi-Fi bring-up: while it runs the LVGL task is starved
     # and the first painted frame of a new surface can lag by seconds.
     try:
-        dev.run("delay 2000", timeout=10)
+        dev.wait_quiet(budget=2.0, floor=0.5)
         for _ in range(20):
             if "connected: yes" in dev.run("wifi status", timeout=25):
                 break

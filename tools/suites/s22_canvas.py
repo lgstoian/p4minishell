@@ -18,6 +18,8 @@ subset, while the live Wikipedia suite remains the network gate.
 
 import os
 
+import numpy as np
+
 from p4test import Checklist
 from p4test.screenshot import diff_ratio, parse_bmp
 
@@ -54,28 +56,23 @@ def _push(dev, name, remote):
         dev.push_file(remote, fh.read())
 
 
+def _sampled(bmp, step):
+    """The shared numpy pixel array, sampled every ``step`` pixels."""
+    return bmp.array[::step, ::step].astype(np.int16)
+
+
 def _count_red_family(bmp, step=3):
     """Count strongly red pixels (any quantisation of the canvas red)."""
-    n = 0
-    for y in range(0, bmp.height, step):
-        for x in range(0, bmp.width, step):
-            r, g, b = bmp.px(x, y)
-            if r >= 180 and g <= 140 and b <= 140:
-                n += 1
-    return n
+    block = _sampled(bmp, step)
+    mask = (block[..., 0] >= 180) & (block[..., 1] <= 140) & (block[..., 2] <= 140)
+    return int(mask.sum())
 
 
 def _count_near(bmp, rgb, tol=10, step=3):
-    """Sample pixels and count those within @p tol of @p rgb (pure Python, so
-    the suite does not depend on numpy being importable on the host)."""
-    n = 0
-    for y in range(0, bmp.height, step):
-        for x in range(0, bmp.width, step):
-            r, g, b = bmp.px(x, y)
-            if abs(r - rgb[0]) <= tol and abs(g - rgb[1]) <= tol and \
-                    abs(b - rgb[2]) <= tol:
-                n += 1
-    return n
+    """Count sampled pixels within @p tol of @p rgb (shared numpy model)."""
+    block = _sampled(bmp, step)
+    delta = np.abs(block - np.array(rgb, dtype=np.int16)).max(axis=2)
+    return int((delta <= tol).sum())
 
 
 PRESENT_BAT = r"""@echo off
@@ -131,18 +128,13 @@ echo [M-BTEAR-DONE]
 
 def _ball_centroid(bmp, rgb, tol=40, step=2):
     """Sampled centroid (x, y, count) of pixels near @p rgb."""
-    sx = sy = n = 0
-    for y in range(0, bmp.height, step):
-        for x in range(0, bmp.width, step):
-            r, g, b = bmp.px(x, y)
-            if abs(r - rgb[0]) <= tol and abs(g - rgb[1]) <= tol and \
-                    abs(b - rgb[2]) <= tol:
-                sx += x
-                sy += y
-                n += 1
+    block = _sampled(bmp, step)
+    delta = np.abs(block - np.array(rgb, dtype=np.int16)).max(axis=2)
+    ys, xs = np.nonzero(delta <= tol)
+    n = int(xs.size)
     if n == 0:
         return (0.0, 0.0, 0)
-    return (sx / n, sy / n, n)
+    return (float(xs.mean()) * step, float(ys.mean()) * step, n)
 
 
 def run(dev, ctx):

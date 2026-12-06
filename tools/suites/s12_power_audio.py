@@ -53,6 +53,25 @@ def _restore_rgb(dev, status):
         pass
 
 
+def _batch(dev, c, items, timeout=90.0):
+    """Queue read-only commands in one round trip; ``{label: text}``.
+
+    Returns ``{}`` after recording a red check when the batch itself fails
+    (timeout/marker loss); the caller then skips its dependent assertions
+    instead of asserting against empty text.
+    """
+    labels = [label for label, _cmd in items]
+    try:
+        return dev.run_script([cmd for _l, cmd in items], timeout=timeout,
+                              labels=labels)
+    except PanicError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        c.check("%s (batched)" % items[0][0], False, repr(exc))
+        return {}
+
+
+
 def run(dev, ctx):
     c = Checklist(NAME)
     quick = bool(ctx.get("quick"))
@@ -60,12 +79,17 @@ def run(dev, ctx):
     rgb_ok = dev.rgb_available()
 
     # -- audio -----------------------------------------------------------------
-    out = _run(dev, c, "audio status", "audio status", timeout=15)
+    outs = _batch(dev, c, (("audio status", "audio status"),
+                           ("volume query", "volume"),
+                           ("output query", "audio output")))
+    if not outs:
+        return c
+    out = outs["audio status"]
     c.expect("audio status field", "audio:", out)
     c.check("audio reports playing|idle",
             ("playing" in out) or ("idle" in out), out[-300:])
 
-    out = _run(dev, c, "volume query", "volume", timeout=15)
+    out = outs["volume query"]
     c.expect("volume prints a level", "volume:", out)
     m = re.search(r"volume:\s*(\d+)%", out)
     original_volume = int(m.group(1)) if m else None
@@ -73,7 +97,7 @@ def run(dev, ctx):
     # Output routing: query the mode, force the speaker, round-trip /b + /v:,
     # then restore. The effective route is board-dependent (Tab5 follows the
     # headphone jack; the reference board is always the speaker).
-    out = _run(dev, c, "output query", "audio output", timeout=15)
+    out = outs["output query"]
     c.expect("output prints mode", "audio.output:", out)
     c.expect("output prints route", "audio.route:", out)
     mo = re.search(r"audio\.output:\s*(\w+)", out)
@@ -178,13 +202,19 @@ def run(dev, ctx):
         c.note("rgb skipped - no controllable status LED on this board")
 
     # -- power / battery -------------------------------------------------------
-    out = _run(dev, c, "power status", "power", timeout=20)
+    outs = _batch(dev, c, (("power status", "power"),
+                           ("battery", "battery"),
+                           ("help sleep", "help sleep"),
+                           ("help deepsleep", "help deepsleep")), timeout=60)
+    if not outs:
+        return c
+    out = outs["power status"]
     c.expect("power pm field", "power.pm:", out)
     c.expect("power display field", "power.display:", out)
     c.expect("power idle field", "power.idle_off:", out)
     c.expect("power wake field", "power.wake:", out)
 
-    out = _run(dev, c, "battery", "battery", timeout=20)
+    out = outs["battery"]
     c.expect("battery level", "battery:", out)
     # INA226 fuel-gauge boards print battery.gauge:; ADC-only boards print
     # battery.detail:.  Accept either so the suite is board-agnostic.
@@ -195,11 +225,11 @@ def run(dev, ctx):
 
     # sleep/deepsleep must NOT be executed here (display blank + Wi-Fi teardown);
     # only their documented usage strings are verified.
-    out = _run(dev, c, "help sleep", "help sleep", timeout=15)
+    out = outs["help sleep"]
     # Help wording was clarified to name the wake sources; keep asserting the
     # command exists, its sleep class and that it documents how it wakes.
     c.expect("sleep usage text", "light sleep (timer + GPIO/touch/keyboard INT wake)", out)
-    out = _run(dev, c, "help deepsleep", "help deepsleep", timeout=15)
+    out = outs["help deepsleep"]
     c.expect("deepsleep usage text", "ESP deep sleep (timer + RTC IO wake only)", out)
 
     # -- timer / stopwatch -----------------------------------------------------
@@ -214,16 +244,18 @@ def run(dev, ctx):
     c.expect("timer status heading", "Stopwatch", out)
 
     # -- peripherals (read-only) ----------------------------------------------
-    out = _run(dev, c, "gpio status", "gpio status", timeout=20)
-    c.expect("gpio status rows", "gpio.status:", out)
-    out = _run(dev, c, "gpio list", "gpio list", timeout=20)
-    c.expect("gpio list rows", "gpio.list:", out)
-    out = _run(dev, c, "pwm status", "pwm status", timeout=20)
-    c.expect("pwm status field", "pwm.status:", out)
-    out = _run(dev, c, "adc status", "adc status", timeout=25)
-    c.expect("adc status field", "adc.status:", out)
-    out = _run(dev, c, "i2c scan", "i2c scan", timeout=30)
-    c.expect("i2c scan field", "i2c.scan:", out)
+    outs = _batch(dev, c, (("gpio status", "gpio status"),
+                           ("gpio list", "gpio list"),
+                           ("pwm status", "pwm status"),
+                           ("adc status", "adc status"),
+                           ("i2c scan", "i2c scan")), timeout=90)
+    if not outs:
+        return c
+    c.expect("gpio status rows", "gpio.status:", outs["gpio status"])
+    c.expect("gpio list rows", "gpio.list:", outs["gpio list"])
+    c.expect("pwm status field", "pwm.status:", outs["pwm status"])
+    c.expect("adc status field", "adc.status:", outs["adc status"])
+    c.expect("i2c scan field", "i2c.scan:", outs["i2c scan"])
 
     # SPI master transactions must work while the C6 hosted SDIO link is active
     # (SPI3 + GPIO-matrix pins; the SDIO link is on SDMMC, not a SPI host). This

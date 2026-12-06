@@ -33,6 +33,12 @@ PROMPT_GLUED = re.compile(r"^(?:PS \S*> *)+")
 # A prompt may appear anywhere on a line when the serial-console prompt, the
 # transcript echo, and the command output are glued together (see _marked).
 PROMPT_ANY = re.compile(r"PS [^\s>]*> *")
+# Read granularity for the drain loop. Short slices let the early-exit quiet
+# detector react promptly instead of waiting out a 0.3 s read window.
+READ_SLICE = 0.05
+# How long the console must be quiet after a marker (with a fresh prompt)
+# before the run returns without waiting the full ``silence`` budget.
+QUIET_FLOOR = 0.06
 # ROM boot-log reset-cause line, e.g. `rst:0x9 (TG1WDT_SYS_RST)`. The name in
 # parentheses (when present) is kept verbatim, so attribution never depends on
 # a local table; the raw code survives either way. This is how a silent reboot
@@ -47,7 +53,8 @@ PANICS = (
     b"Task watchdog",
 )
 
-__all__ = ["DeviceSession", "P4Error", "PanicError", "read_until_self_test"]
+__all__ = ["DeviceSession", "P4Error", "PanicError", "read_until_self_test",
+           "script_self_test"]
 
 
 class P4Error(RuntimeError):
@@ -224,6 +231,32 @@ class DeviceSession:
         self._analyze(text)
         return text
 
+    def quiet_for(self, budget: float, floor: float = 0.8) -> bool:
+        """Consume output until the console is quiet for ``floor`` seconds.
+
+        Used where an app owns the serial input and no marker can be awaited:
+        the app's own startup chatter is drained into the pushback (so a later
+        ``read_until`` still sees its markers) and the wait ends on the first
+        quiet gap instead of the full ``budget``, which stays a hard cap.
+        Returns True when the quiet gap was reached.
+        """
+        end = time.time() + budget
+        last = time.time()
+        buf = bytearray()
+        while time.time() < end:
+            remaining = max(0.02, min(0.1, end - time.time()))
+            chunk = self._read_serial(4096, remaining)
+            if chunk:
+                buf += chunk
+                last = time.time()
+                self._analyze(strip_ansi(
+                    strip_ansi_bytes(bytes(buf)).decode("utf-8", "replace")))
+            elif time.time() - last >= floor:
+                self._rx.extend(buf)
+                return True
+        self._rx.extend(buf)
+        return False
+
     def wait_prompt(self, timeout: float = 15.0) -> str:
         buf = bytearray()
         end = time.time() + timeout
@@ -293,8 +326,8 @@ class DeviceSession:
         self,
         cmd: str,
         timeout: float = 30.0,
-        settle: float = 0.2,
-        silence: float = 0.4,
+        settle: float = 0.0,
+        silence: float = 0.25,
         drop_echo: bool = True,
     ) -> str:
         """Run ``cmd`` and return its ANSI-stripped output.
@@ -303,19 +336,28 @@ class DeviceSession:
         marker line appears, then keeps reads until ``silence`` seconds of no
         traffic (deferred transcript output, background chatter). The echo of
         ``cmd`` is removed unless ``drop_echo`` is false.
+
+        ``settle`` defaults to zero: the marker is queued as soon as the command
+        is, so a fast command pays no fixed floor, and a slow one simply runs
+        before the marker. Raise it only for a command known to open a modal
+        (a modal that is already up eats the marker as input). Once the marker
+        is seen, an early-exit quiet detector (``QUIET_FLOOR`` after a prompt)
+        ends the drain instead of always waiting the full ``silence``.
         """
         assert self.ser is not None
         tag = self._next_tag()
         self.reset_input()
         before = len(self.boot_causes)
         self.write_line(cmd)
-        time.sleep(settle)
+        if settle > 0:
+            time.sleep(settle)
         self.write_line("echo " + tag)
 
         buf = bytearray()
         end = time.time() + timeout
         marked = False
         last_data = time.time()
+        text = ""
         # The prompt is printed as soon as the line is accepted, not when the
         # worker finishes. A slow command (SD trash cleanup, network fetch) can
         # therefore swallow one queued marker. Re-send it until seen; the echo is
@@ -323,7 +365,7 @@ class DeviceSession:
         retries = 0
         next_marker = time.time() + 2.0
         while time.time() < end:
-            chunk = self._read_serial(4096, 0.3)
+            chunk = self._read_serial(4096, READ_SLICE)
             if chunk:
                 buf += chunk
                 last_data = time.time()
@@ -331,8 +373,15 @@ class DeviceSession:
                 self._analyze(text)
                 if self._marked(text, tag):
                     marked = True
-            else:
-                if marked and time.time() - last_data > silence:
+            elif marked:
+                quiet = time.time() - last_data
+                if quiet > silence:
+                    break
+                # Early exit: the marker has printed and the console is already
+                # quiet with a fresh prompt, so deferred chatter is unlikely.
+                # A modal/editor holds the prompt back, so this cannot fire
+                # while one is open (the caller keeps the large settle there).
+                if quiet >= QUIET_FLOOR and self._marker_settled(text, tag):
                     break
             if not marked and retries < 20 and time.time() >= next_marker:
                 self.write_line("echo " + tag)
@@ -352,6 +401,101 @@ class DeviceSession:
         text = "\n".join(line for line in text.splitlines()
                          if tag not in line)
         return text
+
+    def run_script(self, lines, timeout: float = 90.0,
+                   settle: float = 0.0, labels=None) -> dict:
+        """Queue several commands, each followed by its own ``echo`` sentinel.
+
+        Returns ``{tag: text}`` with each command's response (or
+        ``{label: text}`` when ``labels`` names them). The worker is serial, so
+        queuing N commands costs one round trip instead of N: the old
+        per-command ``settle``/drain floor dominated read-only status suites.
+        Only use this for commands that do **not** open a modal - a modal that
+        is already up consumes the next queued line as input. ``settle`` exists
+        for that case and is zero by default.
+        """
+        assert self.ser is not None
+        cmds = [str(line) for line in lines]
+        tags = [self._next_tag() for _ in cmds]
+        self.reset_input()
+        before = len(self.boot_causes)
+        for cmd, tag in zip(cmds, tags):
+            self.write_line(cmd)
+            if settle > 0:
+                time.sleep(settle)
+            self.write_line("echo " + tag)
+
+        buf = bytearray()
+        end = time.time() + timeout
+        last_data = time.time()
+        text = ""
+        seen = set()
+        while time.time() < end and len(seen) < len(tags):
+            chunk = self._read_serial(4096, READ_SLICE)
+            if chunk:
+                buf += chunk
+                last_data = time.time()
+                text = strip_ansi(strip_ansi_bytes(bytes(buf)).decode("utf-8", "replace"))
+                self._analyze(text)
+                for tag in tags:
+                    if tag not in seen and self._marked(text, tag):
+                        seen.add(tag)
+            elif len(seen) == len(tags) and time.time() - last_data > QUIET_FLOOR * 3:
+                break
+        text = strip_ansi(strip_ansi_bytes(bytes(buf)).decode("utf-8", "replace"))
+        missing = [t for t in tags if t not in seen]
+        if missing:
+            self._analyze(text)
+            causes = self.boot_causes[before:]
+            note = ("\ndevice reset cause: %s" % ", ".join(causes)) if causes else ""
+            raise P4Error("run_script(%r...): %d/%d marker(s) not seen within "
+                          "%ss (%s)%s\n%s"
+                          % (cmds[0], len(missing), len(tags),
+                             ",".join(missing), timeout, note, text[-800:]))
+        result = self._split_script(text, cmds, tags)
+        if labels is not None:
+            if len(labels) != len(tags):
+                raise P4Error("run_script: %d labels for %d commands"
+                              % (len(labels), len(tags)))
+            return {label: result[tag] for label, tag in zip(labels, tags)}
+        return result
+
+    @staticmethod
+    def _line_probe(line: str) -> str:
+        return PROMPT_ANY.sub("", strip_ansi(line)).strip()
+
+    def _split_script(self, text: str, cmds, tags) -> dict:
+        """Cut the batched transcript into one response block per sentinel."""
+        lines = text.splitlines()
+        out = {}
+        tag_at, echo_at = {}, {}
+        for i, line in enumerate(lines):
+            probe = self._line_probe(line)
+            for tag in tags:
+                if probe == tag and tag not in tag_at:
+                    tag_at[tag] = i
+                if probe == "echo " + tag and tag not in echo_at:
+                    echo_at[tag] = i
+        for index, tag in enumerate(tags):
+            start = tag_at[tags[index - 1]] + 1 if index else 0
+            stop = echo_at.get(tag, tag_at.get(tag, len(lines)))
+            seg = lines[start:max(start, stop)]
+            # The submitted command's own console echo leads the block.
+            if seg and self._line_probe(seg[0]) == cmds[index].strip():
+                seg = seg[1:]
+            out[tag] = "\n".join(seg).strip("\n")
+        return out
+
+    @staticmethod
+    def _marker_settled(text: str, tag: str) -> bool:
+        """True when the tail after ``tag`` is just a fresh prompt."""
+        idx = text.rfind(tag)
+        if idx < 0:
+            return False
+        tail = text[idx + len(tag):].strip()
+        if not tail:
+            return True
+        return bool(re.fullmatch(r"(?:PS [^\s>]*>|>)\s*", tail))
 
     # -- interactive helpers --------------------------------------------
     def send(self, text: str, settle: float = 0.4) -> str:
@@ -454,3 +598,66 @@ def read_until_self_test() -> int:
     print("read_until self-test: %s (%d canaries)"
           % ("PASS" if bad == 0 else "FAIL", len(checks)))
     return 1 if bad else 0
+
+
+class _ScriptFake(DeviceSession):
+    """A DeviceSession whose tag source and byte source are scripted."""
+
+    def __init__(self, cmds, outputs, tags):
+        self.ser = True
+        self._rx = bytearray()
+        self._tag = 0
+        self.boot_causes = []
+        self._tags = list(tags)
+        lines = []
+        for cmd, tag in zip(cmds, tags):
+            lines.append(cmd)
+            lines.append(outputs.get(cmd, ""))
+            lines.append("echo " + tag)
+            lines.append(tag)
+        body = "\r\n".join(line for line in lines if line != "")
+        self._chunks = [(body + "\r\nPS > ").encode()]
+        self.write_line = lambda _text: None
+        self.reset_input = lambda: None
+
+    def _next_tag(self):
+        return self._tags.pop(0)
+
+    def _read_serial(self, n, timeout):
+        return self._chunks.pop(0) if self._chunks else b""
+
+
+def script_self_test() -> int:
+    """Host-only red canary for batched command segmentation (no board)."""
+    cmds = ["alpha one", "beta two", "gamma three"]
+    outputs = {"alpha one": "ALPHA-OUT\nline2", "beta two": "",
+               "gamma three": "G-OUT"}
+    fake = _ScriptFake(cmds, outputs, ["TAGA", "TAGB", "TAGC"])
+    got = fake.run_script(cmds, timeout=2.0)
+    checks = [
+        ("every sentinel mapped", set(got) == {"TAGA", "TAGB", "TAGC"}),
+        ("first response isolated", got.get("TAGA") == "ALPHA-OUT\nline2"),
+        ("empty response preserved", got.get("TAGB") == ""),
+        ("last response isolated", got.get("TAGC") == "G-OUT"),
+    ]
+    labelled = _ScriptFake(["cmd1", "cmd2"], {"cmd1": "out1", "cmd2": "out2"},
+                           ["T1", "T2"])
+    named = labelled.run_script(["cmd1", "cmd2"], timeout=2.0,
+                                labels=["first", "second"])
+    checks.append(("labels map to responses",
+                   named == {"first": "out1", "second": "out2"}))
+    missing = _ScriptFake(["a", "b"], {"a": "", "b": ""}, ["T1", "T2"])
+    missing._chunks = [b"a\r\n\r\necho T1\r\nT1\r\nPS > "]
+    raised = False
+    try:
+        missing.run_script(["a", "b"], timeout=0.3)
+    except P4Error:
+        raised = True
+    checks.append(("missing sentinels raise", raised))
+    for name, ok in checks:
+        print("  [%s] %s" % ("PASS" if ok else "FAIL", name))
+    bad = sum(1 for _n, ok in checks if not ok)
+    print("run_script self-test: %s (%d canaries)"
+          % ("PASS" if bad == 0 else "FAIL", len(checks)))
+    return 1 if bad else 0
+

@@ -33,6 +33,12 @@ PORT = PORTS[0] if PORTS else default_port()
 BOOTS = BOOTS[0] if BOOTS else 10
 EXTRA_PORTS = PORTS[1:2]
 CAPTURE_S = 18.0
+AUTOEXEC = b"Boot Script: running AUTOEXEC.BAT"
+# The AUTOEXEC marker is the event: once it has fired, only a short tail (the
+# rest of the script output) can still arrive. Stop there instead of paying the
+# full fixed capture window on every boot.
+AUTOEXEC_TAIL_QUIET = 0.8
+AUTOEXEC_TAIL_CAP = 2.0
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Lines that are not firmware warnings:
@@ -68,6 +74,17 @@ def capture_boot(ser):
         chunk = ser.read(65536)
         if chunk:
             buf += chunk
+        if AUTOEXEC in buf:
+            tail_end = time.time() + AUTOEXEC_TAIL_CAP
+            last = time.time()
+            while time.time() < tail_end:
+                tail = ser.read(65536)
+                if tail:
+                    buf += tail
+                    last = time.time()
+                elif time.time() - last >= AUTOEXEC_TAIL_QUIET:
+                    break
+            break
     return ANSI.sub("", buf.decode("utf-8", errors="replace"))
 
 

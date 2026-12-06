@@ -220,22 +220,24 @@ def pull_file(dev: DeviceSession, remote: str, timeout: float = 120.0) -> bytes:
     A busy command worker (e.g. a Wi-Fi reconnect backoff) can delay `send`
     past the host timeout. If we simply give up, the delayed command still runs
     and suspends the console reader, so every following command is swallowed.
-    Resync with a break and retry once before declaring the transfer failed.
+    So: one attempt, then a short break-and-resync and one retry - enough to
+    absorb the delayed command without spending four full windows on a genuine
+    missing file (the caller may add its own narrow timing retry).
     """
     last_error = ""
-    for attempt in range(4):
+    for attempt in range(2):
         dev.reset_input()
         dev.write(("send %s\r\n" % remote).encode())
         prelude = dev.read_until(b"SDFX", timeout)
         if b"SDFX" not in prelude:
             last_error = "send %s: no SDFX frame (%r)" % (remote, prelude[-160:])
-            if attempt + 1 < 4:
+            if attempt + 1 < 2:
                 # A `send` queued while the worker was still painting can be
                 # eaten by the app's modal. Break it, let the console settle,
-                # then retry; a genuine missing file still fails after 4.
+                # then retry; a genuine missing file still fails after both.
                 dev.write(b"\x03\r\n")
-                dev.read_for(1.5)
-                time.sleep(0.5)
+                dev.read_for(0.8)
+                time.sleep(0.3)
                 continue
             raise P4Error(last_error)
         size = struct.unpack("<I", dev.read_exact(4, 15.0))[0]
@@ -250,10 +252,10 @@ def pull_file(dev: DeviceSession, remote: str, timeout: float = 120.0) -> bytes:
         if TX_DONE not in tail:
             last_error = ("send %s: no TX DONE after %d bytes (%r)"
                           % (remote, size, tail[-120:]))
-            if attempt + 1 < 4:
+            if attempt + 1 < 2:
                 dev.write(b"\x03\r\n")
-                dev.read_for(1.5)
-                time.sleep(0.5)
+                dev.read_for(0.8)
+                time.sleep(0.3)
                 continue
             raise P4Error(last_error)
         return payload

@@ -366,16 +366,19 @@ def run(dev, ctx):
     # Work from the SD root so the bare batch name resolves through PATH.
     dev.run("cd sd:/")
 
-    # Best-effort cleanup of a previous aborted run.
-    dev.run("del /p %s" % BATCH)
-    dev.run("del /p %s" % LIB)
-    dev.run("del /p P4BT*.*")
-    dev.run("del /p P4BREM.TXT")
-    dev.run("del /p P4BFILE.TXT")
-    dev.run("rd P4BDIRA")
-    dev.run("rd P4BDIRB")
-    dev.run("rd P4BREC/SUB")
-    dev.run("rd P4BREC")
+    # Best-effort cleanup of a previous aborted run: nine read-only/cleanup
+    # commands queued as one batch instead of nine round trips.
+    dev.run_script((
+        "del /p %s" % BATCH,
+        "del /p %s" % LIB,
+        "del /p P4BT*.*",
+        "del /p P4BREM.TXT",
+        "del /p P4BFILE.TXT",
+        "rd P4BDIRA",
+        "rd P4BDIRB",
+        "rd P4BREC/SUB",
+        "rd P4BREC",
+    ), timeout=120)
 
     dev.push_file(BATCH, P4BTEST.encode())
     dev.push_file(LIB, P4LIB.encode())

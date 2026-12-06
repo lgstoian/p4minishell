@@ -26,6 +26,24 @@ SUMMARY = re.compile(
     r"(\d+)\s+Tests?\s+(\d+)\s+Failures?\s+(\d+)\s+Ignored", re.IGNORECASE)
 DONE = "=== All tests completed ==="
 READ_SECONDS = 240
+# After the completion marker, wait for the link to go quiet instead of a fixed
+# trailing sleep: the marker is the event, the tail is just deferred output.
+DONE_QUIET = 0.4
+DONE_TAIL_CAP = 3.0
+
+
+def _settle_after_done(ser, data: bytes) -> bytes:
+    """Drain the post-marker tail until quiet (bounded), then return the bytes."""
+    deadline = time.time() + DONE_TAIL_CAP
+    last = time.time()
+    while time.time() < deadline:
+        chunk = ser.read(65536)
+        if chunk:
+            data += chunk
+            last = time.time()
+        elif time.time() - last >= DONE_QUIET:
+            break
+    return data
 
 
 def run_one(port: str, out: list) -> None:
@@ -53,8 +71,7 @@ def run_one(port: str, out: list) -> None:
         if chunk:
             data += chunk
             if DONE.encode() in data:
-                # allow the trailing newline to arrive
-                time.sleep(0.3)
+                data = _settle_after_done(ser, data)
                 break
     ser.close()
 

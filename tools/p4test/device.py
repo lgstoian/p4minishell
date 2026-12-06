@@ -21,13 +21,13 @@ from .session import DeviceSession, P4Error, strip_ansi
 
 class Device:
     def __init__(self, port: Optional[str] = None, baud: int = 115200,
-                 boot: bool = True, settle_ms: int = 8000):
+                 boot: bool = True, settle_ms: int = 0):
         self.session = DeviceSession(port, baud)
         if boot:
             self.boot(settle_ms)
 
     # -- lifecycle -------------------------------------------------------
-    def boot(self, settle_ms: int = 2000) -> None:
+    def boot(self, settle_ms: int = 0) -> None:
         """Wait until the shell is genuinely ready, not just printing.
 
         Boot is not over when the banner appears: the Wi-Fi/C6 workflow runs on
@@ -38,9 +38,13 @@ class Device:
         late and the suite failed somewhere unrelated.
 
         `wifi status` reports `state: starting` while that workflow runs, so
-        poll until it is no longer starting, then require a quiet console and
-        prove it with the deterministic `delay` marker.
+        poll until it is no longer starting, drain the trailing lines, then
+        prove the worker is free with an event-driven sentinel instead of the
+        old fixed `delay N` sleep: the marker only prints once the worker
+        actually reaches it. ``settle_ms`` is accepted for call compatibility
+        and ignored.
         """
+        _ = settle_ms
         self.session.wait_prompt(timeout=45.0)
         deadline = time.time() + 300.0
         quiet_state = ("starting", "stopping", "unknown")
@@ -57,25 +61,23 @@ class Device:
             time.sleep(2.0)
 
         # Let the trailing lines of the workflow drain, then prove the worker
-        # is free: a `delay` marker only prints when the command actually ran.
+        # is free: the echo marker prints only when the command actually ran.
         last = time.time()
         while time.time() < deadline and time.time() - last < 3.0:
             if self.session.read_for(0.3):
                 last = time.time()
-        if settle_ms > 0:
-            for attempt in range(4):
-                try:
-                    # Generous: the marker only prints once the worker is free,
-                    # and a slow C6/Wi-Fi bring-up can hold it for a while.
-                    self.session.run("delay %d" % settle_ms,
-                                     timeout=settle_ms / 1000.0 + 60)
-                    break
-                except P4Error:
-                    if attempt == 4:
-                        raise
-                    time.sleep(2.0)
+        attempt = 0
+        while True:
+            try:
+                self.session.run("echo P4BOOTPROBE", timeout=60)
+                return
+            except P4Error:
+                attempt += 1
+                if attempt >= 6 or time.time() > deadline:
+                    raise
+                time.sleep(1.0)
 
-    def reboot(self, settle_ms: int = 2000) -> None:
+    def reboot(self, settle_ms: int = 0) -> None:
         self.session.hard_reset()
         self.boot(settle_ms)
 
@@ -89,14 +91,24 @@ class Device:
         self.close()
 
     # -- commands / screen ----------------------------------------------
-    def run(self, cmd: str, timeout: float = 30.0, settle: float = 0.2) -> str:
+    def run(self, cmd: str, timeout: float = 30.0, settle: float = 0.0) -> str:
         return self.session.run(cmd, timeout=timeout, settle=settle)
+
+    def run_script(self, lines, timeout: float = 90.0, settle: float = 0.0,
+                   labels=None) -> dict:
+        """Queue several read-only commands at once; ``{tag/label: response}``."""
+        return self.session.run_script(lines, timeout=timeout, settle=settle,
+                                       labels=labels)
 
     def send(self, text: str, settle: float = 0.4) -> str:
         return self.session.send(text, settle)
 
     def read_for(self, seconds: float) -> str:
         return self.session.read_for(seconds)
+
+    def wait_quiet(self, budget: float = 4.0, floor: float = 0.8) -> bool:
+        """Drain device chatter until quiet for ``floor`` (budget is a cap)."""
+        return self.session.quiet_for(budget, floor)
 
     def screenshot(self, out_dir: Optional[str] = None,
                    name: Optional[str] = None,

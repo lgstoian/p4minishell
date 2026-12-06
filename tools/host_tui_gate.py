@@ -34,6 +34,10 @@ from typing import Dict, List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+
+from p4test import compile_cache  # noqa: E402
 FIXTURES = TOOLS / "host" / "fixtures" / "tui"
 BASELINE = FIXTURES / "baseline"
 HARNESS = FIXTURES / "host_tui_render.c"
@@ -123,6 +127,24 @@ class Compiler:
         return self._shell([self.arg(exe)] + args, 180)
 
 
+def _cache_deps() -> List[Path]:
+    """Sources plus the headers they could include, without walking the repo.
+
+    Only the repository root is treated specially (its own ``*.h`` files, not
+    its subtree): recursing into the vendored/build trees made key computation
+    cost more than the compile it caches.
+    """
+    deps = list(SOURCES)
+    for include in INCLUDES:
+        if not include.is_dir():
+            continue
+        if include == ROOT:
+            deps.extend(sorted(include.glob("*.h")))
+        else:
+            deps.extend(sorted(include.rglob("*.h")))
+    return deps
+
+
 def build(compiler: Compiler, out: Path) -> None:
     if not HARNESS.is_file():
         raise GateError("host TUI harness is missing: %s" % HARNESS)
@@ -133,7 +155,9 @@ def build(compiler: Compiler, out: Path) -> None:
     args += ["-I" + compiler.arg(p) for p in INCLUDES]
     args += ["-o", compiler.arg(out)]
     args += [compiler.arg(p) for p in SOURCES]
-    result = compiler.run(args)
+    result = compile_cache.run_cached(
+        [compiler.program] + args, _cache_deps(), [out],
+        lambda argv: compiler.run(argv[1:]))
     if result.returncode != 0:
         raise GateError("harness build failed:\n%s%s" %
                         (result.stdout[-2000:], result.stderr[-2000:]))

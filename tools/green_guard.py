@@ -27,6 +27,13 @@ Host lane (``tools/host_test_manifest.json``)
   * an exclusion with no reason;
   * a listed test source that does not exist.
 
+Host-gate scripts (``tools/host_*.py``, ``gfx_toolkit_test.py``,
+``indexed_proof_gate.py``, ``visual_proof_gate.py`` and ``make_*`` gates)
+  * a script with no red path at all (no ``return 1``/``sys.exit(1)``/``raise``),
+    so it could never report a failure;
+  * a tautological ``assert True`` / ``assert 1``;
+  * an unconditional ``if True:`` branch.
+
 Helpers that assert are supported: a test that calls a same-file helper whose
 body asserts is not vacuous. An explicit escape hatch for anything else is
 ``/* green-guard: helper-asserts */`` in the test body.
@@ -40,6 +47,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import glob
 import json
 import operator
 import os
@@ -49,6 +57,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST_DIR = os.path.join(ROOT, "test", "main")
 SUITE_DIR = os.path.join(ROOT, "tools", "suites")
+TOOLS_DIR = os.path.join(ROOT, "tools")
 REPORT = os.path.join(ROOT, ".agent", "green-guard.json")
 
 ASSERT_RE = re.compile(r"\bTEST_ASSERT\w*|\bTEST_FAIL\w*|\bUNITY_TEST_ASSERT\w*")
@@ -438,6 +447,86 @@ def scan_python_suite():
     return errors, warnings
 
 
+# --- host-gate scripts -------------------------------------------------
+# Real-code pre-gates are not Checklist suites, so the vacuous-check rules do
+# not apply. What still matters is that the gate can go red at all: a script
+# whose only exits are success is a false green by construction.
+HOST_GATE_FIXED = ("gfx_toolkit_test.py", "indexed_proof_gate.py",
+                   "visual_proof_gate.py")
+RED_PATH_RE = re.compile(
+    r"\breturn\s+1\b|\bsys\.exit\s*\(\s*1\s*\)|\braise\b|\bexit\s*\(\s*1\s*\)")
+
+
+def _host_gate_paths():
+    """The shipped host-gate scripts to scan (existing files only)."""
+    paths = [os.path.join(TOOLS_DIR, name) for name in HOST_GATE_FIXED]
+    try:
+        entries = sorted(os.listdir(TOOLS_DIR))
+    except OSError:
+        entries = []
+    paths += [os.path.join(TOOLS_DIR, f) for f in entries
+              if f.startswith("host_") and f.endswith(".py")]
+    # ``make_*`` is broad; only proof gates with --check/--self-test are gates.
+    for f in entries:
+        if not (f.startswith("make_") and f.endswith(".py")):
+            continue
+        path = os.path.join(TOOLS_DIR, f)
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        except OSError:
+            continue
+        if "--check" in text or "--self-test" in text:
+            paths.append(path)
+    seen, out = set(), []
+    for path in paths:
+        if os.path.isfile(path) and path not in seen:
+            seen.add(path)
+            out.append(path)
+    return out
+
+
+def scan_host_gate_text(text, label):
+    """Inspect one host-gate script's source; return (errors, warnings)."""
+    errors, warnings = [], []
+    if not RED_PATH_RE.search(text):
+        errors.append("%s: no red path (no `return 1`, `sys.exit(1)` or "
+                      "`raise`) - a gate that can never fail is a false green"
+                      % label)
+    try:
+        tree = ast.parse(text)
+    except SyntaxError as exc:
+        warnings.append("%s: cannot parse for host-gate checks: %s" % (label, exc))
+        return errors, warnings
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assert):
+            const = _const(node.test)
+            truthy = const is not None and bool(const)
+            seg = ast.get_source_segment(text, node) or "assert"
+            if truthy:
+                errors.append("%s: tautological assert %r" % (label, seg[:80]))
+            elif _computed_tautology(node.test):
+                errors.append("%s: computed tautology in assert %r"
+                              % (label, seg[:80]))
+        elif isinstance(node, ast.If) and _const(node.test) is True:
+            seg = ast.get_source_segment(text, node) or "if True:"
+            errors.append("%s: unconditional `if True:` branch %r "
+                          "(dead failure path)" % (label, seg[:80]))
+    return errors, warnings
+
+
+def scan_host_gate_scripts():
+    errors, warnings = [], []
+    for path in _host_gate_paths():
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+        e, w = scan_host_gate_text(text, rel(path))
+        errors.extend(e)
+        warnings.extend(w)
+    return errors, warnings
+
+
+
 MANIFEST = os.path.join(ROOT, "tools", "host_test_manifest.json")
 
 
@@ -538,6 +627,22 @@ def self_test():
     checks.append(("C tautological assertion rejected",
                    any("tautological assertion" in item for item in c_e2)))
 
+    gate_e, _gw = scan_host_gate_text("def check():\n    return 0\n",
+                                      "host_gate_selftest.py")
+    checks.append(("host gate without a red path rejected",
+                   any("no red path" in item for item in gate_e)))
+    gate_e2, _gw2 = scan_host_gate_text("assert True\n",
+                                        "host_gate_selftest.py")
+    checks.append(("host gate tautological assert rejected",
+                   any("tautological assert" in item for item in gate_e2)))
+    gate_clean, _gw3 = scan_host_gate_text(
+        "import sys\n"
+        "def main(ok):\n"
+        "    if not ok:\n"
+        "        return 1\n"
+        "    return 0\n", "host_gate_selftest.py")
+    checks.append(("host gate with a real red path accepted", not gate_clean))
+
     for name, ok in checks:
         print("  [%s] %s" % ("PASS" if ok else "FAIL", name))
     bad = sum(1 for _n, ok in checks if not ok)
@@ -561,8 +666,9 @@ def main(argv=None):
     c_errors, c_warnings, tests = scan_c_suite()
     py_errors, py_warnings = scan_python_suite()
     host_errors = scan_host_manifest()
-    errors = c_errors + py_errors + host_errors
-    warnings = c_warnings + py_warnings
+    gate_errors, gate_warnings = scan_host_gate_scripts()
+    errors = c_errors + py_errors + host_errors + gate_errors
+    warnings = c_warnings + py_warnings + gate_warnings
 
     if not args.quiet:
         for e in errors:
@@ -572,6 +678,9 @@ def main(argv=None):
 
     print("green_guard: %d unity test(s), %d error(s), %d warning(s)"
           % (len(tests), len(errors), len(warnings)))
+    if not args.quiet:
+        print("green_guard: %d host-gate script(s) scanned"
+              % len(_host_gate_paths()))
 
     os.makedirs(os.path.dirname(args.json), exist_ok=True)
     with open(args.json, "w", encoding="utf-8", newline="\n") as fh:

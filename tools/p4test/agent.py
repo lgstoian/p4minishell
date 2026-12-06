@@ -121,7 +121,10 @@ MODALS = [
 
 class DogfoodAgent:
     def __init__(self, dev: Device, out_dir: str, seed: int = 1,
-                 quick: bool = False):
+                 quick: bool = False, snapshot: str = "every",
+                 drain_quiet: Optional[float] = None,
+                 drain_max: Optional[float] = None,
+                 drain_step: Optional[float] = None):
         self.dev = dev
         self.out_dir = out_dir
         self.shots = os.path.join(out_dir, "shots")
@@ -129,12 +132,19 @@ class DogfoodAgent:
         self.rng = random.Random(seed)
         self.seed = seed
         self.quick = quick
+        self.snapshot_mode = str(snapshot)
+        self._snapshot_counter = 0
+        self.drain_quiet = (0.3 if quick else 0.6) if drain_quiet is None else drain_quiet
+        self.drain_max = (4.0 if quick else 8.0) if drain_max is None else drain_max
+        self.drain_step = 0.2 if drain_step is None else drain_step
         self.steps: List[Step] = []
+        self.latencies: List[tuple] = []
         self.anomalies: List[Anomaly] = []
         self.prev_bmp = None
         self.static_streak = 0
         self.current_shot: Optional[str] = None
         self.captured_this_step = False
+        self._surface_likely = False
         self.heap_samples: List[int] = []
         self.help_text = ""
         self.apps: List[str] = []
@@ -143,16 +153,21 @@ class DogfoodAgent:
                              encoding="utf-8")
 
     # -- helpers ---------------------------------------------------------
-    def _drain(self, quiet: float = 0.6, max_wait: float = 8.0,
-               step: float = 0.2) -> None:
+    def _drain(self, quiet: Optional[float] = None,
+               max_wait: Optional[float] = None,
+               step: Optional[float] = None) -> None:
         """Drain pending serial input until the link is quiet for ``quiet``
         seconds (bounded by ``max_wait``).
 
         An app that is animating keeps the byte stream busy, so a screenshot
         issued mid-stream desynchronises the BMPX frame ("no streaming
         prelude", then a ``\\r\\n`` flood). Quiescing first lets the capture
-        start on a frame boundary.
+        start on a frame boundary. The defaults come from the constructor
+        (``--drain-*`` or ``--quick``).
         """
+        quiet = self.drain_quiet if quiet is None else quiet
+        max_wait = self.drain_max if max_wait is None else max_wait
+        step = self.drain_step if step is None else step
         deadline = time.time() + max_wait
         quiet_for = 0.0
         while time.time() < deadline:
@@ -185,8 +200,30 @@ class DogfoodAgent:
                 total += 1
         return total > 0 and blue / float(total) > 0.6
 
-    def _capture(self, tag: str):
-        """Capture + persist a screenshot; run visual sanity checks."""
+    @staticmethod
+    def _snapshot_due(mode: str, force: bool, counter: int):
+        """Return ``(should_capture, next_counter)`` for the snapshot policy."""
+        mode = str(mode).strip().lower()
+        if force:
+            return True, counter
+        if mode == "none":
+            return False, counter
+        if mode.isdigit():
+            counter += 1
+            return (counter % int(mode) == 0), counter
+        return True, counter
+
+    def _capture(self, tag: str, force: bool = False):
+        """Capture + persist a screenshot; run visual sanity checks.
+
+        ``snapshot`` policy (``--snapshot every|N|none``): ``force`` marks a
+        capture an action explicitly asked for (app/modal/TUI surfaces), which
+        the policy never suppresses; the per-step fallback capture obeys it.
+        """
+        due, self._snapshot_counter = self._snapshot_due(
+            self.snapshot_mode, force, self._snapshot_counter)
+        if not due:
+            return None
         self.captured_this_step = True
         # Quiesce before every capture so an animating app cannot desync the
         # streaming BMPX frame.
@@ -237,7 +274,12 @@ class DogfoodAgent:
             if hits:
                 self.anomaly("HIGH", "unstyled-widget",
                              theme_guard.describe(hits))
-            self._check_targets(bmp)
+            # `ui targets` is a raw console write that costs ~1s and can
+            # desync a modal-owning input path. Only worth it when this action
+            # plausibly opened a surface.
+            if self._surface_likely:
+                self._check_targets(bmp)
+                self._surface_likely = False
             if self.prev_bmp is not None and self.prev_bmp.width == bmp.width:
                 if p4shot.diff_ratio(self.prev_bmp, bmp) == 0.0:
                     self.static_streak += 1
@@ -280,6 +322,38 @@ class DogfoodAgent:
         shot = screenshot or self.current_shot
         a = Anomaly(severity, kind, detail, len(self.steps) + 1, shot)
         self.anomalies.append(a)
+        if severity in ("HIGH", "CRITICAL"):
+            self._auto_dump(a)
+
+    def _auto_dump(self, a: Anomaly) -> None:
+        """On a HIGH/CRITICAL anomaly, snapshot the state that explains it.
+
+        Best-effort: `ui state` (modal/editor), `mem` and the transcript tail
+        are written under ``dumps/stepN_kind/``; a busy worker or wedged shell
+        must never mask the original verdict.
+        """
+        dump = os.path.join(self.out_dir, "dumps",
+                            "step%03d_%s" % (a.step, a.kind))
+        try:
+            os.makedirs(dump, exist_ok=True)
+        except OSError:
+            return
+        probes = (
+            ("ui_state.txt", self._ui_state),
+            ("mem.txt", lambda: self.dev.run("mem", timeout=10)),
+            ("transcript.txt", lambda: self.dev.read_for(1.5)),
+        )
+        for filename, call in probes:
+            try:
+                text = call()
+            except Exception:  # noqa: BLE001 - optional evidence
+                continue
+            try:
+                with open(os.path.join(dump, filename), "w",
+                          encoding="utf-8") as fh:
+                    fh.write(text or "")
+            except OSError:
+                pass
 
     # -- state -----------------------------------------------------------
     def learn_state(self) -> None:
@@ -387,10 +461,10 @@ class DogfoodAgent:
             ["append %s second-line" % name, "find \"second\" %s" % name,
              "del %s" % name],
         ])
-        out = []
-        for s in steps:
-            out.append(self.dev.run(s, timeout=15))
-        return "\n".join(out)
+        # Ordered file operations queue as one round trip; the worker is serial.
+        outs = self.dev.run_script(steps, timeout=45,
+                                   labels=["a", "b", "c"])
+        return "\n".join(outs.values())
 
     def action_tui(self) -> str:
         snippet = self.rng.choice(tui_snippets(self.dev.session))
@@ -398,7 +472,8 @@ class DogfoodAgent:
         for cmd in snippet:
             out.append(self.dev.run(cmd, timeout=15))
         out.append(self.dev.run("draw refresh", timeout=15))
-        self._capture("tui_%d" % (len(self.steps) + 1))
+        self._surface_likely = True
+        self._capture("tui_%d" % (len(self.steps) + 1), force=True)
         out.append(self.dev.run("draw close", timeout=15))
         return "\n".join(out)
 
@@ -408,12 +483,17 @@ class DogfoodAgent:
         # the run out, so return to a usable shell first.
         self._close_surfaces()
         out = [self.dev.run("gfx init 200 150", timeout=15)]
+        frames = self.rng.randint(4, 8) if self.quick else self.rng.randint(10, 30)
+        cmds = []
+        for i in range(frames):
+            x = 20 + (i * 7) % 160
+            cmds.append("gfx clear 0")
+            cmds.append("gfx circle %d 75 12 14 fill" % x)
+            cmds.append("gfx show")
         try:
-            for i in range(self.rng.randint(10, 30)):
-                x = 20 + (i * 7) % 160
-                out.append(self.dev.run("gfx clear 0", timeout=10))
-                out.append(self.dev.run("gfx circle %d 75 12 14 fill" % x, timeout=10))
-                out.append(self.dev.run("gfx show", timeout=10))
+            # One queued batch instead of 3 round trips per frame.
+            batched = self.dev.run_script(cmds, timeout=max(90.0, frames * 4.0))
+            out.append("\n".join(batched.values()))
             out.append(self.dev.run("gfx stats", timeout=10))
         finally:
             out.append(self.dev.run("gfx close", timeout=10))
@@ -426,7 +506,8 @@ class DogfoodAgent:
         self.dev.session.reset_input()
         self.dev.session.write_line(app)
         out = self.dev.session.read_for(2.5)
-        self._capture("app_%s_%d" % (app, len(self.steps) + 1))
+        self._surface_likely = True
+        self._capture("app_%s_%d" % (app, len(self.steps) + 1), force=True)
         # Escape whatever surface the app opened so the next action starts from
         # a usable shell (foreground break + editor/modal close).
         self._close_surfaces()
@@ -437,7 +518,8 @@ class DogfoodAgent:
         self.dev.session.reset_input()
         self.dev.session.write_line(cmd)
         out = self.dev.session.read_for(1.5)
-        self._capture("modal_%d" % (len(self.steps) + 1))
+        self._surface_likely = True
+        self._capture("modal_%d" % (len(self.steps) + 1), force=True)
         for ans in answers:
             self.dev.session.write_line(ans)
             out += self.dev.session.read_for(1.2)
@@ -505,6 +587,7 @@ class DogfoodAgent:
                 except (P4Error, PanicError) as exc:
                     self.anomaly("HIGH", "screenshot", str(exc))
             duration = time.time() - started
+            self.latencies.append((index, name, duration))
             step = Step(index, name, name, duration, out[-400:],
                         screenshot=self.current_shot,
                         anomalies=list(self.anomalies[-3:]))
@@ -571,6 +654,25 @@ class DogfoodAgent:
             fh.write("\n## Steps\n\n")
             for s in self.steps:
                 fh.write("- %d %s (%.2fs)\n" % (s.index, s.action, s.duration_s))
+            fh.write("\n## Latency histogram\n\n")
+            buckets = [("<0.5s", 0.0, 0.5), ("0.5-1s", 0.5, 1.0),
+                       ("1-2s", 1.0, 2.0), ("2-5s", 2.0, 5.0),
+                       ("5-10s", 5.0, 10.0), (">=10s", 10.0, float("inf"))]
+            counts = {label: 0 for label, _lo, _hi in buckets}
+            for _i, _name, seconds in self.latencies:
+                for label, lo, hi in buckets:
+                    if lo <= seconds < hi:
+                        counts[label] += 1
+                        break
+            total = max(1, len(self.latencies))
+            for label, _lo, _hi in buckets:
+                fh.write("- %s: %d (%.0f%%)\n"
+                         % (label, counts[label], 100.0 * counts[label] / total))
+            slowest = sorted(self.latencies, key=lambda item: item[2],
+                             reverse=True)[:10]
+            fh.write("\n## Slowest actions\n\n")
+            for index, name, seconds in slowest:
+                fh.write("- step %d %s: %.2fs\n" % (index, name, seconds))
         print("  report: %s" % path)
 
 
@@ -597,6 +699,20 @@ def dogfood_self_test() -> int:
         got = repeated_medium_counts(anomalies)
         ok = got == want
         print("  [%s] %s -> %r" % ("PASS" if ok else "FAIL", name, got))
+        if not ok:
+            bad += 1
+
+    snap_cases = [
+        ("every captures every step", "every", False, 0, True),
+        ("none suppresses fallback", "none", False, 0, False),
+        ("forced capture ignores none", "none", True, 0, True),
+        ("numeric policy skips then fires", "3", False, 2, True),
+        ("numeric policy skips non-multiples", "3", False, 1, False),
+    ]
+    for name, mode, force, counter, want_due in snap_cases:
+        due, _next = DogfoodAgent._snapshot_due(mode, force, counter)
+        ok = due == want_due
+        print("  [%s] %s -> due=%s" % ("PASS" if ok else "FAIL", name, due))
         if not ok:
             bad += 1
     print("dogfood medium verdict self-test: %s" % ("PASS" if bad == 0 else "FAIL"))

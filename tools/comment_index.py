@@ -164,13 +164,15 @@ def doc_anchors(path: str):
 def find_ai_comments():
     """Yield (path, lineno, line) for every `// AI:` comment in the tree."""
     hits = []
-    roots = ["components", "main", "boards", "test"]
+    roots = ["components", "main", "boards", "test", "tools"]
     for top in roots:
         base = os.path.join(ROOT, top)
         if not os.path.isdir(base):
             continue
         for dirpath, dirnames, filenames in os.walk(base):
-            dirnames[:] = [d for d in dirnames if d not in ("managed_components", "build")]
+            dirnames[:] = [d for d in dirnames
+                           if d not in ("managed_components", "build",
+                                        "thirdparty", "__pycache__")]
             for fn in filenames:
                 if not fn.endswith((".c", ".h")):
                     continue

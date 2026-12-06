@@ -24,6 +24,13 @@ BOARD_ELVES = {
     "COM6": os.path.join(ROOT, "build-tab5", "p4minishell.elf"),
 }
 
+# Board slug -> ELF. The live `sysinfo board.id` is a more stable key than a
+# COM number (a board can move ports between runs), so callers prefer this.
+BOARD_SLUG_ELVES = {
+    "jc1060p470c": os.path.join(ROOT, "build", "p4minishell.elf"),
+    "m5stack_tab5": os.path.join(ROOT, "build-tab5", "p4minishell.elf"),
+}
+
 _ADDR_RE = re.compile(r"0x[0-9a-fA-F]{8}")
 
 
@@ -54,7 +61,15 @@ def elf_for_port(port):
     return None
 
 
-def symbolize(text, port=None, limit=12):
+def elf_for_slug(slug):
+    """The ELF for a board slug (``jc1060p470c``/``m5stack_tab5``), or None."""
+    if not slug:
+        return None
+    path = BOARD_SLUG_ELVES.get(str(slug).lower())
+    return path if path and os.path.exists(path) else None
+
+
+def symbolize(text, port=None, limit=12, slug=None):
     """Return an indented symbol block for the addresses in @p text, or ""."""
     if not text:
         return ""
@@ -64,7 +79,7 @@ def symbolize(text, port=None, limit=12):
             addrs.append(match)
     if not addrs:
         return ""
-    elf = elf_for_port(port)
+    elf = elf_for_slug(slug) or elf_for_port(port)
     tool = _addr2line()
     if elf is None or tool is None:
         return ""

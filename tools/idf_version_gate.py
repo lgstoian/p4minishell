@@ -85,6 +85,37 @@ IDF_INIT_RE = re.compile(
 )
 CI_IDF_RE = re.compile(r"espressif/idf:v(\d+\.\d+\.\d+)")
 STALE_RE = re.compile(r"v1\.6\.0|5\.5\.5")
+# A `vX.Y.Z` stamp newer than the header is a future release: no historical
+# exemption can apply, because history never contains a version that has not
+# shipped yet. Past versions are left to STALE_RE/HISTORICAL_PHRASES so release
+# notes and changelog-style references stay legitimate.
+PROJECT_STAMP_RE = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
+
+
+def _version_tuple(text: str):
+    parts = text.split(".")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        return None
+    return tuple(int(p) for p in parts)
+
+
+def future_stamps(text: str, current: str):
+    """Yield (line_number, stamp) for stamps newer than ``current``.
+
+    Only stamps on the header's own major line are considered. ESP-IDF and
+    third-party versions share the ``vX.Y.Z`` shape (``v5.5.6`` today), so a
+    bare numeric comparison would call every IDF release a future firmware
+    version; a firmware stamp carries the firmware major (``v1.7.1``).
+    """
+    limit = _version_tuple(current)
+    if limit is None:
+        return
+    for lineno, line in enumerate(text.splitlines(), 1):
+        for m in PROJECT_STAMP_RE.finditer(line):
+            got = _version_tuple(m.group(0)[1:])
+            if (got is not None and got[0] == limit[0] and got > limit):
+                yield lineno, m.group(0)
+
 
 
 def header_version(text: str) -> str:
@@ -225,6 +256,11 @@ def validate_sources(sources) -> list:
             if any(phrase in line for phrase in HISTORICAL_PHRASES):
                 continue
             errors.append("stale doc stamp %r in %s:%d" % (token, path, line_no))
+        # A stamp newer than the header cannot be history: reject it outright,
+        # even on a line that also carries a historical phrase.
+        for line_no, token in future_stamps(doc, header):
+            errors.append("future version stamp %r in %s:%d (header is v%s)"
+                          % (token, path, line_no, header))
     return errors
 
 
@@ -281,6 +317,16 @@ def self_test() -> int:
     stale_doc["AGENTS.md"] = "# Version: v1.6.0 (ESP-IDF v5.5.5)\n"
     cases.append(("stale doc stamp rejected", stale_doc,
                   ["stale doc stamp", "AGENTS.md"], False))
+
+    future_doc = clean_sources()
+    future_doc["command.md"] = "#### gfx vga (v1.7.1)\n"
+    cases.append(("future version stamp rejected", future_doc,
+                  ["future version stamp", "v1.7.1"], False))
+
+    idf_current_ok = clean_sources()
+    idf_current_ok["harness.md"] = "# ESP-IDF v5.6.0 and firmware v1.7.0\n"
+    cases.append(("current IDF + firmware stamps accepted", idf_current_ok,
+                  [], True))
 
     failed = 0
     for name, sources, needles, expect_clean in cases:

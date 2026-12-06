@@ -18,6 +18,7 @@ class Check:
     name: str
     ok: bool
     detail: str = ""
+    elapsed: float = 0.0
 
 
 @dataclass
@@ -28,6 +29,7 @@ class SuiteResult:
     skipped: int = 0
     duration: float = 0.0
     error: Optional[str] = None
+    slow_checks: List[tuple] = field(default_factory=list)
 
     @property
     def vacuous(self) -> bool:
@@ -56,10 +58,13 @@ class Checklist:
         self.checks: List[Check] = []
         self.notes: List[str] = []
         self.started = time.time()
+        self._last_ts = self.started
 
     # -- recording -------------------------------------------------------
     def check(self, name: str, ok: bool, detail: str = "") -> bool:
-        self.checks.append(Check(name, bool(ok), detail))
+        now = time.time()
+        self.checks.append(Check(name, bool(ok), detail, now - self._last_ts))
+        self._last_ts = now
         if self.verbose:
             tag = "PASS" if ok else "FAIL"
             suffix = (" (%s)" % detail) if detail and not ok else ""
@@ -111,8 +116,11 @@ class Checklist:
     def result(self, error: Optional[str] = None) -> SuiteResult:
         if error is None and self.vacuous:
             error = "no assertions recorded (vacuous green)"
+        slow = sorted(((c.name, c.elapsed) for c in self.checks if c.elapsed > 2.0),
+                      key=lambda item: item[1], reverse=True)[:5]
         return SuiteResult(self.name, self.passed, self.failed,
-                           duration=time.time() - self.started, error=error)
+                           duration=time.time() - self.started,
+                           error=error, slow_checks=slow)
 
     def raise_if_failed(self) -> None:
         if not self.ok:
@@ -125,9 +133,13 @@ class Checklist:
             status = "PASS"
         else:
             status = "FAIL"
-        print("\n%s: %s (%d/%d checks)" % (self.name, status, self.passed, self.total))
+        print("\n%s: %s (%d/%d checks, %.1fs)"
+              % (self.name, status, self.passed, self.total,
+                 time.time() - self.started))
         if self.vacuous:
             print("  - no assertions recorded; a green run would be a false green")
+        for name, elapsed in self.result().slow_checks:
+            print("  - slow check: %s took %.1fs" % (name, elapsed))
         if not self.ok:
             for c in self.checks:
                 if not c.ok:

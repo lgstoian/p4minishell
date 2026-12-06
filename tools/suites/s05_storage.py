@@ -126,13 +126,12 @@ def run(dev, ctx):
 
     out = dev.run("dir %s /b" % D)
     c.expect("dir /b names", "P4WR%s.TXT" % stamp, out)
-    out = dev.run("dir %s /w" % D)
-    c.expect("dir /w marks dirs", "[P4SUB]", out)
-    out = dev.run("dir %s /s" % D)
-    c.expect("dir /s recurses", "NEST%s.TXT" % stamp, out)
-    c.expect("dir /s grand total", "Total files listed:", out)
-    out = dev.run("dir %s" % D)
-    c.expect("dir default volume line", "Volume in drive", out)
+    outs = dev.run_script(("dir %s /w" % D, "dir %s /s" % D, "dir %s" % D),
+                          timeout=60, labels=("wide", "recurse", "plain"))
+    c.expect("dir /w marks dirs", "[P4SUB]", outs["wide"])
+    c.expect("dir /s recurses", "NEST%s.TXT" % stamp, outs["recurse"])
+    c.expect("dir /s grand total", "Total files listed:", outs["recurse"])
+    c.expect("dir default volume line", "Volume in drive", outs["plain"])
 
     # ---- tree --------------------------------------------------------
     out = dev.run("tree %s /F" % D)
@@ -222,19 +221,15 @@ def run(dev, ctx):
         c.note("volume had no label; left P4REGRESS in place (no clear form)")
 
     # ---- chkdsk ------------------------------------------------------
-    out = dev.run("chkdsk", timeout=60)
-    c.expect("chkdsk reports total", "total disk space", out)
-    c.expect("chkdsk reports free", "available", out)
-    out = dev.run("chkdsk /F", timeout=90)
-    c.expect("chkdsk /f scans", "file(s)", out)
-
-    # ---- sd info / disk detail ---------------------------------------
-    out = dev.run("sd info", timeout=40)
-    c.expect("sd info mount point", "sd.mount_point:", out)
-    c.expect("sd info free space", "sd.fs_free:", out)
-    out = dev.run("disk detail", timeout=40)
-    c.expect("disk detail number", "disk.number:", out)
-    c.expect("disk detail capacity", "disk.capacity:", out)
+    outs = dev.run_script(("chkdsk", "chkdsk /F", "sd info", "disk detail"),
+                          timeout=180, labels=("check", "fix", "sd", "disk"))
+    c.expect("chkdsk reports total", "total disk space", outs["check"])
+    c.expect("chkdsk reports free", "available", outs["check"])
+    c.expect("chkdsk /f scans", "file(s)", outs["fix"])
+    c.expect("sd info mount point", "sd.mount_point:", outs["sd"])
+    c.expect("sd info free space", "sd.fs_free:", outs["sd"])
+    c.expect("disk detail number", "disk.number:", outs["disk"])
+    c.expect("disk detail capacity", "disk.capacity:", outs["disk"])
 
     # ---- cleanup: recursive remove with confirmation -----------------
     _confirm_destructive(dev, "rd /s /p %s" % D)

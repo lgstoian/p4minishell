@@ -366,7 +366,7 @@ def _ensure_shell(dev, c, app, extra_quit=()):
             c.note("%s: recovered the shell with a foreground break" % app)
             return True
     try:
-        dev.reboot(settle_ms=1500)
+        dev.reboot()
         if _shell_echo(dev):
             c.note("%s: recovered the shell with a hard reset" % app)
             return True
@@ -517,6 +517,10 @@ def _read_until(session, marker, timeout=45.0):
         return b""
 
 
+class _Wedge(Exception):
+    """Raised when an app makes no progress inside its drive budget."""
+
+
 def _drive(dev, c, spec, want):
     """Drive one app, prove it reached its own screen, then capture it.
 
@@ -531,12 +535,29 @@ def _drive(dev, c, spec, want):
     still driven and marker-checked here, but they publish no PNG: they have no
     screen to photograph. Functional coverage is unchanged; only the misleading
     screenshot is gone.
+
+    Every marker wait is capped by the app's ``drive_budget`` so a wedged app is
+    detected after the first exhausted step instead of grinding through dozens
+    of per-wait timeouts; the outer loop resets once and moves on.
     """
     app = spec["app"]
     s = dev.session
     identity_ok = True
     shot = spec.get("shot")
     visual = app not in NON_VISUAL
+    started = time.time()
+    budget = spec.get("drive_budget", 180.0)
+    deadline = started + budget
+
+    def cap(seconds):
+        left = deadline - time.time()
+        if left <= 2.0:
+            raise _Wedge("no marker within %.0fs" % budget)
+        return min(seconds, left)
+
+    def guard():
+        if time.time() >= deadline:
+            raise _Wedge("no marker within %.0fs" % budget)
 
     # Each app must start with the REAL shell owning the command worker. A
     # previous app's swallowed exit key can leave a modal holding the worker;
@@ -559,7 +580,8 @@ def _drive(dev, c, spec, want):
     else:
         s.reset_input()
         s.write_line(spec["cmd"])
-        head = _read_until(s, start_marker, spec.get("timeout", 60.0))
+        guard()
+        head = _read_until(s, start_marker, cap(spec.get("timeout", 60.0)))
         seen = start_marker.encode() in head
         c.check("%s reached its start marker %s" % (app, start_marker),
                 seen, _tail(head))
@@ -569,14 +591,15 @@ def _drive(dev, c, spec, want):
         s.read_for(delay)
         s.write_line(line)
         if wait_marker:
-            got = _read_until(s, wait_marker, spec.get("step_timeout", 45.0))
+            guard()
+            got = _read_until(s, wait_marker, cap(spec.get("step_timeout", 45.0)))
             if wait_marker.encode() not in got:
                 # The line reached the shell before the modal opened (common
                 # on a slow first paint). Give the list time, then resend.
-                s.read_for(2.0)
+                s.read_for(min(2.0, max(0.2, deadline - time.time())))
                 s.write_line(line)
                 got += _read_until(s, wait_marker,
-                                   spec.get("step_timeout", 45.0))
+                                   cap(spec.get("step_timeout", 45.0)))
             seen = wait_marker.encode() in got
             c.check("%s reached step marker %s" % (app, wait_marker),
                     seen, _tail(got))
@@ -587,7 +610,8 @@ def _drive(dev, c, spec, want):
     # --- Capture while the app owns the screen (stream / snap) -------------
     if visual and shot == "stream":
         if spec.get("shot_delay"):
-            s.read_for(spec["shot_delay"])
+            dev.wait_quiet(budget=spec["shot_delay"],
+                           floor=max(0.3, spec["shot_delay"] / 4.0))
         for attempt in range(2):
             try:
                 bmp = dev.screenshot(unwind=False)
@@ -611,7 +635,8 @@ def _drive(dev, c, spec, want):
             s.read_until(spec.get("prompt", "key?").encode(), 20.0)
             s.read_for(0.3)
             s.write_line(key)
-            got = _read_until(s, marker, 20.0)
+            guard()
+            got = _read_until(s, marker, cap(20.0))
             seen = marker.encode() in got
             # Record every attempt: a first failure stays red even if the
             # second snap lands (no retry-masked green).
@@ -625,7 +650,8 @@ def _drive(dev, c, spec, want):
     done = spec.get("done")
     done_seen = True
     if done:
-        got = _read_until(s, done, spec.get("done_timeout", 90.0))
+        guard()
+        got = _read_until(s, done, cap(spec.get("done_timeout", 90.0)))
         seen = done.encode() in got
         c.check("%s reached its done marker %s" % (app, done),
                 seen, _tail(got))
@@ -644,7 +670,8 @@ def _drive(dev, c, spec, want):
                 s.read_for(settle)
             s.write_line(line)
         if spec.get("end"):
-            got = _read_until(s, spec["end"], 18.0)
+            guard()
+            got = _read_until(s, spec["end"], cap(18.0))
             exited = spec["end"].encode() in got
             if not exited:
                 for _ in range(2):
@@ -779,8 +806,16 @@ def run(dev, ctx):
         for spec in SPECS:
             _log("driving %s" % spec["app"])
             started = time.time()
-            ok = _drive(dev, c, spec, want)
             budget = spec.get("drive_budget", 180.0)
+            try:
+                ok = _drive(dev, c, spec, want)
+            except _Wedge as exc:
+                # Detected inside the first exhausted marker wait, long before
+                # the old post-drive budget check could fire.
+                c.check("%s drive bounded to %.0fs" % (spec["app"], budget),
+                        False, str(exc))
+                dev.reboot()
+                continue
             if time.time() - started > budget:
                 # A wedged app otherwise costs dozens of 20s timeouts and can
                 # stall a whole sweep for an hour. Fail it explicitly and reset
@@ -789,12 +824,17 @@ def run(dev, ctx):
                 # path; every marker/image/shell assertion still runs.
                 c.check("%s drive bounded to %.0fs" % (spec["app"], budget),
                         False, "%.0fs" % (time.time() - started))
-                dev.reboot(settle_ms=8000)
+                dev.reboot()
                 continue
             if not ok:
                 _log("retrying %s" % spec["app"])
                 _ensure_shell(dev, c, spec["app"])
-                _drive(dev, c, spec, want)
+                try:
+                    _drive(dev, c, spec, want)
+                except _Wedge as exc:
+                    c.check("%s retry bounded to %.0fs" % (spec["app"], budget),
+                            False, str(exc))
+                    dev.reboot()
         for spec in BG_SPECS:
             _log("driving background %s" % spec["app"])
             ok = _drive_background(dev, c, spec, want)

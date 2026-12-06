@@ -23,44 +23,53 @@ def run(dev, ctx):
     c = Checklist(NAME)
 
     # --- offline-safe introspection (no broker, no Wi-Fi needed) ---------
-    out = dev.run("net status")
+    # One queued batch: these seven probes are read-only and independent.
+    offline = (
+        ("status", "net status"),
+        ("status_b", "net status /b"),
+        ("subs", "net subs"),
+        ("msg", "net msg"),
+        ("bogus", "net bogus"),
+        ("pub", "net pub"),
+        ("sub_usage", "net sub"),
+    )
+    outs = dev.run_script([cmd for _l, cmd in offline], timeout=60,
+                          labels=[label for label, _c in offline])
+
+    out = outs["status"]
     c.expect("net state line", "net.state:", out)
     c.expect("net subs count", "net.subs:", out)
     c.expect("net outbox count", "net.outbox:", out)
 
-    out = dev.run("net status /b")
+    out = outs["status_b"]
     lines = [l for l in out.splitlines() if l.strip() != ""]
     c.check("status /b has three lines", len(lines) >= 3, out[-200:])
 
-    out = dev.run("net subs")
-    c.expect("subs empty note", "no subscriptions", out)
-
-    out = dev.run("net msg")
-    c.expect("msg empty note", "no message yet", out)
-
-    out = dev.run("net bogus")
-    c.expect("usage on unknown verb", "Usage: net", out)
-
-    out = dev.run("net pub")
-    c.expect("usage on bare pub", "Usage: net", out)
-
-    out = dev.run("net sub")
-    c.expect("usage on bare sub", "Usage: net", out)
+    c.expect("subs empty note", "no subscriptions", outs["subs"])
+    c.expect("msg empty note", "no message yet", outs["msg"])
+    c.expect("usage on unknown verb", "Usage: net", outs["bogus"])
+    c.expect("usage on bare pub", "Usage: net", outs["pub"])
+    c.expect("usage on bare sub", "Usage: net", outs["sub_usage"])
 
     # --- RAM-only table + hook round-trip (no broker needed) -------------
-    out = dev.run("net sub %s" % FILTER)
-    c.expect("sub stored", FILTER, out)
-    out = dev.run("net subs /b")
-    c.expect("subs lists filter", FILTER, out)
-    out = dev.run("net unsub %s" % FILTER)
-    c.expect("unsub stored", FILTER, out)
-    out = dev.run("net subs /b")
-    c.expect("subs removed", FILTER, out, want=False)
-
-    out = dev.run("net onmsg echo arrived $NET_TOPIC")
-    c.expect("hook stored", "hook set", out)
-    out = dev.run("net onmsg off")
-    c.expect("hook cleared", "hook cleared", out)
+    # Ordered stateful batch: the worker is serial, so the assertions below see
+    # the same sequence as separate runs.
+    table = (
+        ("sub_add", "net sub %s" % FILTER),
+        ("subs_after_add", "net subs /b"),
+        ("sub_del", "net unsub %s" % FILTER),
+        ("subs_after_del", "net subs /b"),
+        ("hook_set", "net onmsg echo arrived $NET_TOPIC"),
+        ("hook_clear", "net onmsg off"),
+    )
+    outs = dev.run_script([cmd for _l, cmd in table], timeout=60,
+                          labels=[label for label, _c in table])
+    c.expect("sub stored", FILTER, outs["sub_add"])
+    c.expect("subs lists filter", FILTER, outs["subs_after_add"])
+    c.expect("unsub stored", FILTER, outs["sub_del"])
+    c.expect("subs removed", FILTER, outs["subs_after_del"], want=False)
+    c.expect("hook stored", "hook set", outs["hook_set"])
+    c.expect("hook cleared", "hook cleared", outs["hook_clear"])
 
     # --- live broker checks (notes when unreachable) ---------------------
     dev.run("net disconnect")

@@ -452,6 +452,16 @@ buffers:
     type: int
     description: "Maximum payload bytes accepted by a single debug poke"
     range: "1..256"
+  debug_trace_level:
+    value: 0
+    type: int
+    description: "Compile-time trace ceiling for shell_record_tracef (0 none .. 3 debug)"
+    range: "0..3"
+  debug_backtrace_max:
+    value: 8
+    type: int
+    description: "Bounded frame count for debug task backtraces"
+    range: "1..32"
 
 # ---- Clock and SNTP ----
 # Managed by: components/clock/clock.c + clock_commands.c
@@ -974,9 +984,9 @@ modal:
 # ---- Image (BMP) ----
 image:
   max_bytes:
-    value: 2097152
+    value: 4194304
     type: size_t
-    description: "Largest BMP the image path (viewer / draw image / gfx image) will ingest; the source is decoded straight to a fit-to-screen target so memory stays bounded"
+    description: "Largest BMP the image path (viewer / draw image / gfx image) will ingest; the source is decoded straight to a fit-to-screen target so memory stays bounded (P4_CONFIG_IMAGE_MAX_BYTES)"
     range: "65536..8388608"
   viewer_fit:
     value: 1
@@ -3305,7 +3315,7 @@ task_stacks:
     description: "Grace period after the SOF connection monitor first reports disconnected before the mirror gives up. Tolerates the monitor's transient false disconnects (a few ms under load) so a single line is never dropped; only a persistent absence (no host) stops the mirror."
     range: "0..10000"
   lvgl:
-    value: 12288
+    value: 24576
     type: size_t
     description: >-
       LVGL task stack (P4_CONFIG_LVGL_TASK_STACK), created by the BSP display
@@ -3315,22 +3325,24 @@ task_stacks:
       into a boot-loop panic.
     range: "8192..32768"
   main_task:
-    value: 8192
+    value: 16384
     type: size_t
     description: >-
       Main task stack (CONFIG_ESP_MAIN_TASK_STACK_SIZE). The default 3584 overflows
       during shell_build_ui() because app_main builds the entire LVGL UI including
       transcript append and prompt rendering, which invoke the vfprintf machinery.
-      8192 matches the command worker task budget. Pinned in sdkconfig.defaults.
+      16384 matches sdkconfig.defaults and leaves headroom for the boot-time UI
+      build. Pinned in sdkconfig.defaults.
     range: "4096..32768"
   system_event:
-    value: 8192
+    value: 16384
     type: size_t
     description: >-
       System event task stack (CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE). The default
       2304 overflows when the Wi-Fi event handler calls networking_schedulef_ansi()
       and networking_notify_headerf(), which invoke vsnprintf on the handler's stack.
-      8192 gives the handler path real headroom. Pinned in sdkconfig.defaults.
+      16384 gives the handler path real headroom and matches sdkconfig.defaults.
+      Pinned in sdkconfig.defaults.
     range: "4096..32768"
 
 # ---- Browser ----

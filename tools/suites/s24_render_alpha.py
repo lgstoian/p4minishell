@@ -472,7 +472,7 @@ def run(dev, ctx):
     # pixel-sensitive areas is a clean boot (browser/editor/apps), so this is
     # the same rule: the comparison must not depend on what ran before it.
     try:
-        dev.reboot(settle_ms=4000 if ctx.get("quick") else 8000)
+        dev.reboot()
         c.note("clean boot before the pixel comparison")
     except PanicError:
         raise

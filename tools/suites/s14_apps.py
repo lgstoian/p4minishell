@@ -132,7 +132,7 @@ def _ensure_shell(dev, c, label, extra_quit=()):
             c.note("%s: recovered the shell with a foreground break" % label)
             return True
     try:
-        dev.reboot(settle_ms=1500)
+        dev.reboot()
         if _shell_echo(dev):
             c.note("%s: recovered the shell with a hard reset" % label)
             return True
@@ -314,7 +314,9 @@ def _drive(dev, c, name, start, exit_line, exit_marker, open_wait, shot):
     head = dev.session.read_until(start.encode(), 60)
     c.check("%s start marker %s" % (name, start), start in head.decode("utf-8", "replace"),
             head[-300:].decode("utf-8", "replace"))
-    dev.session.read_for(open_wait)
+    # Let the app finish painting without paying the full fixed wait: end on
+    # the first quiet gap, with the old open_wait as a hard cap.
+    dev.wait_quiet(budget=open_wait, floor=max(0.4, min(1.2, open_wait / 3.0)))
     if shot:
         _screenshot(dev, c, "apps_%s" % name.lower())
     if exit_line is not None:
@@ -465,7 +467,7 @@ def _tcmd(dev, c):
             if not _shell_echo(dev):
                 # The worker is still owned by the app: a reset is cheaper than
                 # every later suite timing out on a wedged shell.
-                dev.reboot(settle_ms=8000)
+                dev.reboot()
 
 
 def _taskmgr(dev, c):
