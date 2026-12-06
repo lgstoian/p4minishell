@@ -117,6 +117,15 @@ hardware sign-off (`harness.md` §0/§2.2). The v1.6 `[M-RICH-*]` transcript lin
 change app output, so `tools/appdiff/baseline/*.transcript.txt` must be
 rebaselined on a board before hardware parity is green.
 
+**P4Sync is hard-tied to the firmware contract.** Every new firmware `sync.*`
+capability key or `sync.features` entry must be added to
+`tools/p4sync/capabilities.py` in the same change; `tools/p4sync_gate.py
+--parity` is the pre-gate that enforces the agreement (firmware source vs host
+registry vs the GUI `CommandRegistry`), and `tools/p4sync_release_gate.py
+--check` verifies the shipped bundle documents every command. Run
+`tools/p4sync_gate.py --check/--self-test/--parity` before committing a
+`sync.*` change.
+
 ---
 
 ## 5. Definition of done

@@ -19,9 +19,10 @@ working rules, see [`ai-context.md`](ai-context.md).
 P4MiniShell is a layered embedded application: one process, one LVGL UI, and a
 single command pipeline connect everything.
 
-1. `app_main()` (`main/main.c`) brings up the display, window manager, shell
-   UI, and command module, then starts the background subsystems (boot script,
-   networking, USB, clock).
+1. `app_main()` (`main/main.c`) runs `shell_init()` and `command_init()` first
+   (the 32 KiB command worker needs one contiguous internal-RAM block), then
+   `display_init()`, the window manager and shell UI, and finally the background
+   subsystems (boot script, networking, USB, clock).
 2. The SD card mounts first; the boot script (`CONFIG.SYS` / `AUTOEXEC.BAT`)
    runs before the ESP-Hosted C6 transport starts, because the card and the C6
    share the SDMMC host and its DMA-capable internal buffers.
@@ -57,7 +58,7 @@ components/boot/                CONFIG.SYS parser + AUTOEXEC.BAT runner + defaul
 components/browser/             Browser memory caches: PSRAM image cache + rendered-page back/forward cache
 components/command/             Command dispatch, worker task, pipeline, and the split *_commands.c verb files (incl. download_commands.c)
 components/applib/              Native-app runtime library (transcript stdout, memory, time, input, state, ABI)
-components/modal/               Shared modal runtime + ready-made surfaces (dialog/list/ask/browse/view/hexview/imageview/form, plus mpick/mprog/mformx/mstack sessions)
+components/modal/               Shared modal runtime + ready-made surfaces (dialog/list/ask/browse/view/hexview/image/form, plus mpick/mprog/mformx/mstack sessions)
 components/editor/              `edit` editor: byte-preserving document model + LVGL surface + focus/spell/templates
 components/tui/                 TUI 80x25 cell buffer + draw primitives + tui_flush; tui_frame.h (one double-buffered renderer/dirty-rect/sampler) + tui_widgets.h (focus/layout/scroll/route)
 components/gfx/                 RGB565 raster core + BMP parse/decode/scale + 8x8 font + plot viewport + AA/gradient/atlas/composite toolkit
@@ -139,12 +140,14 @@ palette, a chunky bitmap cell font, status bars and keyboard menus. The goal is
 information density and smooth keyboard/touch interaction, not web-style cards
 or gradients. This is a discipline on top of the shipped engines — the one cell
 renderer/sampler, one CSS colour parser/DOS palette, one cell font and one
-input/event path — with no second UI toolkit. The twelve HTML fixtures
-(`tools/host/fixtures/webapp/{portal,dashboard,article,form}.html`) are rendered
-through that same DOM/CSS/JS engine into `screenshots/web/{portal,dashboard,
-article,form}.png`, with byte-identical copies in `docs/assets/web/`; the
-feature and form detail proofs (`docs/assets/web-features.png`,
-`docs/assets/webapp-forms.png`) use the same DOS presentation. All are 1024x600
+input/event path — with no second UI toolkit. The 19 webapp fixtures under
+`tools/host/fixtures/webapp/` are rendered through that same DOM/CSS/JS engine;
+twelve of them are committed as 1024x600 host proofs in `screenshots/web/` with
+byte-identical copies in `docs/assets/web/` (`portal`, `dashboard`, `article`,
+`form`, `docs_article`, `news_list`, `search_results`, `product_detail`,
+`login_form`, `status_dashboard`, `blog_thread`, `wiki_esp32`); the feature and
+form detail proofs (`docs/assets/web-features.png`, `docs/assets/webapp-forms.png`)
+use the same DOS presentation. All are 1024x600
 host proofs with a `HOST PROOF - NOT A DEVICE CAPTURE` footer, checked by
 `tools/visual_proof_gate.py --check` (red canaries via `--self-test`) — a
 board-free pre-gate, never hardware sign-off (`harness.md` §0/§2.2).
@@ -286,6 +289,15 @@ cannot answer reports `unavailable` rather than inventing a value.
 | `reg [/b] …` | `components/command/reg_commands.c` | The one `storage_ini.c` `KEY=VALUE` core and its atomic temp+rename write path; `/b` uncoloured rows. |
 | `lib [/b] …` | `components/command/lib_commands.c` | Shared batch/applib routines from `sd:/APPS/LIBS.INI` through the existing `call <file.bat>::<routine>` library-call path — **not** native dynamic linking, no `dlopen`. |
 | `try :catch` / `finally :cleanup` | `components/batch/**` | The one trap scope stack with LIFO unwind and preserved ERRORLEVEL; no second exception dispatcher. |
+| `browser <url>`, `browser live`, `browser form`, `browser vga` | `components/command/browser_commands.c`, `components/command/browser_verdict.h` | The ONE DOM/CSS/JS engine and ONE `networking` HTTP path; the post-redirect URL is the render base, a MIME/charset gate + bounded error pages make a failed fetch honest, and the pure verdict header emits exactly 12 `browser.open.*` lines. `browser live` is the named `P4_WIFI_LIVE` board opt-in; `browser vga` uses the one indexed quantiser. |
+| `gfx vga`, `draw vga`, `image /vga`, `video /vga`, `gfx3d vga`, `browser vga` | `components/gfx/gfx.c` (`gfx_vga_*`), `components/command/{gfx,tui,image,video,engine3d}_commands.c`, `components/modal/modal_surf.c`, `vga_adapter.h` | ONE 320x200 8bpp VRAM plane + ONE 256-entry palette (CGA 0-15, then the existing cube/gray ramp) inside the ONE `gfx_surface` raster path; the same `gfx_vga_blit_rgb565` quantiser serves every surface. No second rasterizer, palette or decoder. |
+| `pim contact\|task\|today\|init` | `components/command/pim_commands.c`, `components/pim/` | The one PIM store and vCard/iCalendar codecs; `pim today` merges alarm/cal/tasks/notes into one DOS panel. No second store. |
+| `csv … /eval`, SHEET/CALC | `components/storage/storage_csv.c`, `components/batch/calc.c`, `components/command/csv_commands.c` | The ONE CSV parser and the ONE `calc` evaluator; A1 refs and bounded recalculation with `#CYCLE!`/`#VALUE!` cells, no second spreadsheet engine. |
+| QuickJS host (`host_js`) + firmware JS | `components/jsengine/`, `tools/host_js_gate.py` | The ONE QuickJS engine; the host tier runs real inline scripts/click handlers/timers/canvas in CI, and the firmware gains repeating `setInterval`, one Promise `fetch`, single-fire document listeners and the missing Canvas 2D methods. No second JS runtime. |
+| `mcp …`, power/sleep extensions, USB MSC host | `components/mcp/`, `components/command/power_commands.c`, `components/usb/` | MCP sends one Bearer header through the existing networking caller-header seam; power/USB use the existing power arming and USB host state model. Physical USB attach is an explicit SKIP, never a fake PASS. |
+| CAS/ZIP/math stub cleanup | `components/cas/`, `components/zip/`, `components/math_disp/` | Bounded series + linear solving, a real ZIP writer through the ONE zip core, all ANSI math render node kinds, and an honest "not implemented" LVGL math path. No second implementation. |
+| `download <url> <path> [/resume] [/progress]` | `components/command/download_commands.c` | The ONE `networking_http_get_stream_ex` client and the ONE guarded SD session; `/resume` sends a `Range:` header and appends. No second downloader. |
+| SHEET, CALC, CONTACTS, TASKS, TODAY, RICH apps | `apps/**` | Batch-first reference apps over the existing `csv`/`calc`/`pim`/`gfx`/`modal` surfaces; additive `[M-RICH-*]` markers, no new runtime. |
 
 **Batch / SD-app compatibility contract.** All of the above are ordinary verbs:
 they set an ERRORLEVEL (0 success / 1 unavailable or not found / 2 usage) so
@@ -357,7 +369,7 @@ Every hook is NULL-checked before use, so a missing module simply skips that sta
 
 Intentionally thin (~400 lines). It owns only:
 
-- **Boot sequencing**: `display_init()`, `shell_init()`, `command_init()`, UART console,
+- **Boot sequencing**: `shell_init()`, `command_init()`, `display_init()`, UART console,
   UI construction, then the c6ota, networking, usb, and clock modules
 - **LVGL event callbacks**: transcript focus, input line (submit, prompt repair, history keys),
   history buttons, and on-screen keyboard events
@@ -1585,10 +1597,11 @@ built on the same runtime (v0.35.0: 6 surfaces).
     route to the image viewer and `.md`/`.html` render (through the markdown
     renderer / HTML reader, ANSI stripped) via the `components/filetype/`
     registry. `--raw` keeps the source.
-  - `imageview` — fit-to-screen BMP/PNG/JPEG viewer (`image show`/`view`/`open`):
+  - `image` — fit-to-screen BMP/PNG/JPEG viewer (`image show`/`view`/`open`):
     reuses the one image path (`components/gfx` BMP, `components/imgdec`
     PNG/JPEG), decodes straight to a fit-to-screen RGB565 `lv_canvas` (source
-    never materialized), `Esc`/`q`/Close.
+    never materialized), `Esc`/`q`/Close. `image show /vga` presents through the
+    one indexed 256-colour canvas.
   - `hexview` — 16-byte hex dump pager for SD files.
   - **One image path:** BMP is owned by `components/gfx/`; PNG and JPEG by
     `components/imgdec/` (LodePNG / TJpgDec, the decoders LVGL already

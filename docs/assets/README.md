@@ -6,12 +6,14 @@ Committed, curated screenshots for the public docs. This folder is the
 `proof-index.html` is the checked, board-free proof set for v1.7.0: it shows
 only captures verified by visual inspection and the identity/colour gates, with
 host-generated proofs labelled as such. It is not hardware sign-off. The
-`web/` subfolder holds copies of the committed `screenshots/web/*.png` browser
-proofs (modern-site fixtures, entity/cascade detail and parse recovery) so the
-index can display them.
+`web/` subfolder holds byte-identical copies of the **12** committed
+`screenshots/web/*.png` browser proofs (the DOS-presentation pages plus the
+ESP32 Wikipedia first-screen proof) so the index can display them.
 
-- `screenshots/` (repo root) is git-ignored scratch from test runs — never
-  link docs to it. It should stay empty (only `.gitkeep`) on a clean checkout.
+- `screenshots/` (repo root) is scratch from test runs, but it is **not**
+  empty: the committed proof sets `screenshots/web/*.png` (12 host proofs) and
+  `screenshots/apps/*.png` (17 gallery captures) are tracked, plus `.gitkeep`.
+  Never link docs to `screenshots/...`; link the `docs/assets/` copies.
 - Everything in this folder is committed: keep it small. Store **PNG only**
   (no 1.8 MB BMPs), 1024x600 native panel size, descriptive kebab-case names.
 
@@ -60,7 +62,7 @@ They are reproduced by
 and indexed in the [P4Sync guide](../../p4sync.md). A mock capture is a host
 demonstration, never hardware sign-off.
 
-`docs/assets/apps/` holds the per-app gallery captures (22 PNGs, 1024x600,
+`docs/assets/apps/` holds the per-app gallery captures (23 PNGs, 1024x600,
 `<app>.png`). They are produced by
 `python tools/p4test_run.py <COMx> --only s25_apps_gallery` stages into `screenshots/gallery/`; `python tools/publish_gallery.py --yes` is the only publish path, and
 `python tools/gen_apps_gallery.py` writes [`../apps.md`](../apps.md) from them. The browser shot is

@@ -197,7 +197,11 @@ All format limits are configurable via `p4minishell_config.h` / `p4minishell_con
 |--------|---------|-------------|
 | `P4_CONFIG_HTML_RENDER_MAX_BYTES` | 256 KiB | Max HTML render size |
 | `P4_CONFIG_MD_EXPORT_MAX_BYTES` | 256 KiB | Max Markdown export |
-| `P4_CONFIG_IMAGE_MAX_BYTES` | 4 MiB | Max BMP image size |
+| `P4_CONFIG_IMAGE_MAX_BYTES` | 4 MiB | Max BMP image size (covers the Tab5's 1280x720 screenshot with headroom) |
+| `GFX_IMAGE_MAX_W` / `GFX_IMAGE_MAX_H` | 1280 / 1280 | Fit-to-screen RGB565 target caps (`components/gfx/gfx.h`) |
+| `P4_CONFIG_IMGDEC_MAX_BYTES` | 1 MiB | Max PNG/JPEG file the image path ingests |
+| `P4_CONFIG_IMGDEC_MAX_W` / `P4_CONFIG_IMGDEC_MAX_H` | 512 / 512 | Native PNG/JPEG decode pixel cap |
+| `P4_CONFIG_VGA_W` / `P4_CONFIG_VGA_H` | 320 / 200 | Indexed Mode 13h canvas geometry |
 | `P4_CONFIG_ARCHIVE_MAX_ENTRIES` | 512 | Max archive members |
 | `P4_CONFIG_ARCHIVE_CHUNK_BYTES` | 4 KiB | Archive I/O chunk size |
 | `P4_CONFIG_CHAT_INBOX_MAX` | 32 | Chat inbox message cap |
@@ -220,6 +224,13 @@ To add a new file format:
 
 ## Version History
 
+- **v1.7.0** - Mode 13h-style indexed canvas surfaces: `gfx vga`, `draw vga`,
+  `image /vga`, `video /vga`, `gfx3d vga` and `browser vga` present BMP/PNG/JPEG
+  art through one 320x200 8bpp VRAM plane and one 256-entry palette inside the
+  one RGB565 surface (`gfx_vga_*`), with no second decoder or palette. EPUB
+  chapter art uses the same quantiser. No new file format was added; the image
+  caps are unchanged (`GFX_IMAGE_MAX_W/H` 1280x1280, `P4_CONFIG_IMAGE_MAX_BYTES`
+  4 MiB, `P4_CONFIG_IMGDEC_MAX_W/H` 512x512, `P4_CONFIG_IMGDEC_MAX_BYTES` 1 MiB).
 - **v1.4.3** - emoji packs (`EMOJI/EMOJI.INI` + BMP/PNG) and the built-in
   retro fallback; CSS alpha (`rgba()`, `transparent`, `opacity`) in HTML and
   the canvas; PNG/JPEG rows corrected (native decode has shipped since the
@@ -227,5 +238,5 @@ To add a new file format:
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.7 | 2026-11-28 | Indexed Mode 13h canvas surfaces over the one RGB565 raster path (`gfx vga` + the opt-in `/vga` surfaces); no new file formats |
 | 1.0 | 2026-10-12 | Initial: Text, Markdown, HTML, BMP, USTAR, ZIP, EPUB |
-| — | — | — |

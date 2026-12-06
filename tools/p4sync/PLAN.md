@@ -168,14 +168,16 @@ outside this scope):
    1048576`, mapped to `limit.screenshot` by `CAP_ALIASES`. It stays optional
    (`CAP_OPTIONAL`, not `CAP_KEYS`): real firmware may omit it, but the GUI's
    strict client check can now be green in mock mode.
-4. **CLI/agent contract.** All ten bridge commands remain CLI subcommands with
+4. **CLI/agent contract.** All 22 bridge commands are CLI subcommands with
    `--json`, `--port`/`--board`, `--mock`, `--timeout`, `--settle`; `shot`
    aliases `screenshot`. A command verdict of `ok:false` exits 1.
 
 Verification (Windows, no board): `py_compile` clean; gate `--check` **51 PASS**;
-`--self-test` **18 PASS**; CLI mock smoke for `status`, `shell`, `screenshot`,
+`--self-test` **18 PASS**; `--parity` **65 PASS** (firmware caps/features vs the
+host registry); `p4sync_release_gate.py --self-test` **5 PASS**; CLI mock smoke
+for `status`, `shell`, `screenshot`,
 `full-image` (plus `shot` alias) all exit 0 with one JSON object; failed
-`verify` exits 1; `green_guard --strict` reports **809 unity tests, 0 errors,
+`verify` exits 1; `green_guard --strict` reports **861 unity tests, 0 errors,
 0 warnings**. Exact commands are in `README.md` §4.
 
 Remaining limitations: no board was accessed, so real BMPX/PIMX/SDFX parity and

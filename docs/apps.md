@@ -15,9 +15,14 @@ layout, status line and ASCII/CP437 chart or palette accent), with one flagship
 showcase app. The captions below describe that screen identity; until a board
 recapture lands, the images are older device captures or labelled host proofs.
 
+Theme names in the captions below are each app's `[M-DOS-*]` screen identity,
+which matches the `set DOS_THEME` the app applies before calling `APPLIB.BAT`
+(`amber`, `green`, `ice` or `mono`; headless/canvas apps are `mono`).
+
 The feature matrix in [`readme.md`](../readme.md) lists which surfaces each app
-exercises. Every v1.6.0 app is richer: all **33 updated `.bat` apps** (plus the
-new flagship `SHOWCASE.BAT`) emit an additive `[M-RICH-*]` marker block that
+exercises. All **37 reference apps** (the enriched v1.6 set, the flagship
+`SHOWCASE.BAT`, and the v1.7 `SHEET`/`CALC`/`CONTACTS`/`TASKS`/`TODAY`/`RICH`
+apps) emit an additive `[M-RICH-*]` marker block that
 exercises the new batch/GFX/TUI/modal/webapp surfaces, and all pre-existing
 `[M-*]` markers are preserved. The host
 proof is `python tools/host_apps_gate.py --check` (37 apps including the
@@ -55,8 +60,8 @@ The flagship app lands with this redesign as `apps/showcase/SHOWCASE.BAT`
 (identity `[M-DOS-SHOWCASE]`): `screen=SHOWCASE-MASTER`, `panels=6`,
 `head="DOS SHOWCASE"`, `theme=ice`, three bars, a table, two sparklines and a
 status line — one 80x25 DOS screen tiling proof panels for batch, TUI, modal,
-webapp and gfx on a single ice-blue dashboard. It is the 34th app, additional to
-the 33 `[M-RICH-*]` fixtures. **No gallery PNG exists yet** (the app and its
+webapp and gfx on a single ice-blue dashboard. It is one of the 37 reference
+apps and carries `[M-RICH-SHOWCASE]`. **No gallery PNG exists yet** (the app and its
 labelled host proof are still landing); the screen fields above are the
 authoritative description until a capture is published.
 
@@ -348,3 +353,9 @@ no on-screen DOS dashboard (a headless, canvas or transcript app).
 | `apps/companion/MEMLOG.BAT` | `[M-RICH-MEMLOG]` (`-K`, `-F`, `-S`) | `[M-DOS-MEMLOG]` `MEMLOG-HEADLESS` (mono, headless) | headless tour alongside the CSV tick |
 | `apps/companion/SVC.BAT` | `[M-RICH-SVC]` (`-K`, `-F`, `-S`) | `[M-DOS-SVC]` `SVC-HEADLESS` (mono, headless) | resident-service tour |
 | `apps/companion/LIB.BAT` | `[M-RICH-LIB-COMPANION]` (`-K`, `-F`, `-S`) | `[M-DOS-LIB-COMPANION]` `LIB-COMPANION` (ice, 2 panels, status line) | companion library routine tour |
+| `apps/spreadsheet/SHEET.BAT` | `[M-RICH-SHEET]` | `[M-DOS-SHEET]` `SHEET-GRID` (amber, 2 panels, table, status line) | interactive spreadsheet on the one csv/calc core; A1 refs and bounded recalculation |
+| `apps/spreadsheet/CALC.BAT` | `[M-RICH-CALC]` | `[M-DOS-CALC]` `CALC-KEYPAD` (ice, 2 panels, status line) | modal keypad calculator over the one `calc` evaluator |
+| `apps/companion/CONTACTS.BAT` | `[M-RICH-CONTACTS]` | `[M-DOS-CONTACTS]` `CONTACTS-DB` (mono, 2 panels, status line) | vCard contacts on the one PIM store |
+| `apps/companion/TASKS.BAT` | `[M-RICH-TASKS]` | `[M-DOS-TASKS]` `TASKS-DB` (amber, 2 panels, status line) | tasks on the one PIM store |
+| `apps/companion/TODAY.BAT` | `[M-RICH-TODAY]` | `[M-DOS-TODAY]` `AGENDA-TODAY` (ice, 1 panel, status line) | merged today view (alarms/cal/tasks/notes) |
+| `apps/gfxdemo/RICH.BAT` | `[M-RICH-RICHG]` | `[M-DOS-RICHG]` `RICHG-HEADLESS` (mono, headless) | gfx `gradientstops`/`compositeq`/`dither` + `/smooth` flagship demo |

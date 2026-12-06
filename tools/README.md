@@ -112,10 +112,12 @@ These are the host-side systems behind [`AGENTS.md`](../AGENTS.md),
   dump and a duplicate and requires the audit to reject both (and accept a
   clean set), so a silently broken guard cannot stay green. Also wired into
   `tools/harness/verify.py`.
-- `make_web_screenshots.py` — renders the twelve HTML fixtures
-  (`portal.html`, `dashboard.html`, `article.html`, `form.html`) through the
-  device's one DOM/CSS/JS engine into 1024x600 DOS-presentation PNGs under
-  `screenshots/web/`, with byte-identical copies in `docs/assets/web/`.
+- `make_web_screenshots.py` — renders the twelve committed HTML proofs
+  (`article`, `blog_thread`, `dashboard`, `docs_article`, `form`, `login_form`,
+  `news_list`, `portal`, `product_detail`, `search_results`, `status_dashboard`,
+  `wiki_esp32`) through the device's one DOM/CSS/JS engine into 1024x600
+  DOS-presentation PNGs under `screenshots/web/`, with byte-identical copies in
+  `docs/assets/web/`.
   `--check` verifies the committed proofs, `--update` rebuilds them and
   `--self-test` runs the red canaries. The images carry a
   `HOST PROOF - NOT A DEVICE CAPTURE` footer.
@@ -125,7 +127,7 @@ These are the host-side systems behind [`AGENTS.md`](../AGENTS.md),
   CP437 box borders, ink in header/body/footer bands, no LVGL default-theme
   blue blobs or empty-box glyph runs, a distinct per-screen signature and a
   byte-exact `docs/assets/web/` mirror of each web page. `--update` rewrites the
-  signature manifest; `--self-test` runs seven in-memory
+  signature manifest; `--self-test` runs nine in-memory
   canaries (blank, default-blue/shell-chrome, wrong palette, broken border,
   tofu glyph cells, a duplicate-page signature and a clean frame that must be
   accepted). `host_all_gates.py` exposes gate ids `visual` and
@@ -146,25 +148,25 @@ These are the host-side systems behind [`AGENTS.md`](../AGENTS.md),
   across 4 board profiles (stale deepsleep timer, wake-source leakage, honest
   warnings, `DISPLAY_TIMEOUT` 64-bit clamp); `--self-test` runs 10 red
   canaries. Gate ids `power`/`power_canary`.
-- `host_audio_gate.py` — v1.6 board-free **audio engine pre-gate**: 99 checks
+- `host_audio_gate.py` — v1.6 board-free **audio engine pre-gate**: 179 checks
   over the deterministic offline PCM of the one Q16 mixer/ADSR/sequencer/SFX/
   ducking path, plus host-only miniaudio cross-checks of the PCM baselines and
   an end-to-end asset conversion into the firmware's accepted WAV format
   (vendored in `tools/thirdparty/miniaudio`, never in firmware); `--self-test`
-  runs 17 red canaries. Gate ids `audio`/`audio_canary`.
+  runs 23 red canaries. Gate ids `audio`/`audio_canary`.
 - `audio_asset_prepare.py` — v1.6 board-free **host audio asset preparation**:
   decodes WAV/MP3/FLAC with miniaudio, resamples/converts to the firmware's
   16-bit PCM mono/stereo at 22050/44100 Hz, validates the RIFF/WAVE output and
   SHA-256, and fails loudly on invalid input.
 - `host_video_gate.py` — v1.6 board-free **video/EPUB/archive pre-gate**: 18
   assertions over the one `imagefile` decoder, one TUI sampler, pure EPUB
-  nav/TOC core and one USTAR/CRC core; `--self-test` runs 10 red canaries. Gate
+  nav/TOC core and one USTAR/CRC core; `--self-test` runs 15 red canaries. Gate
   ids `video`/`video_canary`.
 - `host_engine3d_gate.py` — v1.6 board-free **3D engine pre-gate**: 4 fixtures /
-  41 assertions over the Q16 math and one `gfx_surface` raster path;
-  `--self-test` runs 10 red canaries. Gate ids `engine3d`/`engine3d_canary`.
+  58 assertions over the Q16 math and one `gfx_surface` raster path;
+  `--self-test` runs 16 red canaries. Gate ids `engine3d`/`engine3d_canary`.
 
-`python tools/host_all_gates.py` now runs **71 gates / 33 canaries**; a pass is
+`python tools/host_all_gates.py` now runs **77 gates / 36 canaries**; a pass is
 a board-free pre-gate only, never hardware sign-off (`harness.md` §0/§2.2).
 
 The p4test runner also treats a zero-assertion `Checklist`/`SuiteResult` as a
@@ -353,7 +355,7 @@ holder per port.
   host subset of the same Unity sources on ESP-IDF's `linux` target, parses the
   same summaries, and (with `--static`) enforces `host_test_manifest.json`:
   every `test_*.c` included or excluded-with-reason, and the case count
-  regenerated (382 cases in the v1.7 tree). The lane compiles the **real**
+  regenerated (383 cases in the v1.7 tree). The lane compiles the **real**
   batch interpreter (`batch.c`, `batch_trap.c`, `batch_dim.c`, `batch_str.c`,
   `batch_map.c`, `error_strings.c`), not a second implementation;
   `test/host/main/host_batch_bridge.c` supplies the firmware/board symbols it
@@ -380,10 +382,11 @@ holder per port.
   reference shim for the same `webapp` facade. See `harness.md` §2.2.
 - `host_browser_gate.py` — host-only **real-execution browser pre-gate, never
   hardware sign-off**: discovers the shipped `host_webapp_render.elf`, WSL-routes
-  the POSIX ELF on Windows and executes the ONE firmware DOM renderer on twelve
+  the POSIX ELF on Windows and executes the ONE firmware DOM renderer on 15
   fixtures — `wiki_esp32.html` (H1, infobox, bright-cyan `Espressif Systems`
-  anchor, `240 MHz`, both image outcomes) and the four DOS showcase pages.
-  `--check` asserts 271 exact renderer baselines plus 11 labelled STATIC
+  anchor, `240 MHz`, both image outcomes), the four DOS showcase pages and the
+  ten common-webpage pages.
+  `--check` asserts 836 exact renderer baselines plus 20 labelled STATIC
   wiring checks; `--self-test` runs 105 red canaries; `--renderer PATH` overrides
   the ELF. The wiki PNG is a first-25-rows host proof, not live HTTPS or the
   full 2000-row device page; live input and glass taps are DEVICE-ONLY. Gate ids

@@ -51,8 +51,9 @@ entry, or a mix of both:
 > the reserved blob path, the `.bat` front door, and the one firmware loader
 > path are reused unchanged. No second dispatcher, parallel package format,
 > or removal of an existing feature is involved. The format-only parser is
-> `components/nativepay`; the loader and its launch surface are a later,
-> hardware-verified step ([`roadmap.md`](roadmap.md)).
+> `components/nativepay`; the loader and its launch surface exist in
+> `components/nativeexec`/`natrun`, and on-device launch is a board-proof-open
+> step ([`roadmap.md`](roadmap.md)).
 
 There is **no arbitrary SD code execution**. The firmware has no `dlopen`, no
 MMU address spaces, and no relocator. A `.P4X`/`.bin` file on the card stays a

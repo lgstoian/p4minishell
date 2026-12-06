@@ -39,37 +39,6 @@ This needs no full-frame refresh (which drops the reference board back to
 about 15 fps) and no second full framebuffer (2.4 MB on the JC1060, 3.7 MB on
 the Tab5); the staging buffer is `width * changed_rows * 2`.
 
-### Opt-in signed native payloads (one loader landed, board proof open)
-
-The app contract admits one additive capability ([`ABI.md`](ABI.md) §1 and
-§4.1): a `.bat` shim may launch the reserved `NATIVE/<APP>.P4X` blob when it
-carries a signed envelope and passes every trust gate. No ABI tag bump
-(`applib-1` stays), no new executable format, and no removal of batch, hybrid,
-or webapp apps. v1.6.0 added the **one** loader (`components/nativeexec`) and
-its two front doors (`native info|status|verify` diagnostics and the `natrun`
-`.bat` app), corrected the canonical signed-byte stream, and kept the pure
-verifier (`components/nativepay`) free of file I/O or control transfer. On-device
-execution remains a hardware-verified step: no board proof is claimed for this
-release candidate.
-
-- **Workflow.** `payload=NATIVE/<APP>.P4X` is additive APPINFO metadata; the
-  shim is still the only front door. Pure native = batch shim hands off to the
-  one verified payload. Hybrid = batch setup + native payload + webapp page
-  (or any other batch step) in the same shim. Install-time manifest CRC and
-  `SIGN` verdicts, the single `p4sign` key, and the sign policy are unchanged;
-  a missing verifier/key is an explicit non-success verdict.
-- **Design study only.** BMDS (MIT, © 2026 Jason Howard) and ESP-Brookesia
-  (Apache-2.0) were read for small-device multitasking and app-switching
-  ideas: keeping a native panel, a document/web view, and the shell
-  switchable without a desktop process model. We re-express those ideas with
-  our existing `start` pool + task manager, per-job env overlays, `himem`
-  ownership, shared modal/browser surfaces, and `.bat` shims. No source was
-  copied; credit is recorded in [`licence.md`](licence.md).
-- **Non-goals.** No second runtime, dispatcher, loader, or package format;
-  no unsigned `.P4X`/`.bin` execution; no ELF/dynamic linker or per-app memory
-  isolation; no feature removal. `docs/native_packaging.md` §2.1 is the
-  packaging walk-through.
-
 ## Part 1 — How we got here
 
 Grouped by milestone. Full per-version detail is in
@@ -327,12 +296,44 @@ verified on hardware; host/static gates are pre-flight only.
   gradients/shadows; one double-buffered TUI frame with widgets/focus/layout/
   scroll/route; `mpick`/`mprog`/`mformx`/`mstack` on the shared modal runtime;
   `webapp event`/`tick` on the one DOM/JS engine.
-- **Proofs:** host gates for batch, webapp, gfx, tui, modal and **33 enriched
+- **Proofs:** host gates for batch, webapp, gfx, tui, modal and **37 reference
   apps** (`tools/host_apps_gate.py --check`: 1060 host assertions, 58 honest
-  hardware SKIPs, 7 canaries). All pre-existing `[M-*]` markers preserved;
+  hardware SKIPs, 22 canaries). All pre-existing `[M-*]` markers preserved;
   `[M-RICH-*]` lines are additive. Host-generated webapp/TUI/gfx proofs are
   labelled as such. **Open:** the new transcripts need a board rebaseline of
   `tools/appdiff/baseline/*.transcript.txt`; no hardware sign-off is claimed.
+
+### 17b. Opt-in signed native payloads (landed in v1.6.0; board proof open)
+
+The app contract admits one additive capability ([`ABI.md`](ABI.md) §1 and
+§4.1): a `.bat` shim may launch the reserved `NATIVE/<APP>.P4X` blob when it
+carries a signed envelope and passes every trust gate. No ABI tag bump
+(`applib-1` stays), no new executable format, and no removal of batch, hybrid,
+or webapp apps. v1.6.0 added the **one** loader (`components/nativeexec`) and
+its two front doors (`native info|status|verify` diagnostics and the `natrun`
+`.bat` app), corrected the canonical signed-byte stream, and kept the pure
+verifier (`components/nativepay`) free of file I/O or control transfer. The
+loader, both front doors and the packaging walk-through
+([`docs/native_packaging.md`](docs/native_packaging.md) §2.1) all exist; what
+remains open is the on-device hardware proof, which is **not** claimed for the
+board-free release candidate.
+
+- **Workflow.** `payload=NATIVE/<APP>.P4X` is additive APPINFO metadata; the
+  shim is still the only front door. Pure native = batch shim hands off to the
+  one verified payload. Hybrid = batch setup + native payload + webapp page
+  (or any other batch step) in the same shim. Install-time manifest CRC and
+  `SIGN` verdicts, the single `p4sign` key, and the sign policy are unchanged;
+  a missing verifier/key is an explicit non-success verdict.
+- **Design study only.** BMDS (MIT, © 2026 Jason Howard) and ESP-Brookesia
+  (Apache-2.0) were read for small-device multitasking and app-switching
+  ideas: keeping a native panel, a document/web view, and the shell
+  switchable without a desktop process model. We re-express those ideas with
+  our existing `start` pool + task manager, per-job env overlays, `himem`
+  ownership, shared modal/browser surfaces, and `.bat` shims. No source was
+  copied; credit is recorded in [`licence.md`](licence.md).
+- **Non-goals.** No second runtime, dispatcher, loader, or package format;
+  no unsigned `.P4X`/`.bin` execution; no ELF/dynamic linker or per-app memory
+  isolation; no feature removal.
 
 ### 18. DOS visual direction (in progress, board-free)
 
@@ -356,6 +357,42 @@ verified on hardware; host/static gates are pre-flight only.
   borders, ink bands, distinct signatures, red canaries). Board-free pre-gates
   only; no device capture and no hardware sign-off (`harness.md` sections 0/2.2).
 
+### 19. v1.7.0 additive expansion (board-free RC)
+
+**Status: all tracks integrated; board-free release candidate.** Every v1.7
+track is merged and green on the host/static pre-gates; **no hardware sign-off
+is claimed** (`harness.md` §0/§2.2). The on-board suites remain the authority.
+
+- **Browser transport honesty.** `browser <url>` uses the post-redirect URL as
+  the render/link base, sends browser-like Accept headers, refuses compressed
+  bodies, applies a MIME/charset gate (UTF-8/Latin-1/CP1252), renders bounded
+  HTTP error pages, fails on zero renderable cells, honours `<base href>`,
+  fetches bounded external scripts/stylesheets, and supports `browser form
+  <id>` POST. A pure `browser_verdict.h` emits exactly 12 `browser.open.*`
+  lines. `browser live <url>` is a named `P4_WIFI_LIVE` board-only opt-in.
+- **PIM completion.** Contacts/tasks on the one store, `pim today` merging
+  alarm/cal/tasks/notes into one DOS panel, and the CONTACTS/TASKS/TODAY apps.
+- **Spreadsheet/calculator.** A1 refs and bounded recalculation through the one
+  `calc` evaluator, `#CYCLE!`/`#VALUE!` cells, and the SHEET/CALC apps.
+- **Mode 13h indexed canvas.** `gfx vga` adds one 320x200 8bpp VRAM plane and
+  one 256-entry palette to the one RGB565 surface/raster path; `draw vga`,
+  `image /vga`, `video /vga`, `gfx3d vga` and `browser vga` share the one
+  quantiser. The 80x25 DOS identity is unchanged.
+- **QuickJS on the host.** A pure engine tier runs real inline scripts, click
+  handlers, repeating timers and canvas rasterization in CI; the firmware gains
+  repeating `setInterval`, one Promise `fetch`, single-fire document listeners
+  and the missing Canvas 2D methods on the one rasterizer.
+- **Stub cleanup.** Bounded CAS series/linear solving, a real ZIP writer
+  through the one ZIP core, all ANSI math render node kinds, and an honest
+  "not implemented" LVGL math path.
+- **MCP / power / USB.** MCP sends one Bearer header through the existing
+  networking caller-header seam; extended power-wake and USB MSC host checks
+  are board-free, and physical USB attach is an explicit SKIP.
+- **Verification.** `host_all_gates.py` reports **77 gates / 36 canaries**;
+  `green_guard.py --strict` **851 tests, 0 errors, 0 warnings**; host Unity
+  **383 cases**; the app proof gate covers **37 apps / 1060 host assertions /
+  58 honest SKIPs**. All are pre-gates; hardware sign-off is pending.
+
 ## Part 2 — Where we are going
 
 Realistic directions grouped by device class. Priorities are suggestions, not
@@ -369,10 +406,10 @@ commitments.
 | Build-tree hygiene | Release-ready tree | Done: `build-tab5/` + `test/build-tab5/` untracked from git (were committed before the ignore rules); `git ls-files` shows no build output. See [`release.md`](release.md) §0 |
 | Single capability-query style | One way to ask | Done: runtime code queries `board_caps_*` (battery ADC/INA226, RTC BSP-I2C, keyboard RGB routing); preprocessor `#if BOARD_CFG` remains only where required (macro definitions, includes, table entries, value defaults). Both boards + `test/` build clean |
 | CI board auto-discovery | Scaling | Done: `build.yml` discovers `boards/*/` for the matrix and completeness lint — adding a profile needs no workflow edit |
-| Hardware-free host unit lane | PR-time logic coverage | Done: `test/host/` on the IDF `linux` target, **382 generated cases** (manifest count; refresh the last-run count), CI `host-unit` job; manifest + generator + prelude + guard classification. Hardware sign-off unchanged ([`harness.md`](harness.md) 2.2) |
-| Host gate ladder (v1.7) | PR-time surface coverage | Done: batch, webapp, tui, modal, gfx wiring, native payload checker and the 36-app host proof gate; all compile/drive shipped code, honest SKIPs for hardware surfaces, never a board sign-off ([`harness.md`](harness.md) 2.2) |
+| Hardware-free host unit lane | PR-time logic coverage | Done: `test/host/` on the IDF `linux` target, **383 generated cases** (manifest count; refresh the last-run count), CI `host-unit` job; manifest + generator + prelude + guard classification. Hardware sign-off unchanged ([`harness.md`](harness.md) 2.2) |
+| Host gate ladder (v1.7) | PR-time surface coverage | Done: batch, webapp, tui, modal, gfx wiring, native payload checker and the 37-app host proof gate; all compile/drive shipped code, honest SKIPs for hardware surfaces, never a board sign-off ([`harness.md`](harness.md) 2.2) |
 | DOS visual proof gates | Keep the DOS presentation honest | In progress: `make_web_screenshots.py --check` and `visual_proof_gate.py --check` / `--self-test` assert palette, CP437 box borders, ink bands and distinct signatures over labelled host proofs; board-free pre-gate only, no device capture ([`harness.md`](harness.md) 2.1) |
-| App transcript rebaseline | Hardware parity | Open: `[M-RICH-*]` lines changed all 33 apps, so `tools/appdiff/baseline/*.transcript.txt` needs a board rebaseline before hardware parity can be green |
+| App transcript rebaseline | Hardware parity | Open: `[M-RICH-*]` lines changed all 37 apps, so `tools/appdiff/baseline/*.transcript.txt` needs a board rebaseline before hardware parity can be green |
 | Remaining hardware-coupled models | More host coverage | Open: `batch_expr` needs `shell_sd_begin/end` and `svc` needs `storage_ini_file_foreach` (a file-I/O seam); `tui` is NO-GO - the selftest needs real `lv_font_t` metrics and `tui_font_cell_t` embeds an LVGL pointer. LVGL-on-host is rejected (esp_lcd/esp_vfs_fat) |
 | Per-board release artifacts | Shippable images | Done: `make_release.py bins` verified for both boards (`p4minishell-<board>.bin` merge; `release/` stays ignored) |
 | Two-board stability gate | Exit criterion | Closed: `bugs.md` F27 (transient Tab5 crash under long mixed sweeps) must close with three clean full sweeps on both boards + a `dogfood` soak before this chapter is declared complete |
@@ -465,7 +502,7 @@ for the full adopt/adapt/reject analysis.
 | Touch wake from sleep | Wired on Tab5 ST7123/ST7121 units (GPIO23) and armed by `sleep`; unavailable on GT911 Tab5 units (pin strapped low by the BSP) and the JC1060P470 reference (no interrupt wired) |
 | Camera live preview | BMP capture works (`camera init` + `camera snap`); streaming frames into LVGL canvas not implemented |
 | RTC-alarm wake | RX8130CE `INT` pin not routed on the Tab5 (no INT macro/row) and no alarm-IRQ driver; deep sleep also only wakes from GPIO0..GPIO15 |
-| USB MSC with a physical stick attached | Untested: all hardware checks so far used the no-device error paths (`usb: MSC drive N not connected`); automount-on-arrival and real file I/O on `u:`..`x:` still need a stick on the bench |
+| USB MSC with a physical stick attached | Partly proven: the v1.4.3 `s23_apps_usb` run went **9/9** on a real stick (fixture + HYBRID installed under `usb:/APPS`, `launch /list` discovery, `%APPDRIVE%`/`%APPROOT%`/`%APPNAME%` reporting the USB root, and HYBRID completing from USB). Still open: automount-on-arrival and a broader `u:`..`x:` file-I/O sweep on the bench |
 | `xcopy` / `findstr` file operands on USB | Done in code (volume sessions + VFS enumerators, R-only attr mapping, SD paths re-verified); live stick I/O still needs a USB stick on the bench (see row above) |
 | Pixel-exact transcript link mapping | Tap hit-testing is font-metric approximate (wrapped rows / trimmed scrollback drift); safe by tap-confirm, but only the first 32 regions are tappable. A span-tagged transcript model would make every row exact |
 

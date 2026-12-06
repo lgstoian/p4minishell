@@ -87,7 +87,7 @@ signed native payload now has ONE loader path (`components/nativeexec`, launched
 only by a `.bat` shim through `natrun`); the gfx toolkit gained AA/gradient/
 atlas/composite; batch gained `func`/`return <expr>`/`%RESULT%`, `for /K`,
 `trap /on`, `str /rev|count|pad` and `map /values|incr`; HTML5/CSS/JS, the TUI
-cell frame and the modal runtime gained additive surfaces; all 33 reference
+cell frame and the modal runtime gained additive surfaces; all 37 reference
 apps emit additive `[M-RICH-*]` markers (pre-existing `[M-*]` preserved); and
 the host gate set now covers batch, webapp, gfx, tui, modal and apps. An
 in-progress visual redesign gives those apps distinct DOS dashboards and
@@ -716,6 +716,17 @@ tools use a webcam to observe the device; prefer them over guessing.
   "unavailable" verdict, never an invented card, file, key, pixel or success.
   A host pass is a pre-gate only and can never be written up as hardware
   sign-off (`harness.md` §0 and §2.2).
+- **P4Sync is hard-tied to the firmware contract.** The host capability registry
+  (`tools/p4sync/capabilities.py`) is the single source of truth for the
+  firmware's printed `sync.*` keys and `sync.features`. Every new `sync.*`
+  capability key or feature must be added there in the same change; the bridge
+  and the GUI `CommandRegistry` mirror it, and `tools/p4sync_gate.py --parity`
+  is the pre-gate that fails on any drift (unknown key, missing feature, a
+  command with no handler, or a GUI/host mismatch).
+  `tools/p4sync_release_gate.py --check` additionally verifies the shipped
+  `p4sync-windows-x64-<version>.zip` documents every command and matches the
+  release digests. A host-only P4Sync pass is never hardware sign-off
+  (`harness.md` §0/§2.2).
 
 ### Comments
 - All major sections need descriptive comments explaining purpose and behavior
@@ -813,9 +824,9 @@ tools use a webcam to observe the device; prefer them over guessing.
   `P4_CONFIG_IMAGE_MAX_BYTES`. Decode straight to the target size; never
   materialize a large native surface.
 - Routing is by the `components/filetype/` registry (`.bmp`/`.dib` =
-  `FILETYPE_IMAGE`): `view`/`open` route images to the shared `imageview`
+  `FILETYPE_IMAGE`): `view`/`open` route images to the shared `image`
   modal surface; do not hand-roll extension checks.
-- The viewer is a `modal_surface_t` on the shared runtime (`imageview` in
+- The viewer is a `modal_surface_t` on the shared runtime (`modal_image_run` in
   `modal_surf.c`), not a private loop. The TUI path is `tui_draw_image`
   (single cell-map); the canvas path is `gfx image`. All three call the same
   gfx decoder.

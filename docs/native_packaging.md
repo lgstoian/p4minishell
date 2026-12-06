@@ -214,14 +214,16 @@ through the ordinary `pkg install` path. There is no second package format, no
 second JSON parser (`json_walk()` is the ONE reader), and no second
 dispatcher.
 
-## 6. Future: true native execution
+## 6. Status: the one loader path exists
 
-The opt-in envelope (§2.1) adds a launch route for one *signed, verified*
-payload; it does not make arbitrary SD code executable. Running unmodified
-code still needs a dynamic linker/relocator and per-app memory protection,
-which this bare-metal ESP-IDF target does not provide (`ABI.md` §5). Until
-the single loader path is implemented, C apps are linked into the firmware and
-reach users through a `.BAT` shim (hybrid). The `NATIVE/<APP>.P4X` path and the
-metadata keys were chosen so today's bundles stay valid when it lands — no
-parallel package format, no second loader, and no removal of existing
-features.
+The opt-in envelope (§2.1) is launchable today: the single loader
+(`components/nativeexec`), the `natrun` `.bat` front door and the read-only
+`native` diagnostics verb all exist, and the pure verifier
+(`components/nativepay`) checks the canonical bytes. On-device launch is still
+a hardware-verified step, so the board-free release candidate claims no board
+proof for it ([`ABI.md`](../ABI.md) §5, [`roadmap.md`](../roadmap.md)). Running
+*unmodified* foreign code still needs a dynamic linker/relocator and per-app
+memory protection, which this bare-metal ESP-IDF target does not provide — the
+signed envelope is the only additive launch route. C apps remain linked into
+the firmware and reach users through a `.BAT` shim (hybrid). There is no
+parallel package format, no second loader, and no removal of existing features.

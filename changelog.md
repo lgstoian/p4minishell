@@ -12,17 +12,20 @@ release. For the current feature set see [`readme.md`](readme.md), for the
 grouped history and future direction see [`roadmap.md`](roadmap.md), and for
 open bugs see [`bugs.md`](bugs.md).
 
-## [v1.7.0] - 2026-11-28 (in progress, board-free RC)
+## [v1.7.0] - 2026-11-28 (board-free release candidate)
 
-> **Phase 0 only so far.** Version frozen at v1.7.0 with ESP-IDF v5.5.6.
-> No hardware result is claimed; all passes below are host/static pre-gates
-> (`harness.md` 0/2.2). Browser, graphics and feature tracks run in
-> isolated worktrees and are integrated in later increments.
+> **All tracks integrated; board-free RC.** Version frozen at v1.7.0 with
+> ESP-IDF v5.5.6. Browser transport honesty, PIM completion, spreadsheet/
+> calculator, the Mode 13h indexed canvas, the QuickJS host tier, stub cleanup
+> and the MCP/power/USB work are all merged. Every pass below is a
+> host/static pre-gate (`harness.md` §0/§2.2); **no hardware sign-off is
+> claimed** — COM3/COM6 suites, the app transcript rebaseline and live network
+> proofs remain pending the next hardware session.
 
 ### Added
 - `tools/config_yaml_gate.py`: parses `p4minishell_config.yaml`, rejects
   duplicate keys, checks `config_version` against `P4_CONFIG_VERSION_*` and
-  flags stale `P4MiniShell/vX.Y.Z` stamps. Five red canaries; wired into CI
+  flags stale `P4MiniShell/vX.Y.Z` stamps. Ten red canaries; wired into CI
   and `host_all_gates.py`.
 - `green_guard.py`: rejects tautological C/Unity assertions
   (`TEST_ASSERT_TRUE(1)`, `TEST_ASSERT_EQUAL(x, x)`) with a red canary.
@@ -40,16 +43,17 @@ open bugs see [`bugs.md`](bugs.md).
   at-rule bodies without corrupting later rules and holds 96 rules; tables are
   16x8/128 B with rowspan and explicit drop counters; nested lists, textarea
   and cap counters replace silent truncation. All new state is host-testable.
-- **Seven synthetic common-webpage fixtures** (docs, news, search, product,
-  login, dashboard, blog) in all four independent proof layers: 16 webapp
-  fixtures / 1040 assertions, 15 real-render browser fixtures / 836 assertions,
-  12 proof PNGs, 14 visual proofs and 84 browser red canaries. Eight transport
+- **Ten synthetic common-webpage fixtures** (docs, news, search, product,
+  login, dashboard, blog, responsive gallery, picture card, canvas) in all four
+  independent proof layers: 19 webapp fixtures / 1040 assertions, 15 real-render
+  browser fixtures / 836 assertions, 12 proof PNGs, 14 visual proofs and 105
+  browser red canaries. Eight transport
   failure emission cases prove an honest rejection is never a false green.
 - **Richer graphics without a second renderer.** 4x4 ordered dithering into
   the one DOS palette for cell overlays, 8-stop 24-bit gradients, Q10 alpha and
   bilinear scaled sprites all go through the one `gfx_surface` raster path.
   `gfx gradientstops|compositeq|dither`, `/smooth` blits and the `RICH.BAT`
-  flagship demo ship; 7 new Unity cases and 48 host canaries.
+  flagship demo ship; 7 new Unity cases and 59 host canaries.
 
 - **QuickJS on the host (real scripts).** One pure engine tier lets a new
   `host_js.elf` run inline scripts, click handlers, repeating timers and canvas
@@ -62,7 +66,7 @@ open bugs see [`bugs.md`](bugs.md).
 - **Platform/MCP/power/USB.** MCP sends one Bearer header through the existing
   networking caller-header path via a new additive `networking_http_request_ex`
   seam; `mcp status` reports presence only. Extended power-wake, USB MSC host
-  state model and MCP host gates add 263 checks and 30 canaries; physical USB
+  state model and MCP host gates add 272 checks and 30 canaries; physical USB
   attach is an explicit SKIP, never a fake PASS.
 - **Spreadsheet/calculator.** A1 refs and bounded recalculation through the ONE
   calc evaluator, `#CYCLE!`/`#VALUE!` cells, SHEET and CALC DOS apps, and a host
@@ -92,7 +96,7 @@ open bugs see [`bugs.md`](bugs.md).
   explicit refusal reasons, and images/backgrounds/canvas can be presented
   in the 256-colour canvas while text cells stay DOS.
 - **Indexed proof family.** A separate gate commits the raw index digest,
-  256 palette entries and 17 red canaries without weakening the DOS identity
+  256 palette entries and 25 red canaries without weakening the DOS identity
   proofs.
 ### Changed
 - ESP-IDF baseline v5.5.5 -> v5.5.6 in CI containers, toolchain examples,
@@ -111,16 +115,16 @@ open bugs see [`bugs.md`](bugs.md).
 
 ### Verified (host/static only)
 - `python tools/config_yaml_gate.py --check` and `--self-test`: PASS.
-- `python tools/green_guard.py --strict`: 850 tests, 0 errors, 0 warnings;
-  `--self-test`: PASS (14 canaries).
+- `python tools/green_guard.py --strict`: 851 tests, 0 errors, 0 warnings;
+  `--self-test`: PASS (17 canaries).
 - `python -m compileall tools apps`: clean.
 - CI now runs config/guard canaries, browser gate and visual proof gates.
 - Host Unity lane rebuilt from the v1.7 sources under IDF 5.5.5 (the local
-  install; CI uses the 5.5.6 container): **382 tests, 0 failures, 0 ignored**,
+  install; CI uses the 5.5.6 container): **383 tests, 0 failures, 0 ignored**,
   zero compiler warnings. `test_dom_event_dispatch_hook` was updated to the
   corrected single-dispatch contract.
-- \host_all_gates.py\: **71 gates, 0 failures, 33 canaries**; host proofs only.
-- Full ESP-IDF 5.5.6 migration verified locally: firmware and test images for both boards build clean (only three benign Kconfig warnings from vendored esp_hosted); host Unity 382/0/0; all 69 host gates green.
+- \host_all_gates.py\: **77 gates, 0 failures, 36 canaries**; host proofs only.
+- Full ESP-IDF 5.5.6 migration verified locally: firmware and test images for both boards build clean (only three benign Kconfig warnings from vendored esp_hosted); host Unity 383/0/0; all 77 host gates green.
 - The committed web baselines were re-checked against a freshly rebuilt
   `host_webapp_render.elf` (19 fixtures / 1040 assertions, 15 browser fixtures /
   836 assertions): no rebaseline was needed.

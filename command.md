@@ -10,7 +10,7 @@ Complete reference for all shell commands available in P4MiniShell.
 > `tools/host_tui_gate.py` for TUI frames, `tools/host_modal_gate.py` for modal
 > transitions and `tools/gfx_toolkit_test.py --host` for gfx wiring) check the
 > host build only; the on-device suites remain authoritative (`harness.md` §2.2).
-> **Marker contract (v1.6 + DOS redesign):** the 33 updated reference apps and
+> **Marker contract (v1.6 + DOS redesign):** the 37 reference apps and
 > the flagship showcase app emit additive `[M-RICH-*]` markers for the new
 > batch/GFX/TUI/modal/webapp surfaces; every pre-existing `[M-*]` marker is
 > preserved. `tools/host_apps_gate.py --check` proves 37 apps on the host (1060
@@ -126,7 +126,7 @@ precision: `@c%-10s@R` and `@M%8.2f@R` behave as expected.
 - Serial console: idf.py monitor accepts same commands via UART/USB-Serial-JTAG
 - Command submission: LV_EVENT_READY on input line (touch) or Enter (serial)
 - Heavy commands run on dedicated worker task (not LVGL input callback stack)
-- Native modal surfaces (`dialog`, `list`, `ask`, `browse`, `view`, `hexview`) take over the transcript area
+- Native modal surfaces (`dialog`, `list`, `ask`, `browse`, `view`, `hexview`, `image`, `form`) take over the transcript area
   using the shared modal runtime in `components/modal/`. The 8 modal surfaces fill the live transcript region (resizes with rotation and keyboard visibility), accept `/t:secs`, and work both interactively and in batch — the `dialog`/`list`/`ask` dispatcher was fixed to handle both paths. Batch files remain the
   apps; these commands are the polished UI layer a batch app can drop into.
 
@@ -141,20 +141,22 @@ precision: `@c%-10s@R` and `@M%8.2f@R` behave as expected.
 | `chkdsk`/`scandisk`, `format` | `components/storage/storage_disk.c` |
 | `sd info|ls|stat|cat|mount|eject`, `sdeject`, `disk` family | `components/storage/storage_fam.c` + `storage.c` |
 | `set`, `calc`, `path`, `echo`, `call`, `if`, `for`, `for /L`, `while`, `goto`, `shift`, `pause`, `choice`, `setlocal`,
-`endlocal`, `exit`, `delay`, `notify`, `appmode` | `components/batch/batch.c` + `components/batch/batch_expr.c` (`set
+`endlocal`, `exit`, `delay`, `notify`, `appmode`, `trap`, `try`, `finally`, `dim`, `str`, `map` | `components/batch/batch.c` + `components/batch/batch_expr.c` (`set
 /a` evaluator) + `components/batch/calc.c` (TUI/modal verbs dispatch from `components/command/`) |
-| `dialog`, `list`, `ask`, `browse`, `view`, `hexview` | `components/command/tui_commands.c` + `components/modal/modal_surf.c` (dispatched from `components/command/command.c`) |
+| `dialog`, `list`, `ask`, `browse`, `view`, `hexview`, `image`, `form` | `components/command/tui_commands.c` + `components/modal/modal_surf.c` (dispatched from `components/command/command.c`) |
 | `screen` (`run`/`flow`/`info`) | `components/command/screen_commands.c` (flat KEY=VALUE reader + argv synthesis into the existing `dialog`/`list`/`ask`/`form`/`menu` verbs — no second surface; `flow` walks a declarative `.FLOW` graph over `.FRM` nodes) |
 | `draw` (`box`/`line`/`fill`/`text`/`clear`/`window`/`close`/`refresh`/`fullscreen`) | `components/tui/tui.c` (`tui_draw_box` `components/tui/tui.c:241` title+style via `tui_cell_set` `components/tui/tui.c:129` `utf8[4]` `components/tui/tui.h:35` single `SH_BOX_TL`/`H`/`V` double `SH_BOX_TL2`/`H2`/`V2` rounded `SH_BOX_TLR`/`TRR`/`BLR`/`BRR`, `tui_draw_line` `components/tui/tui.c:296` single/double/heavy, `tui_fill` `tui_print_at`, `tui_flush` `components/tui/tui.c:620` recolor `#RRGGBB` per fg run `ansi_get_palette_color`, `tui_enter_fullscreen` `components/tui/tui.c:417` / `windows_set_fullscreen` `components/windows/windows.c:418`, `windows_notify_keyboard_visibility` → `windows_refresh_tui_surface`, `tui_hide_for_modal`) + `components/command/command.c` dispatcher (auto-enters TUI for box/text/line/fill/clear/window `tui_init` `components/tui/tui.c:56`) |
 | `tui` (`status`/`clear`/`fullscreen`/`refresh`) | `components/tui/tui.c` (`tui_status` rect `1024x510` cols `80` rows `25` `p4minishell_config.h:325`, `tui_enter_fullscreen`/`tui_exit_fullscreen` `components/tui/tui.c:417`, `tui_refresh_surface` `components/tui/tui.c:408`, `tui_flush` `components/tui/tui.c:620`) + `components/windows/windows.c` (`windows_enter_tui_mode` keeps header visible by default, `windows_set_fullscreen`/`header_set_visible` `components/windows/windows.c:418` hides header only on fullscreen, `windows_notify_keyboard_visibility` / `windows_refresh_tui_surface` `components/windows/windows.c:312`, `tui_hide_for_modal`) |
 | `color`, `locate`, `tui`, `draw`, `anchor` | `components/command/tui_commands.c` + `components/tui/tui.c` (`tui_set_default_color` `color` DOS parity, `tui_set_cursor` `locate` DOS parity, both TUI-aware via `tui_cell_set` `utf8[4]` and `tui_flush` recolor `#RRGGBB` per fg run) |
-| `gfx` (`init`/`close`/`status`/`clear`/`pixel`/`line`/`rect`/`circle`/`hline`/`vline`/`triangle`/`ellipse`/`polygon`/`fill`/`text`/`show`/`load`/`blit`/`blitmany`/`free`/`slots`/`save`) | `components/command/gfx_commands.c` + `components/gfx/gfx.c` (pure RGB565 raster, `gfx_font.c` 8x8 ASCII font) |
+| `gfx` (`init`/`close`/`status`/`stats`/`clear`/`pixel`/`line`/`rect`/`circle`/`hline`/`vline`/`triangle`/`ellipse`/`polygon`/`fill`/`text`/`show`/`image`/`load`/`blit`/`blitmany`/`lineaa`/`rectaa`/`circleaa`/`gradient`/`gradientstops`/`composite`/`compositeq`/`dither`/`free`/`slots`/`save`/`vga`) | `components/command/gfx_commands.c` + `components/gfx/gfx.c` (pure RGB565 raster, `gfx_font.c` 8x8 CP437 font) + `gfx_vga_*` indexed Mode 13h canvas |
+| `gfx3d` (`init`/`close`/`status`/`camera`/`mesh`/`draw`/`rotate`/`translate`/`scale`/`light`/`mode`/`project`/`clear`/`stats`/`identity`/`vga`) | `components/command/engine3d_commands.c` + `components/gfx3d/` (Q16 math; every pixel through the one `gfx_surface` raster path and one DOS palette) |
 | `plot` (`tui`/`window`/`auto`/`axes`/`func`/`polar`/`para`/`data`/`bar`/`table`/`line`/`point`/`clear`/`status`) | `components/command/plot_commands.c` + `components/gfx/gfx_view.c` (pure viewport math) + `components/batch/calc.c` (expression sampling) |
 | `beep`, `tone`, `wavplay`, `audio`, `volume` | `components/command/audio_commands.c` + `components/audio/audio.c` (parsing here, codec/playback in `audio`) |
 | `json` (`validate`/`pretty`) | `components/command/json_commands.c` + `components/json/json.c` (the ONE JSON reader: `json_validate_text`/`json_pretty_text`/`json_walk`) |
 | `cas` (`open`/`close`/`simplify`/`expand`/`factor`/`diff`/`integrate`/`solve`/`series`/`substitute`/`evaluate`/`latex`) | `components/command/cas_commands.c` + `components/cas/` (exact-rational CAS core; no GPL giac) |
 | `math` (`new`/`open`/`close`/`edit`/`render`/`eval`/`cursor`/`insert`) | `components/command/math_disp_commands.c` + `components/math_disp/` (natural-display math; `eval` serializes and delegates to the one `calc_evaluate`) |
 | `epub` (`open`/`close`/`info`/`toc`/`read`/`next`/`prev`/`goto`/`extract`) | `components/command/epub_commands.c` + `components/epub/` (ZIP via `components/zip`, XML via Expat) |
+| `video` (`play`/`status`/`stop`) | `components/command/video_commands.c` + `components/video/` (one `imagefile` decoder + one TUI sampler; `/vga` presents frames through the indexed canvas) |
 | `chat` (`host`/`peer`/`send`/`poll`/`log`/`clear`/`status`/`onmsg`) | `components/command/chat_commands.c` + `components/chat/` (SoftAP host + HTTP; host control serialized through networking's Wi-Fi init-task claim) |
 | `webapp` (`open`/`dump`/`css`/`js`/`event`/`tick`/`images`) | `components/command/webapp_commands.c` (batch-facing facade over the ONE engine: `html`, `tui dump`, `browser css`, `js eval` — no second renderer) |
 | Batch file execution, `:label` scanning, `for` loops, `\|` pipes, setlocal scoping | `components/batch/batch.c` |
@@ -169,7 +171,7 @@ precision: `@c%-10s@R` and `@M%8.2f@R` behave as expected.
 | `alarm`/`cal` (alarm + calendar verbs) | `components/command/alarm_commands.c` (dispatched from `components/command/command.c`) |
 | `gfind` (Palm-style global find over db + alarms + opt-in text files) | `components/command/gfind_commands.c` (dispatched from `components/command/command.c`; file scope reuses `storage_walk_files`/`storage_scan_file_lines` from `components/storage/`) |
 | `export` (portable store interchange) | `components/command/export_commands.c` (dispatched from `components/command/command.c`) |
-| `pim` (serial PIM sync) | `components/command/pim_commands.c` (dispatched from `components/command/command.c`; identity/merge in `components/pim/`) |
+| `pim` (`get`/`put`/`net` sync; `contact`/`task`/`today`/`init` records) | `components/command/pim_commands.c` (dispatched from `components/command/command.c`; identity/merge + the shared store in `components/pim/`) |
 | `sync` (P4Sync USB handshake, read-only `sync.*` snapshot) | `components/command/sync_commands.c` (dispatched from `components/command/command.c`) |
 | `net` (persistent MQTT event service: status/broker/connect/sub/pub/msg/onmsg/outbox) | `components/command/netsvc_commands.c` over `components/networking/netsvc.c` (+ pure `mqtt_codec.c`) |
 | `csv` (grid substrate) | `components/command/csv_commands.c`; pure parser `components/storage/storage_csv.c` |
@@ -184,6 +186,7 @@ precision: `@c%-10s@R` and `@M%8.2f@R` behave as expected.
 | `date`, `time`, `timezone`, `sntp`/`ntpsync` | `components/clock/clock_commands.c` (dispatched from command.c) |
 | `wifi`, `bluetooth`/`bt`, `usb`, `c6ota`, `httpd`, `netstat`, `ipconfig` (family routing) | `components/command/command.c` → owning module |
 | `ping`, `dns`/`nslookup`, `httpget`/`wget`, `tcpterm` (dispatched here, implemented in networking) | `components/command/command.c` → `components/networking/` |
+| `download` | `components/command/download_commands.c` (streams an HTTP resource to SD with progress and `/resume` through the ONE HTTP client; no second downloader) |
 
 Every command is reached through the single dispatcher `shell_execute_command_core()` in
 `components/command/command.c`. `main/main.c` contains no command implementations. It routes
@@ -2035,6 +2038,32 @@ an unknown event is a usage error. `exit` fires on `exit /b N` with a nonzero
 code, `int` turns a foreground break into a jump; all publish the same
 `TRAP_CODE`/`TRAP_MSG`. See [`batch.md`](batch.md) §11.1 for a full example.
 
+### try :handler / finally :label — scoped cleanup (v1.6)
+
+`try`/`finally` are the scoped form of `trap`, reusing the **same trap scope
+stack** (LIFO) with no second exception dispatcher. `try :handler` pushes a
+scope and installs its catch label as the one-shot `errorlevel` trap for that
+scope; `finally :label` attaches a cleanup label that runs when the scope
+unwinds. Nesting is bounded by `BATCH_TRY_SCOPE_MAX`; a cleanup that does not
+set its own ERRORLEVEL preserves the failure code that triggered the unwind.
+
+```
+try :on_error
+finally :cleanup
+rem ... body ...
+:cleanup
+echo cleanup ran (ERRORLEVEL preserved)
+goto :continue
+:on_error
+echo caught %ERRORLEVEL%
+:continue
+```
+
+- `try` with a missing `:label` is usage (`2`); too many nested scopes is `1`.
+- `finally` with no active `try` scope is `1`; success is `0`.
+- The catch half is the existing one-shot `trap` (no second handler path), and
+  the unwind runs the cleanup label once, LIFO, preserving ERRORLEVEL.
+
 ### set /p — prompted input
 
 Prints the prompt and reads a line from the user.
@@ -2377,6 +2406,35 @@ pim put alarms 2048                  Receive VEVENTs, merge by UID
   newer-wins rule.
 
 ERRORLEVEL: 0 synced, 1 empty store / nothing merged / transfer failed, 2 usage / I-O.
+
+### pim contact|task|today|init — records and agenda (v1.7)
+
+The PIM store also has a direct record surface over the same `pim` core (one
+`pim_store_ensure()`-owned store). These subverbs are dispatched before the
+sync-form argument check, so the two-arg forms work:
+
+| Form | Meaning |
+|------|---------|
+| `pim init` | Create/verify the PIM store; prints `pim: store ready`. |
+| `pim today` | Print the merged today panel: alarms/calendar events, tasks and notes in one DOS view (`pim_today_text()`). |
+| `pim contact list` | List contacts as `[M-PIM-CONTACT] id=.. name=.. phone=.. email=..` rows. |
+| `pim contact add <name> [/phone:..] [/email:..] [/org:..] [/note:..]` | Add a contact; prints its new id. |
+| `pim contact get <id>` | Print one contact as an `[M-PIM-CONTACT]` row. |
+| `pim contact update <id> <name> [/phone:..] ...` | Update a contact (id unchanged). |
+| `pim contact del <id>` | Delete a contact; prints `[M-PIM-DEL] id=..`. |
+| `pim task list` | List tasks as `[M-PIM-TASK] id=.. title=.. due=.. pri=.. done=..` rows. |
+| `pim task add <title> [/due:..] [/pri:0..9]` | Add a task; prints its new id. |
+| `pim task get <id>` | Print one task as an `[M-PIM-TASK]` row. |
+| `pim task update <id> <title> [/due:..] [/pri:..] [/done:0\|1]` | Update a task. |
+| `pim task done <id> <0\|1>` | Flip a task's done flag without losing its other fields. |
+| `pim task del <id>` | Delete a task; prints `[M-PIM-DEL] id=..`. |
+
+- List rows are machine-parsable for `for /f`; an empty list prints
+  `pim: 0 contact(s)` / `pim: 0 task(s)` and returns ERRORLEVEL `1`.
+- `pim contact del` / `pim task del` are soft deletes; the underlying store
+  owns the record lifecycle.
+- ERRORLEVEL: `0` ok, `1` not found / empty list / delete failed, `2` usage
+  (bad id, bad priority, unknown subverb).
 
 ### pim net <pull|push|sync> (HTTP CardDAV)
 
@@ -3018,7 +3076,7 @@ when `/v:NAME` is given. `/p` masks the input (password mode; the mask covers
 the on-screen keyboard — serial input still echos). ERRORLEVEL is `0` on OK,
 `1` on cancel/Esc/timeout, or `2` for usage errors. Fills transcript region via `windows_enter_editor_mode`.
 
-> **TUI restoration:** the `dialog`/`list`/`ask` dispatcher was fixed (now works interactively at the prompt and in batch files — previously batch-only), and `browse`/`view`/`hexview` restore the remaining modals. All 6 modals use the shared modal runtime in `components/modal/`, fill the live transcript region (resizes with display rotation and keyboard visibility), and accept `/t:secs` for unattended timeout.
+> **TUI restoration:** the `dialog`/`list`/`ask` dispatcher was fixed (now works interactively at the prompt and in batch files — previously batch-only), and `browse`/`view`/`hexview`/`image`/`form` restore the remaining modals. All 8 modal surfaces use the shared modal runtime in `components/modal/`, fill the live transcript region (resizes with display rotation and keyboard visibility), and accept `/t:secs` for unattended timeout.
 
 ### form
 
@@ -3211,7 +3269,7 @@ same viewer through the filetype registry.
 | Form | Meaning |
 |------|---------|
 | `image info <file.bmp>` | Print `image: <path> <W>x<H> <bpp>bpp <top-down\|bottom-up> <bytes>` (single machine-parsable line for `for /f`). Accepts 24-bit and 32-bit `BI_RGB`, either orientation, up to `GFX_IMAGE_MAX_W`×`GFX_IMAGE_MAX_H` and `P4_CONFIG_IMAGE_MAX_BYTES`. |
-| `image show [/t:secs] <file.bmp>` | The fit-to-screen image viewer (same surface as `view`; `P4_CONFIG_IMAGE_VIEWER_FIT`, `Esc`/`q`/Close, `/t:secs` auto-close). |
+| `image show [/t:secs] [/vga] <file.bmp>` | The fit-to-screen image viewer (same surface as `view`; `P4_CONFIG_IMAGE_VIEWER_FIT`, `Esc`/`q`/Close, `/t:secs` auto-close). `/vga` (v1.7) decodes through the one `imagefile` decoder and quantises through `gfx_vga_blit_rgb565()` into a private 256-colour indexed canvas presented behind the DOS boxed frame — the same shared quantiser/palette as `gfx vga`, with no second decoder. |
 
 ERRORLEVEL: `0` ok, `1` missing/undecodable file, `2` usage. `image info` is
 batch-friendly: `for /f "tokens=2" %%a in ('image info PIC.BMP') do ...`.
@@ -3240,6 +3298,7 @@ nesting depth 64, single JSON value per file (trailing data is an error).
 | `draw list <x> <y> <w> <h> <file> [fg] [bg] [/top:N] [/cursor:N] [/sel:a,b] [/title:T] [/count:NAME] [/countonly]` | Renders a file's lines in a bordered, selectable panel — the file-manager primitive (`dir /b > file` + `draw list`). `/top` is the 1-based first line shown (scroll), `/cursor` the 1-based highlighted line (bright), `/sel` marks lines with `*`, `/title` sets the box title. `/count:NAME` publishes the total line count to env var `NAME`; `/countonly` does just that and skips drawing (batch's `set /a` echoes and floods, so this is the non-flooding counter). Off-TUI it prints `>`/`*`-marked plain lines. Caps: 256 lines, 96 bytes/line; an empty file returns ERRORLEVEL `1`. Hardware-verified (`apps/tcmd/TCMD.BAT`). |
 | `draw clear [screen\|line\|eol\|eos]` | Clear target (default `screen`): whole grid, cursor line, cursor-to-end-of-line, or cursor-to-end-of-screen. Outside TUI emits the matching ANSI sequence (`ESC[2J`/`ESC[2K`/`ESC[0K`/`ESC[0J`). |
 | `draw image <file.bmp> <x> <y> <w> <h>` | Render a BMP into the cell grid at x,y spanning w×h cells (1-based). Each cell is an ASCII glyph from a luminance ramp coloured with the nearest DOS palette entry (foreground only — the TUI label has no per-cell background). Auto-enters TUI; reuses the single decoder in `components/gfx` (`gfx_bmp_decode_scaled_565`). The 80×25 16-color model posterizes the image; use `view` for full color. ERRORLEVEL `0`/`1`/`2`. |
+| `draw vga <slot 1..4> <x> <y> <w> <h> <file>` (v1.7) | Opt-in 256-colour accent panel: decode a BMP/PNG/JPEG through the one `imagefile` decoder and quantise through `gfx_vga_blit_rgb565()` into a private indexed canvas, then present it as a backdrop behind the DOS boxed frame at x,y spanning w×h cells. `draw vga <slot> clear` frees the slot. The cell grid and its defaults are untouched until this verb is called. |
 | `draw window <id> <x> <y> <w> <h> [title]` | Box with window-stack semantics; `<id>` is accepted and ignored. Requires an active TUI (error `1` otherwise). |
 | `draw save` / `draw restore` | Save / restore the TUI cursor (`ESC[s` / `ESC[u]` outside TUI). |
 | `draw cursor on\|off` | Show / hide the TUI cursor (`ESC[?25h` / `ESC[?25l` outside TUI). |
@@ -3585,11 +3644,14 @@ pixels are ignored, never an error).
 | `gfx fill <x> <y> <color>` | 4-way flood fill of the seed pixel's connected color (bounded by the canvas); prints `gfx: filled <n> pixel(s)`. |
 | `gfx text [/bg:<color>] [/scale:<n>] <x> <y> <color> <text...>` | Draw 8×8 CP437 text (all remaining words are joined with spaces). When `P4_CONFIG_GFX_FONT_EXTENDED=1` (default), the full CP437 range 0x00-0xFF renders: printable ASCII (0x20-0x7E), box-drawing (0xB3, 0xC9, 0xBB, etc.), accented letters (0x80-0x9F), and symbols (0xB1, 0xF1, 0xF7). Control chars (0x00-0x1F, 0x7F) render as empty. When disabled, only ASCII 0x20-0x7E renders. `/scale:1..16` integer pixel multiplier, `/bg:<color>` fills the glyph cells (else transparent). |
 | `gfx show` | Push the buffer to the display. |
-| `gfx image <path> [x y [w h]]` | Decode a 24/32-bit `BI_RGB` BMP (either orientation) straight to the target rect and blit it onto the canvas. Defaults to native size aspect-fit to the canvas at 0,0. Reuses the shared decoder; ERRORLEVEL `1` on a bad file, `2` usage. |
+| `gfx image [/smooth] <path> [x y [w h]]` | Decode a 24/32-bit `BI_RGB` BMP (either orientation) straight to the target rect and blit it onto the canvas. Defaults to native size aspect-fit to the canvas at 0,0. `/smooth` (v1.7) routes the scaled blit through the one bilinear sampler. Reuses the shared decoder; ERRORLEVEL `1` on a bad file, `2` usage. |
 | `gfx load <slot 0..7> <path>` | Ingest a 24/32-bit uncompressed BMP (`BI_RGB`, the exact format `screenshot <file>` writes, at most 64×64) into a sprite slot (PSRAM). Rejects other bit depths, RLE, and oversize art with ERRORLEVEL `1`. |
 | `gfx blit <slot> <x> <y> [transparent]` | Stamp a sprite onto the canvas (clipped; needs `gfx show`). Optional transparent color skips matching pixels. ERRORLEVEL `1` when the slot is empty. |
-| `gfx blitmany <slot> [/s:N] [/r:deg] [/a:<cols>,<cw>,<ch>] <x1> <y1> [<x2> <y2> ...] [transparent]` | Stamp one sprite at up to `P4_CONFIG_GFX_BLITMANY_MAX` (64) positions in a single command — a whole formation per line for batch games. `/s:1..4` upscales every stamp, `/r:0|90|180|270` rotates clockwise first (refused when the transformed sprite exceeds the canvas). `/a:<cols>,<cw>,<ch>` (v1.6) treats the slot as a sprite sheet and each x/y pair as an atlas cell index; it cannot be combined with `/r:`. A trailing odd token is the transparent color (same as `blit`). |
+| `gfx blitmany <slot> [/s:N] [/r:deg] [/a:<cols>,<cw>,<ch>] [/smooth] <x1> <y1> [<x2> <y2> ...] [transparent]` | Stamp one sprite at up to `P4_CONFIG_GFX_BLITMANY_MAX` (64) positions in a single command — a whole formation per line for batch games. `/s:1..4` upscales every stamp, `/r:0|90|180|270` rotates clockwise first (refused when the transformed sprite exceeds the canvas). `/a:<cols>,<cw>,<ch>` (v1.6) treats the slot as a sprite sheet and each x/y pair as an atlas cell index; it cannot be combined with `/r:`. `/smooth` (v1.7) routes a scaled `/s:` stamp through the one bilinear sampler instead of nearest-neighbour. A trailing odd token is the transparent color (same as `blit`). |
 | `gfx composite <slot> <x> <y> <alpha 0..256> [transparent]` (v1.6) | Alpha-blend a loaded sprite slot onto the canvas as a translucent layer; an optional transparent colour key skips matching source pixels. |
+| `gfx gradientstops <x> <y> <w> <h> <h\|v> <n> <color0> <stop0> ...` (v1.7) | Multi-stop RGB gradient (1..8 stops) for high-colour art such as a sky. Colours are RGB888 words, stops are ascending positions in `0..256`, and the fill is painted through the one span raster path. |
+| `gfx compositeq <slot> <x> <y> <alpha 0..1024>` (v1.7) | Q10 alpha layer: the same composite blend with 10-bit alpha (0..1024) for smoother translucency than `composite`'s 0..256. |
+| `gfx dither <slot> <cols> <rows>` (v1.7) | Ordered-dither the sprite's top-left `cols`×`rows` region into the ONE DOS palette and print the index grid (plus a `unique=` count). The same pure `gfx_dither_to_dos()` core a cell overlay uses, made visible and headless-testable. |
 | `gfx tile create|set|draw|free|list ...` | Named tile maps over a loaded sprite sheet: `create <map> <name> <sheet> <cols> <rows> <cw> <ch> [/t:<color>] [/z:<layer>]`, `set <map> <col> <row> <idx> [/f:<h\|v\|r\|->]` (flip/rotate), `draw <x> <y> [map ...]` (no maps draws all by z), `free <map>`, `list`. |
 | `gfx particles seed|emit|step|draw|clear ...` | Deterministic bounded particle emitter: `seed <uint32>`, `emit <n> <x> <y> [spread] [color]`, `step [ticks 1..64]`, `draw [x] [y]`, `clear`. |
 | `gfx layer bind|dirty|present|visible ...` | Alpha sprite layers composed through the one path: `bind <layer> <sheet> <name> <x> <y> <alpha 0..256> [/z:<n>]`, `dirty <layer> [x y w h]`, `present [all\|<layer>]`, `visible <layer> <on\|off>`. |
@@ -3646,7 +3708,7 @@ ERRORLEVEL: `0` ok (clipped pixels included), `1` no canvas / already open /
 TUI active / background job / no memory / empty slot / unreadable or non-24/32-bit
 BMP, `2` usage / bad slot / invalid path.
 
-#### gfx vga — indexed 320x200 Mode 13h canvas (v1.7.1)
+#### gfx vga — indexed 320x200 Mode 13h canvas (v1.7.0)
 
 `gfx vga` exposes a classic 320x200, 8-bits-per-pixel indexed canvas **inside
 the one RGB565 `gfx_surface_t`**: VRAM holds 64,000 palette indices (one byte
@@ -3669,6 +3731,9 @@ RGB565 verbs are unchanged and byte-identical.
 | `gfx vga present` | Present with the same shadow diff and vsync-staged path as `gfx show` (a palette change forces the full-canvas path once). |
 | `gfx vga scale` | Print the largest integer scale (1..3) at which 320x200 fits `BOARD_CFG_LCD_WIDTH` x `BOARD_CFG_LCD_HEIGHT` for the active board. |
 | `gfx vga stats` | Print mode, geometry, VRAM bytes, palette entry count and board scale. |
+| `gfx vga vsync on\|off` | Toggle direct panel expansion in the vsync hook (default on). With `off`, presents go through the normal staged path. |
+| `gfx vga dirty [x y w h]` | Mark a clipped dirty rect for the next present (zero args forces a full frame). |
+| `gfx vga column <x> <y> <h> <idx>` | Write one palette-index column through the one raster path. |
 
 The public C API lives in `components/gfx/gfx.h` (`gfx_vga_init/close`,
 `gfx_vga_default_palette`, `gfx_vga_palette_set/refresh`,
@@ -3679,6 +3744,41 @@ the indexed helpers and present with `gfx show`; the gfx session owns teardown
 (`gfx close` / `gfx vga close` release VRAM exactly once). ERRORLEVEL: `0` ok,
 `1` no indexed canvas / already open / TUI active / background job / empty
 slot / no memory, `2` usage / bad index / bad slot.
+
+### gfx3d — fixed-point 3D engine on the one gfx surface (v1.6)
+
+`gfx3d` is a minimal 3D engine whose math is Q16 fixed-point and whose every
+pixel goes through the ONE `gfx_surface` raster path and the one DOS palette
+(`components/gfx3d/`, verb glue in `components/command/engine3d_commands.c`).
+It draws into the open `gfx` canvas — call `gfx show` to present. Coordinates
+are integers in world units. All subverbs set ERRORLEVEL `0` ok / `1` state
+failure / `2` usage; `init`/`mesh`/`draw` are foreground-only (same
+shared-display refusal as `gfx`).
+
+| Form | Meaning |
+|------|---------|
+| `gfx3d init` | Allocate the engine context in PSRAM (refused when already open). |
+| `gfx3d close` | Tear down the engine and its meshes. |
+| `gfx3d status` | Print `ready`, mode, cull flag, mesh count, near/far and shade bytes. |
+| `gfx3d stats` | Print verts/tris/clipped/culled/drawn/overflow/last-depth counters. |
+| `gfx3d camera <ex ey ez tx ty tz ux uy uz>` | Set the eye, target and up vectors. |
+| `gfx3d project <fovy> <aspect_n> <aspect_d> <near> <far>` | Set the perspective projection (aspect as a numerator/denominator pair). |
+| `gfx3d mesh <name> <color 0..15> <nv> <x y z ...> <nf> <i j k ...>` | Define a named mesh: `nv` vertices (3..`GFX3D_MAX_MESH_VERTS`) then `nf` triangular faces (1..`GFX3D_MAX_MESH_FACES`) as vertex indices. |
+| `gfx3d draw <name> [/vga]` | Draw one mesh with the current model/camera/projection, back-face culling and depth sort. `/vga` (v1.7) shades through the 256-colour indexed ramp instead of the 16-colour DOS palette. |
+| `gfx3d rotate <x\|y\|z> <degrees>` | Rotate the model matrix about one axis. |
+| `gfx3d translate <x y z>` | Translate the model matrix. |
+| `gfx3d scale <x y z>` | Scale the model matrix. |
+| `gfx3d identity` | Reset the model matrix to identity. |
+| `gfx3d light <x y z> [ambient 0..256]` | Set the directional light and ambient term (default 256). |
+| `gfx3d mode <solid\|wire> [cull\|nocull]` | Choose filled or wireframe rendering and toggle back-face culling (default `solid cull`). |
+| `gfx3d clear [color]` | Clear the canvas (optionally to a DOS colour). |
+| `gfx3d vga on\|off` | Opt in to 256-colour shading (query with bare `gfx3d vga`). Only changes while no engine is open, so the injected shade ramp is never built from a stale palette. |
+
+The engine owns no rasterizer, palette or second surface: `gfx3d_init()` takes
+the same `gfx_surface_t` the rest of `gfx` uses, and `gfx3d_draw()` feeds the one
+`gfx_surface_*` span/fill path. The host gate (`tools/host_engine3d_gate.py`)
+compiles the real Q16 core and checks camera/projection, back-face cull, depth
+sort and the single raster path.
 
 ### plot — world-coordinate graphs, charts, drawings (hardware-verified on COM3)
 
@@ -4849,40 +4949,6 @@ Redirectable and piped like any other command: `dns example.com > dns.txt`.
 With this build's lwIP DNS cache (`CONFIG_LWIP_DNS_MAX_HOST_IP=1`) a name
 normally resolves to a single A record.
 
-### httpget <url> [localfile] (alias wget)
-
-Performs a simple HTTPS (or HTTP) GET over the same `esp_http_client` stack
-used by `c6ota`. No headers to set, no methods beyond GET — this is the
-deliberately minimal diagnostic/scraping tool.
-
-- `httpget https://example.com` — prints the response header (HTTP status,
-  content-type, size) and then the response body to the transcript. The body
-  print is bounded (`P4_CONFIG_HTTP_PRINT_BODY_BYTES`, 4 KiB) and sanitized so
-  a binary payload cannot corrupt the transcript.
-- `httpget https://example.com/page.html` — saves the **exact** body to the
-  current working directory / SD card through the storage write path: cwd-
-  relative resolution, guarded SD session, free-space precheck (an overwrite
-  reclaims the old file's space), and partial-destination cleanup if the write
-  fails. Prints `httpget: saved N bytes to <path>` on success.
-
-```
-httpget https://example.com
-httpget http://192.168.1.1/status > status.txt
-httpget https://example.com/page.html downloaded.html
-```
-
-**ERRORLEVEL** (works in batch files and AUTOEXEC.BAT):
-
-- **0** — an HTTP 2xx was received and (with a localfile) the body saved.
-- **1** — any failure: non-2xx status, connection refused / TLS failure,
-  unreachable host or timeout, body over the size cap, SD write failure, or
-  Wi-Fi not connected.
-- **2** — usage error (missing URL or unsupported URL scheme).
-
-A URL with a `user:pass@` prefix (e.g. `httpget http://user:pass@host/page`)
-sends HTTP Basic authentication, so password-protected endpoints (including
-this firmware's own `httpd` file server) can be fetched.
-
 ### tcpterm <host> <port> [/t:secs] [text...]
 
 One-shot TCP request/response session (the modern Datacomm: the 95LX spoke
@@ -4953,7 +5019,30 @@ httpget /cookie clear
 
 ERRORLEVEL: 0 on HTTP 2xx, 1 on a network/HTTP failure, 2 on usage.
 
-### browser [<url> | back | forward | swipe <back|forward> | links | link <n> | js <id> | css | cache [clear] | bookmark <add|list|del> ...]
+### download <url> <path> [/resume] [/progress]
+
+Stream an HTTP(S) resource straight to the SD card with progress and resume,
+through the ONE HTTP client (`networking_http_get_stream_ex`) and the ONE
+guarded SD session (`shell_sd_begin`/`shell_sd_end`). There is no second
+downloader.
+
+| Form | Meaning |
+|------|---------|
+| `download <url> <path>` | Stream `url` to `path` (cwd-relative, resolved like any file verb). With no `path`, the last URL segment is sanitised into the public `P4_CONFIG_DOWNLOAD_DIR_NAME` directory (default `sd:/DOWNLOAD/`). |
+| `download <url> <path> /resume` | Send `Range: bytes=<offset>-` and append, continuing an interrupted transfer instead of restarting it. |
+| `download <url> <path> /progress` | Print a bounded progress line (written/total bytes) at most every 200 ms. |
+
+- The destination directory is created on demand; a partial file is removed on
+  failure so it is never mistaken for a complete one.
+- Requires Wi-Fi for an `http(s)` URL; local `sd:` sources are not downloaded.
+- ERRORLEVEL: `0` saved, `1` fetch/write failed, `2` usage.
+
+```
+download https://example.com/big.zip sd:/DOWNLOAD/big.zip /progress
+download https://example.com/big.zip sd:/DOWNLOAD/big.zip /resume
+```
+
+### browser [<url> | live <url> | live stream <url> [cap] | back | forward | swipe <back|forward> | key <pageup|pagedown> | links | link <n> | js <id> | form <id> | css | vga <on|off> | canvas vga <id> | audio pcm <rate> <samples...> | gamepad <index> | snapshot save|load <slot> | cache [clear] | bookmark [add|del|list]]
 
 The on-device browser. `browser <url>` fetches an `http(s)` page (same
 HTTP/TLS/auth policy as `httpget`, including `user:pass@` Basic auth);
@@ -5065,6 +5154,30 @@ Caching (both in PSRAM, `components/browser/`):
   empties both. A page that was never rendered is never cached, and a failed fetch
   never evicts the page you were reading.
 
+**Transport honesty and live fetch.** `networking_http_result_t` carries the
+effective URL, Content-Encoding and redirect count (cap 6); the post-redirect URL
+is the render/link base, browser-like Accept headers are sent, compressed bodies
+are refused, a MIME/charset gate accepts UTF-8/Latin-1/CP1252, bounded HTTP error
+pages render under a banner, a page with zero renderable cells fails, `<base
+href>` is honoured, external scripts/stylesheets are fetched bounded, and
+`browser form <id>` POSTs through the existing helper. Every open emits exactly
+12 `browser.open.*` verdict lines. `browser live <url>` is the explicit opt-in
+for a real network fetch on a `P4_WIFI_LIVE` board: it always refetches (a cache
+hit would hide a changed page) and every refusal carries a concrete reason plus
+a `browser.open.verdict=fail:reason=...` line. `browser live stream <url> [cap]`
+streams the fetched body into the ONE bounded `sd:/BROWSER.LIVE` cache file.
+
+**256-colour presentation.** `browser vga on|off` and `browser canvas vga <id>`
+present images, CSS backgrounds and `<canvas>` output through the one
+`gfx_vga_blit_rgb565` quantiser into the 256-colour indexed canvas while text
+cells stay DOS; the cell-path baselines are unchanged.
+
+**Page input and media.** `browser key pageup|pagedown` scrolls a whole visible
+page through the existing `MODAL_KEY_PAGE_UP`/`MODAL_KEY_PAGE_DOWN` constants;
+`browser audio pcm <rate> <samples...>` feeds a PCM buffer to page JS and
+`browser gamepad <index>` exposes a gamepad; `browser snapshot save|load <slot>`
+snapshots and restores the page state.
+
 ```
 browser http://example.com/
 browser http://user:pass@host/private.html
@@ -5076,6 +5189,14 @@ browser forward
 browser swipe back      # gesture entry point (also `browser swipe forward`)
 browser js go
 browser css
+browser form login
+browser live https://example.com/page.html
+browser live stream https://example.com/big.html 262144
+browser vga on
+browser canvas vga plot
+browser key pagedown
+browser snapshot save 1
+browser snapshot load 1
 browser cache
 browser cache clear
 browser bookmark add bench http://host/page.html
@@ -5278,7 +5399,35 @@ epub close
 ```
 
 **Read-only scope:** No modification of EPUB files. Resources (images, CSS) can be
-extracted to SD card but not modified in-place.
+extracted to SD card but not modified in-place. Chapter/cover art is decoded
+through the ONE `imagefile` decoder and quantised through the one `gfx_vga`
+path (`epub_render_chapter_art`), so an image panel uses the same 256-colour
+palette as `gfx vga`/`image /vga` — never a second decoder or palette.
+
+### video play|status|stop — bounded frame-sequence playback (v1.6)
+
+`video` plays a sequence of image frames through the ONE `imagefile` decoder
+and one TUI sampler; there is no second player or decoder. The source is either
+a directory of `.bmp`/`.png`/`.jpg`/`.jpeg` frames (sorted by name) or a
+plain-text manifest with one frame path per line (`#`/`;` comments blank lines).
+
+| Form | Meaning |
+|------|---------|
+| `video play <dir\|manifest> [/fps:N] [/loop] [/tui] [/vga] [/b]` | Play the sequence. `/fps:N` sets the frame rate (bounded), `/loop` repeats, `/tui` presents through the one TUI cell sampler instead of the gfx canvas, `/vga` (v1.7) quantises each frame through the one `gfx_vga` path into the 256-colour indexed canvas, and `/b` prints bare machine status lines. |
+| `video status [/b]` | Print `state=... index=... frames=... fps=... played=... loops=...`; `/b` is the bare line for scripts. |
+| `video stop` | Request a stop at the next frame boundary. |
+
+- Playback runs on the module's own task; the command returns immediately and
+  `video status` reports progress. Frame count, rate and loop are bounded by the
+  `P4_CONFIG_VIDEO_*` caps.
+- ERRORLEVEL: `0` accepted/playing, `1` playback failure, `2` usage.
+
+```
+video play sd:/MOVIES/SCENES /fps:12 /loop
+video play sd:/MOVIES/manifest.txt /tui
+video status
+video stop
+```
 
 ### rss list|add|remove|enable|interval|refresh|read|open|reset|import|export|set (RSS reader)
 

@@ -12,8 +12,9 @@
   (`P4_CONFIG_BATCH_FILE_MAX_BYTES`); larger files stream from SD with
   identical semantics.
 
-**Marker contract (v1.6 + DOS redesign).** The 33 updated reference `.bat`
-apps and the flagship showcase app emit an additive `[M-RICH-*]` block that exercises `str /rev|/count|/pad`, `map
+**Marker contract (v1.6 + DOS redesign).** The 37 reference `.bat`
+apps (the enriched set, the flagship showcase, and the v1.7
+SHEET/CALC/CONTACTS/TASKS/TODAY/RICH apps) emit an additive `[M-RICH-*]` block that exercises `str /rev|/count|/pad`, `map
 /values|/incr`, `for /K`, `func`/`return <expr>`/`%RESULT%`, `trap /on` and the
 new surface verbs. These markers are **additive**: every pre-existing `[M-*]`
 marker is preserved, so older suite assertions still match. The host proof is
@@ -248,7 +249,11 @@ and checked by `tools/visual_proof_gate.py --check` (board-free pre-gate only).
 ## 6. Arrays (indexed variables)
 
 Brackets are ordinary name characters, so `NAME[index]` slots just work —
-no declaration, no new storage, same 64-slot table:
+no declaration and no new storage. Array slots come from the class-tagged
+environment pool (`SHELL_CLASS_ARRAY`, 256 slots), separate from globals
+(`SHELL_CLASS_GLOBAL`, 64), frame-locals (`SHELL_CLASS_FRAME_LOCAL`, 32) and
+the map store (`SHELL_CLASS_MAP`, 64), so a runaway array can no longer starve
+scalar variables. `slots` prints the per-class used/budget table.
 
 ```bat
 set SPR[0]=10
@@ -269,14 +274,17 @@ calc SPR[1]*2
   Use letters `a`–`y` so the value letter exists.
 - Works in `set /a` (integer math), `calc` (float math, bare `SPR[1]`
   identifiers), `%VAR%` expansion, and the `%VAR:~%` / `%VAR:old=new%` forms.
-- Cleanup: `set SPR[0]=` frees the slot. Arrays share the 64-slot budget
-  with everything else — a 22-variable game plus a 10-element array fits;
-  two such games nested do not.
+- Cleanup: `set SPR[0]=` frees the slot. Arrays draw from the 256-slot
+  `SHELL_CLASS_ARRAY` budget; globals, frame-locals and maps have their own
+  budgets (64/32/64). `slots` prints each class's used/budget, and exhaustion
+  is reported by name ("arrays budget exhausted"). A 22-variable game plus a
+  10-element array fits; two such games nested do not.
 
 ### 6b. String and map helpers (`str`, `map`)
 
-`str` and `map` are pure verb suites over the same slot table; neither adds a
-second variable store or parser.
+`str` and `map` are pure verb suites over the class-tagged slot pool; neither
+adds a second variable store or parser. `map` keys/values draw from
+`SHELL_CLASS_MAP` (64 slots), so a large map cannot starve scalars or arrays.
 
 ```
 str /len VAR                       str /sub VAR START LEN DEST

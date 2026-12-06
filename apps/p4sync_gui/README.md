@@ -71,7 +71,7 @@ it does not launch the bridge, open a port, or touch the repo.
 ### Drop-down contrast proof
 
 `powershell -ExecutionPolicy Bypass -File apps/p4sync_gui/capture_dropdowns.ps1`
-launches the shipped `--mock` GUI, audits all nine pages in both themes,
+launches the shipped `--mock` GUI, audits the nine drop-down pages in both themes,
 expands every ComboBox with UI Automation and captures each popup with
 `PrintWindow` (never `CopyFromScreen`). It fails below 4.5:1 contrast and
 writes before/after proof PNGs under [`docs/`](docs/). The dark-theme

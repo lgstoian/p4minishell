@@ -108,11 +108,11 @@ python tools/host_os_gate.py --check          # v1.6: os facade, 14 cases / 144 
 python tools/host_os_gate.py --self-test      # os facade red canaries (no board)
 python tools/host_power_gate.py --check       # v1.6: power/sleep, 300 checks, 4 board profiles
 python tools/host_power_gate.py --self-test   # power red canaries (no board)
-python tools/host_audio_gate.py --check       # v1.6: audio engine, 99 checks
+python tools/host_audio_gate.py --check       # v1.6: audio engine, 179 checks
 python tools/host_audio_gate.py --self-test   # audio red canaries (no board)
 python tools/host_video_gate.py --check       # v1.6: video/EPUB/archive, 18 assertions
 python tools/host_video_gate.py --self-test   # video red canaries (no board)
-python tools/host_engine3d_gate.py --check    # v1.6: 3D engine, 4 fixtures / 41 assertions
+python tools/host_engine3d_gate.py --check    # v1.6: 3D engine, 4 fixtures / 58 assertions
 python tools/host_engine3d_gate.py --self-test # engine3d red canaries (no board)
 # size budget runs only when build/p4minishell.elf exists
 python tools/p4test_run.py --static    # the SAME gate list, no board
@@ -125,15 +125,15 @@ generates a harness from `tools/host/fixtures/modal/transitions.json` and links
 the real `components/modal/modal_args.c`; `gfx_toolkit_test.py --host` checks
 the RGB565 constants shared with `test/main/test_gfx.c` against
 `tools/host/fixtures/gfx/expected.json`; `host_apps_gate.py` loads
-`host_batch_run.py` as a library and checks the 34 `[M-RICH-*]` app fixtures
+`host_batch_run.py` as a library and checks the 37 `[M-RICH-*]` app fixtures
 (including the flagship showcase), reporting the 58 hardware-only surfaces as
 honest SKIPs (never simulated). `host_browser_gate.py --check` discovers the
-shipped `host_webapp_render.elf` and **executes** the real DOM renderer on five
+shipped `host_webapp_render.elf` and **executes** the real DOM renderer on 15
 fixtures (the ESP32 wiki proof, four DOS pages and ten common-webpage pages): 836 assertions against
-exact baselines captured from that renderer, plus 11 labelled STATIC wiring
+exact baselines captured from that renderer, plus 20 labelled STATIC wiring
 checks; `--self-test` runs 105 red canaries. It proves no device behaviour:
 live HTTPS, the full 2000-row page, real LVGL input and glass taps remain
-DEVICE-ONLY. `host_all_gates.py` now runs **71 gates / 33 canaries** (the new gate ids are
+DEVICE-ONLY. `host_all_gates.py` now runs **77 gates / 36 canaries** (the new gate ids are
 `os`, `power`, `audio`, `video` and `engine3d` plus their `*_canary` ids,
 alongside `batch`, `browser`, `visual` and `p4sync`/`p4sync_canary`). A pass is
 a board-free pre-gate only, never hardware sign-off (§0).
@@ -171,7 +171,7 @@ A zero-assertion `Checklist`/`SuiteResult` is a failure at run time, not a pass.
 The tag vocabulary is in [`docs/comment-tags.md`](docs/comment-tags.md); the
 generated map is [`BREADCRUMBS.md`](BREADCRUMBS.md) / `breadcrumbs.json`.
 
-The guards themselves have red canaries: `green_guard.py --self-test` (9
+The guards themselves have red canaries: `green_guard.py --self-test` (17
 computed-tautology cases), `gallery_audit_selftest.py`,
 `appdiff.py --self-test`, and `p4test_run.py --self-test` (marker, gate-parity
 and dogfood cases). `p4test.session.read_until(..., required=True)` raises on a
@@ -207,7 +207,7 @@ python tools/host_webapp_gate.py --check  # webapp render pre-gate (separate; no
 python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate; no board)
 ```
 
-- **Coverage today: 382 generated cases** (manifest count for v1.6; refresh
+- **Coverage today: 383 generated cases** (manifest count for v1.7; refresh
   the last-run count with `tools/host_unit_run.py --build`) - the leaf components with no board
   dependency (`ansi`, `json`, `markdown`/`html`, `gfx`, `filetype`, plus the
   `strutil`/`p4heap` helpers they use), the hardware-free halves of the shell
@@ -267,10 +267,11 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   parsed rows (boxed frame rows, a status/footer line, no empty-box glyphs and
   no raw debug labels); its red canaries cover that check too.
 - **Browser real-execution pre-gate (v1.6 visual cycle):** `tools/host_browser_gate.py`
-  uses the same ELF but asserts what the renderer actually emitted for five
+  uses the same ELF but asserts what the renderer actually emitted for 15
   fixtures: the ESP32 wiki page (H1, infobox, bright-cyan `Espressif Systems`
-  link, `240 MHz`, both image outcomes) and the four DOS showcase pages.
-  `--check` reports 836 assertions plus 11 labelled STATIC wiring checks;
+  link, `240 MHz`, both image outcomes), the four DOS showcase pages and the ten
+  common-webpage pages.
+  `--check` reports 836 assertions plus 20 labelled STATIC wiring checks;
   `--self-test` runs 105 red canaries. The wiki PNG is a first-25-rows host proof,
   not live HTTPS or the full 2000-row device page; touch/mouse/keyboard-on-glass
   is device-only. Board-free pre-gate only, never hardware sign-off.
@@ -290,7 +291,7 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   discovered under the repo build dirs and POSIX ELFs run through WSL on Windows.
   Verified: now **3 fixtures / 42 assertions** (the added `REGISTRY.BAT`
   fixture covers `reg`/`lib`/`try`/`finally`) plus 10 red canaries; the Unity
-  host lane is 382/0/0. This is a pre-gate only — never hardware sign-off; the
+  host lane is 383/0/0. This is a pre-gate only — never hardware sign-off; the
   on-device suites remain authoritative (§0).
 - **TUI render pre-gate (v1.6):** `tools/host_tui_gate.py` compiles the **one**
   cell renderer (`components/tui/tui_frame.h`), the one DOS palette and the one
@@ -314,7 +315,7 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   by `host_batch_run.py` (fixtures under `tools/host/fixtures/apps/`, baselines
   under `baseline/`). Current result: **37 apps,
   1060 host assertions PASS, 58 hardware surfaces SKIP (gfx/TUI/modal/webapp/
-  native, each with a named reason) and 13 red-canary checks**. A SKIP is honest — the fixture contains no
+  native, each with a named reason) and 22 red-canary checks**. A SKIP is honest — the fixture contains no
   unsupported verb and the gate rejects the host-lane "unsupported command"
   string. `--update` rebaselines only after an intentional transcript change;
   `--self-test` proves the gate can fail. This is a host proof, not hardware
@@ -328,10 +329,11 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   verifies a signed test envelope in `tools/host/fixtures/native/` with a
   throwaway key; it never maps or runs the bytes. The keys are test-only and
   never installed on a board (`SECURITY.md`).
-- **App proofs:** `tools/host_apps_gate.py` drives all **36 reference apps** (33
-  updated ones plus the flagship showcase) through the real interpreter (679
+- **App proofs:** `tools/host_apps_gate.py` drives all **37 reference apps** (the
+  enriched set plus the flagship showcase and the v1.7 SHEET/CALC/CONTACTS/
+  TASKS/TODAY/RICH apps) through the real interpreter (1060
   host assertions PASS, 58 hardware-dependent surfaces honestly SKIP with a
-  named reason, 13 self-test canaries); hardware surfaces are never faked. The app identity/uniqueness
+  named reason, 22 self-test canaries); hardware surfaces are never faked. The app identity/uniqueness
   gates (`gallery_audit.py` + `gallery_audit_selftest.py`) remain static
   pre-gates; a host-generated app proof is labelled as such in `docs/apps.md`
   and `docs/assets/proof-index.html`. **The v1.6 `[M-RICH-*]` transcript lines
@@ -370,18 +372,18 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   `--self-test` runs 10 red canaries. No board; never hardware sign-off (§0).
 - **Audio engine pre-gate (v1.6, board-free):** `python tools/host_audio_gate.py
   --check` verifies the deterministic offline PCM of the one Q16 mixer, ADSR,
-  sequencer, SFX bus and ducking path (99 checks); `--self-test` runs 12 red
+  sequencer, SFX bus and ducking path (179 checks); `--self-test` runs 23 red
   canaries. It compiles the shipped `components/audio/audio_engine.c`; no codec
   hardware or serial port is touched, so a pass is never hardware sign-off (§0).
 - **Video/EPUB/archive pre-gate (v1.6, board-free):**
   `python tools/host_video_gate.py --check` drives the one `imagefile` decoder,
   the one TUI sampler, the pure EPUB nav/TOC core and the one USTAR/CRC core
-  (18 assertions); `--self-test` runs 10 red canaries. No board; never hardware
+  (18 assertions); `--self-test` runs 15 red canaries. No board; never hardware
   sign-off (§0).
 - **3D engine pre-gate (v1.6, board-free):**
-  `python tools/host_engine3d_gate.py --check` runs 4 fixtures / 41 assertions
+  `python tools/host_engine3d_gate.py --check` runs 4 fixtures / 58 assertions
   over the Q16 math and the one `gfx_surface` raster path; `--self-test` runs
-  10 red canaries. BMDS math ideas are re-expressed, no code copied (see
+  16 red canaries. BMDS math ideas are re-expressed, no code copied (see
   `licence.md`). No panel or serial port; never hardware sign-off (§0).
 - **Extending it:** add the source (or the hardware-free translation unit) to
   `test/host/main/CMakeLists.txt`, add the test file to
@@ -733,7 +735,7 @@ it automatically.
    a focused driver only if it needs a bespoke loop.
 3. **Cross-app behaviour** → the `s14_apps` markers and, if a reference app's
    transcript changes, re-baseline `tools/appdiff.py --update`. **Open for
-   v1.6.0:** the 33 apps now emit `[M-RICH-*]` lines, so every
+   v1.7.0:** the 37 apps now emit `[M-RICH-*]` lines, so every
    `tools/appdiff/baseline/*.transcript.txt` golden needs a board rebaseline;
    do not report hardware transcript parity as green until that is done.
 4. **Boot/serial/visual concerns** → `boot_regression.py`,

@@ -186,7 +186,7 @@ background jobs, and a C app ABI included.
 
 v1.7.0 is the current **board-free release candidate**: it has not been tested
 on hardware, and this cycle's gates are host-only (see
-[`harness.md`](harness.md) §2.2). It is an **additive expansion** over v1.5: a
+[`harness.md`](harness.md) §2.2). It is an **additive expansion** over v1.6.0: a
 single signed-native-payload loader path, gfx AA/gradient/atlas/composite, a
 double-buffered TUI with widgets/focus/layout/scroll, modal picker/progress/
 form/session-stack surfaces, batch `func`/`for /K`/`trap /on`, richer HTML5/CSS/
@@ -226,13 +226,45 @@ host gates are wired into CI for this candidate. See
 - **TUI:** one double-buffered cell frame with dirty-rect diff, plus
   focus/layout/scroll/route and `draw run`/`draw sprite`; modal picker,
   progress, extended form and a suspendable session stack.
-- **Verification:** host gates for batch, webapp, gfx, tui, modal **and all 33
-  enriched reference apps** (`tools/host_apps_gate.py --check`: 37 apps,
+- **Verification:** host gates for batch, webapp, gfx, tui, modal **and all 37
+  reference apps** (`tools/host_apps_gate.py --check`: 37 apps,
   1060 host assertions, 58 hardware surfaces honestly SKIP, 22 red canaries),
   plus false-green hardening and labelled screenshot proofs. The new
   `[M-RICH-*]` transcript lines require a **board rebaseline of
   `tools/appdiff/baseline/*.transcript.txt`**; no hardware parity is claimed
   for v1.6.0. All host passes are pre-gates; board sign-off is still open.
+
+**New in v1.7.0 (all additive):**
+
+- **Browser transport honesty.** `browser <url>` uses the post-redirect URL as
+  the render base, sends browser-like Accept headers, refuses compressed bodies,
+  applies a MIME/charset gate, renders bounded HTTP error pages, fails on zero
+  renderable cells, honours `<base href>`, bounds external scripts/stylesheets,
+  and supports `browser form <id>` POST. A pure verdict header emits exactly 12
+  `browser.open.*` lines, and `browser live <url>` is a named board-only opt-in.
+- **Richer graphics without a second renderer.** Ordered dithering into the one
+  DOS palette, 8-stop gradients (`gfx gradientstops`), Q10 alpha
+  (`gfx compositeq`), `gfx dither` and `/smooth` bilinear blits all go through
+  the one `gfx_surface` raster path.
+- **Mode 13h indexed canvas.** `gfx vga` adds one 320x200 8bpp VRAM plane and one
+  256-entry palette inside the one RGB565 surface; `draw vga`, `image /vga`,
+  `video /vga`, `gfx3d vga` and `browser vga` share the one quantiser. The 80x25
+  DOS identity is unchanged.
+- **PIM completion.** `pim contact|task|today|init` on the one store, a merged
+  today panel, and the CONTACTS/TASKS/TODAY apps.
+- **Spreadsheet and calculator.** A1 references and bounded recalculation
+  through the one `calc` evaluator, plus the SHEET and CALC apps.
+- **QuickJS on the host.** A pure engine tier runs real scripts, click handlers,
+  repeating timers and canvas rasterization in CI.
+- **Platform hardening.** MCP sends one Bearer header through the existing
+  networking seam; extended power-wake and USB MSC host checks are board-free,
+  with physical USB attach an explicit SKIP. CAS/ZIP/math stubs are implemented
+  or report an honest "not implemented".
+- **Verification.** `tools/host_all_gates.py` runs **77 gates / 36 canaries**;
+  `green_guard.py --strict` reports **851 tests, 0 errors, 0 warnings**; the host
+  Unity lane has **383 cases**; the app proof gate covers **37 apps / 1060 host
+  assertions / 58 honest SKIPs**. All are board-free pre-gates; no hardware
+  sign-off is claimed.
 
 **Visual redesign (in progress, board-free).** Alongside v1.6.0, the reference
 apps are being redrawn as distinct DOS dashboards (boxed panels, status bars,
@@ -846,7 +878,7 @@ of truth is `sdkconfig.defaults`). Adding a board is documented in
 - **Host pre-gates (no board, CI-enforced):** `python tools/host_gen_runner.py
   --check`, `python tools/host_unit_run.py --static/--build`,
   `python tools/host_batch_run.py --check`, `python tools/host_webapp_gate.py
-  --check`, `python tools/host_browser_gate.py --check` (real renderer, 5
+  --check`, `python tools/host_browser_gate.py --check` (real renderer, 15
   fixtures), `python tools/host_tui_gate.py --check`,
   `python tools/host_modal_gate.py --check`, `python tools/gfx_toolkit_test.py
   --host`, `python tools/host_apps_gate.py --check` (37 apps incl. the flagship and spreadsheet/calculator),
@@ -859,7 +891,7 @@ of truth is `sdkconfig.defaults`). Adding a board is documented in
   `gallery_audit.py`, `gallery_audit_selftest.py`) and the visual proof gates
   (`python tools/make_web_screenshots.py --check`,
   `python tools/visual_proof_gate.py --check` / `--self-test`).
-  `python tools/host_all_gates.py` runs 71 gates / 33 canaries; a pass is never
+  `python tools/host_all_gates.py` runs 77 gates / 36 canaries; a pass is never
   hardware sign-off (`harness.md` §0/§2.2); the app transcript goldens await a
   board rebaseline.
 

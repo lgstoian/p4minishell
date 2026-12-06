@@ -34,6 +34,18 @@ python tools/p4sync [--port COM3 | --board jc1060p470c] [--json] [--mock]
 | `plan` | `LOCAL [REMOTE=/sdcard]` [`--cache FILE`] [`--dry-run` \| `--apply`] | Incremental diff; `--apply` executes one file at a time. |
 | `full-image` | `--mirror DIR --db NAME` [`--files DIR`] [`--shot FILE`] | Shipped composition + validated `image.json`; stale manifests are detected, removed and rebuilt, never silently accepted. |
 | `pkg` | `VERB [PACKAGE]` | `list/install/verify/uninstall/update/info/check/purge/outdated/unpack`. |
+| `provision` | [`--stages LIST`] | Runs the ONE pusher sequence (`make_release.PUSHERS`), optionally only the named stages. |
+| `pim` | `--verb pull\|push\|sync --kind db\|alarms --name NAME --mirror DIR` | PIM mirror sync through the existing `pim_sync` engine (PIMX). |
+| `sysinfo` | – | Reads the device `sysinfo` panel; returns rows. |
+| `logs` | `--action save\|trace` | `debug save` or `trace`; returns rows. |
+| `config` | `--action get\|set\|save\|reset\|factory [--key K --value V]` | Reads/sets CONFIG.SYS keys through the existing `config` verb. |
+| `wifi` | `--action status\|scan\|connect\|disconnect\|forget\|setup [--ssid S --password P --target T]` | Wi-Fi control; the password comes from the request or `P4SYNC_CRED_PASSWORD` and is never echoed or logged. |
+| `batch` | `--action run\|exec [--file F \| --text T]` | Runs a `.bat` file or inline text through `call`. |
+| `gallery` | `--action list\|shot [--path P --out F]` | Lists a gallery directory or captures a screenshot. |
+| `tasks` | `--action today\|list` | `pim today` or `tasks` rows. |
+| `store` | `--action list` | `apps` + `launch /list` inventory. |
+| `browser` | `--action open\|links\|css\|back\|forward [--url U]` | Drives the on-device browser. |
+| `harness` | `TOOL [ARGS...]` | Wraps an existing host harness tool (`HARNESS_TOOLS`); never reimplements it. |
 
 `--json` prints **one JSON object** on stdout using exactly the bridge's `data`
 schema; progress and diagnostics go to stderr. Without `--json`, the original
@@ -79,7 +91,7 @@ events; human diagnostics and tracebacks go to stderr only.
 | `cmd` | Request keys | `data` keys |
 |-------|--------------|-------------|
 | `devices` | *(none)*; optional `probe` | `devices:[{port,board,proto,status}]` |
-| `status` | `port` | `port,board,proto,sd,lock,caps,display`, optional `free_bytes` |
+| `status` | `port` | `port,board,proto,version,features,commands,sd,lock,caps,display`, optional `free_bytes` |
 | `shell` | `port,command,timeout,settle,plain` | `port,command,output,errorlevel,ok` (output already ANSI-stripped) |
 | `push` | `port,local,remote,timeout` | `port,local,remote,bytes,crc32,part_verified` |
 | `pull` | `port,remote,local,crc32?,timeout` | `port,remote,local,path,bytes,crc32,part_verified` |
@@ -88,6 +100,18 @@ events; human diagnostics and tracebacks go to stderr only.
 | `verify` | `port,remote,crc32` | `port,remote,ok,crc32,expected,bytes` |
 | `plan` | `port,local,remote?,cache?,dry_run?,apply?,timeout` | `actions:[{op,path,reason,...}],summary,local_root,remote_root,dry_run` |
 | `pkg` | `port,verb,package?,timeout` | `verb,package,command,output,rows,ok` |
+| `provision` | `port,stages?,timeout` | `port,stages,ok,output` |
+| `pim` | `port,verb,kind,name?,mirror,timeout` | `port,verb,kind,name,mirror,ok,rc,output` |
+| `sysinfo` | `port` | `port,rows,ok,output,errorlevel` |
+| `logs` | `port,action` (`save`\|`trace`) | `port,action,rows,ok,output,errorlevel` |
+| `config` | `port,action,key?,value?` | `port,action,rows,ok,output,errorlevel` |
+| `wifi` | `port,action,ssid?,password?,target?` | `port,action,credential_source,rows,ok,output,errorlevel` |
+| `batch` | `port,action,file\|text` | `port,action,file,rows,ok,output,errorlevel` |
+| `gallery` | `port,action,path?,out?` | `port,action,path,rows,width,height,ok` |
+| `tasks` | `port,action` (`today`\|`list`) | `port,action,rows,ok,output,errorlevel` |
+| `store` | `port,action` (`list`) | `port,action,rows,apps,launch,ok` |
+| `browser` | `port,action,url?` | `port,action,rows,ok,output,errorlevel` |
+| `harness` | `port?,tool,args?` | `tool,args,ok,rc,output` |
 | `cancel` *(control)* | `id` | `cancelled:true` (sets the cooperative cancel flag) |
 
 **Screenshot PNG proof.** `screenshot` still captures exactly once through
@@ -142,11 +166,17 @@ it, but the GUI's strict client check needs it to go green in mock mode.
 ## 3. Protocol / incremental sync
 
 - `PROTO_TAG = "p4sync-1"`. The shipped firmware prints `sync.proto`,
-  `sync.board`, `sync.sd`, `sync.lock`, `sync.send_magic`, `sync.pim_magic`,
-  `sync.shot_magic`, `sync.send_max`, `sync.rx_max`, `sync.pim_rx_max`,
-  `sync.inventory_max`. `protocol.parse_sync_status()` normalizes those to
-  canonical keys (`magic.sdfx`, `limit.transfer`, ...); `require_capabilities()`
-  is a hard refusal on a tag mismatch or missing key. No firmware change.
+  `sync.version`, `sync.features`, `sync.board`, `sync.sd`, `sync.lock`,
+  `sync.send_magic`, `sync.pim_magic`, `sync.shot_magic`, `sync.send_max`,
+  `sync.rx_max`, `sync.pim_rx_max`, `sync.inventory_max`, `sync.xfer_chunk`
+  and `sync.shot_max`. `protocol.parse_sync_status()` normalizes those to
+  canonical keys (`magic.sdfx`, `limit.transfer`, `limit.chunk`,
+  `limit.screenshot`, ...); `require_capabilities()` is a hard refusal on a tag
+  mismatch or missing key. `require_capabilities(command=...)` additionally
+  enforces the per-command requirement from `capabilities.COMMAND_REQUIREMENTS`
+  (required caps plus a minimum firmware version), so a v1.7-only command is
+  refused on a legacy board with a concrete reason instead of failing later.
+  No firmware change.
 - `image.json` schema: `version,board,time,pim,files,apps,shot`
   (`version` is optional on read for compatibility with existing manifests).
   `validate_manifest()` now also rejects a non-string `shot` (the old boolean
@@ -176,6 +206,9 @@ CI-friendly (PowerShell; explicit file list because `*.py` is not expanded by
 python -m py_compile tools/p4sync/__init__.py tools/p4sync/__main__.py tools/p4sync/bridge.py tools/p4sync/client.py tools/p4sync/protocol.py tools/p4sync_gate.py
 python tools/p4sync_gate.py --check       # 51 checks: real bridge subprocess, fakes, CLI smokes
 python tools/p4sync_gate.py --self-test   # 18 red canaries, no bridge subprocess
+python tools/p4sync_gate.py --parity      # 65 checks: firmware caps/features vs the host registry
+python tools/p4sync_release_gate.py --check     # release bundle consistency (needs the release/ zip)
+python tools/p4sync_release_gate.py --self-test # red canaries for the release manifest
 python tools/p4sync --mock devices        # CLI smoke, human output
 python tools/p4sync --mock --json status  # CLI smoke, structured output
 python tools/p4sync --mock --json shell "echo hello"
@@ -185,9 +218,9 @@ python tools/green_guard.py --strict      # static guard, unchanged by this work
 ```
 
 `--json` mock commands exit 0 only when the command's own `ok` verdict is not
-false; a failed `verify` or a failed `full-image` exits 1. Gate cases cover all
-five CLI verbs above plus the `shot` alias, the deterministic artifacts path,
-and stale-manifest recovery.
+false; a failed `verify` or a failed `full-image` exits 1. Gate cases cover the
+CLI verbs above plus the `shot` alias, the deterministic artifacts path, and
+stale-manifest recovery.
 
 The gate exercises the shipped CLI composition and sdbridge through fake Device
 sessions. Its canaries must go red for a bad handshake, a corrupt CRC, a missing
@@ -195,12 +228,15 @@ marker and a second serial implementation (`import serial`, `serial.Serial`,
 `open_port`). A green gate is **not** hardware sign-off: keep using
 `tools/p4test_run.py --boards COM3,COM6` and board-run `full-image` baselines.
 
-## 5. Integration needs (report to parent)
+## 5. Integration notes
 
-- Add `python tools/p4sync_gate.py --check` to the host pre-gate set in
-  `tools/host_all_gates.py` (owned by another agent; not edited here).
+- `python tools/p4sync_gate.py --check` is wired into
+  `tools/host_all_gates.py` (`p4sync`/`p4sync_canary`); `--parity` is the
+  release-parity pre-gate and `tools/p4sync_release_gate.py --check` verifies
+  the shipped bundle.
 - The GUI agent owns `apps/p4sync_gui/**` and calls the bridge contract above;
-  it should resolve the bridge path relative to the repo root.
+  it resolves the bridge path relative to the repo root and mirrors the command
+  set in `BridgeData.CommandRegistry` (parity-enforced).
 - Windows Credential Manager storage belongs in the GUI; the bridge accepts
   only env/local-only config (`P4SYNC_PORT`) and never reads credentials.
 - Board parity for the v1.6/v1.7 app baselines still needs a hardware run; no

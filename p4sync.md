@@ -5,9 +5,9 @@ fork the firmware, and it contains **no second serial, framing, SDFX/BMPX/PIMX
 or CRC implementation**. Every device operation goes through the existing
 harness (`tools/p4test`, `tools/pim_sync`) via one Python facade
 (`tools/p4sync/client.py`). The firmware contribution is read-only: the
-`sync status` capability snapshot, extended with `sync.shot_max` and
-`sync.xfer_chunk` (mapped by the host as `limit.screenshot` and
-`limit.transfer`).
+`sync status` capability snapshot, extended with `sync.version`,
+`sync.features`, `sync.shot_max` and `sync.xfer_chunk` (mapped by the host as
+`limit.screenshot` and `limit.chunk`).
 
 Three front ends share the same implementation:
 
@@ -15,7 +15,7 @@ Three front ends share the same implementation:
 |-----------|-------------|-----|
 | Agent CLI | `python tools/p4sync <cmd> ...` | Scriptable, `--json` machine output, stable flags |
 | JSON bridge | `python tools/p4sync/bridge.py` | stdin/stdout process used by the GUI |
-| Native Windows 11 GUI | `apps/p4sync_gui` | WPF app with nine pages; no C# serial code |
+| Native Windows 11 GUI | `apps/p4sync_gui` | WPF app with eleven pages; no C# serial code |
 
 **A mock pass is a host demonstration, not hardware sign-off.** The screenshots
 below are real captures of the shipped WPF app launched with `--mock`; no board
@@ -36,7 +36,13 @@ was attached when they were taken. See [`harness.md`](harness.md) §0.
 | PIM image | `full-image` — handshake + PIM sync + file provisioning + app inventory + screenshot + `image.json`; detects and rebuilds a stale manifest |
 | Verification | `verify` — CRC/read-back check; non-zero exit on failure |
 | Packages | `pkg` — existing `pkg` verbs through the bridge, no direct device commands from C# |
-| Credentials | Windows Credential Manager with DPAPI fallback; passed only as child-process environment variables, never stored in the repo |
+| Provision | `provision` — runs the ONE pusher sequence (`make_release.PUSHERS`), optionally a named stage subset |
+| PIM mirror | `pim` — `pull`/`push`/`sync` through the existing `pim_sync` engine (PIMX) |
+| Device diagnostics | `sysinfo`, `logs` (`debug save`/`trace`), `config` (CONFIG.SYS get/set/save/reset/factory) |
+| Connectivity | `wifi` (status/scan/connect/disconnect/forget/setup) and `browser` (open/links/css/back/forward) |
+| Batch & media | `batch` (run a `.bat` or inline text), `gallery` (list/shot), `tasks` (today/list), `store` (apps + launch inventory) |
+| Host tooling | `harness` — wraps an existing host harness tool (`HARNESS_TOOLS`); never reimplements it |
+| Credentials | Windows Credential Manager with DPAPI fallback; passed only as child-process environment variables (`P4SYNC_CRED_*`, consumed by `wifi`), never stored in the repo |
 
 ---
 
@@ -92,19 +98,22 @@ dotnet run --project apps/p4sync_gui/src/P4SyncGui -- --mock --page dashboard
 ```
 
 Deep-link keys: `devices`, `dashboard`, `files`, `screenshot`, `pim`, `apps`,
-`shell`, `plan`, `settings`. Reproduce all of the captures below with
+`shell`, `plan`, `tasks`, `diagnostics`, `settings`. Reproduce all of the
+captures below with
 `powershell -ExecutionPolicy Bypass -File tools/p4sync/capture_gui_shots.ps1`.
 
 | Page | What it shows |
 |------|---------------|
 | **Devices** | Bridge-discovered boards (no hardcoded ports); selection is injected as the `port` argument on every request. |
-| **Dashboard** | Read-only `sync status` snapshot: proto tag, SD/lock state, transfer magics and byte caps. Protocol mismatch refuses device commands. |
+| **Dashboard** | Read-only `sync status` snapshot: proto tag, firmware `version`/`features` badges, SD/lock state, transfer magics, byte caps and per-command support verdicts. Protocol mismatch refuses device commands. |
 | **Files** | Local/device listing, dry-run plan, one-file push/pull and the newer-wins conflict policy. |
 | **Screenshot** | One BMPX capture decoded into a PNG preview from the exact bridge bytes (`png_base64`/`out`), with `sha256`/`size` verification and Save-as. |
 | **PIM** | `full-image` Contacts/Calendar/Details, with a warning banner when a stale `image.json` is rebuilt. |
 | **Apps & Packages** | `pkg` verbs and CRC verify, all through the bridge. |
 | **Shell** | Full USB shell: command history, ANSI/plain toggle, timeout/settle controls and a destructive-command acknowledgement. |
 | **Plan & Report** | Dry-run plan, progress log, verbatim raw JSON and cooperative cancel. |
+| **Tasks & Today** | The merged today agenda (`tasks` / `pim today`) and the task list (`tasks` / `list`) over the existing PIM core. |
+| **Diagnostics & Logs** | Device `sysinfo`, `debug save`/`trace` logs and the CONFIG.SYS table, all through the bridge. |
 | **Settings** | Bridge path, mock mode, theme and OS credential handling. |
 
 ### Devices — bridge-owned discovery
@@ -193,13 +202,24 @@ GUI details and the full contrast evidence are in
 python tools/p4sync_gate.py --check       # 51 checks
 python tools/p4sync_gate.py --self-test   # 18 canaries (bad proto, corrupt CRC,
                                           #  missing marker, second-serial regression)
+python tools/p4sync_gate.py --parity      # 65 checks: firmware caps/features vs the host registry
+python tools/p4sync_release_gate.py --check     # release bundle consistency (needs the release/ zip)
 python tools/host_all_gates.py --only p4sync,p4sync_canary
-dotnet run --project apps/p4sync_gui/tests/P4SyncBridge.Tests   # 18 assertions
+dotnet run --project apps/p4sync_gui/tests/P4SyncBridge.Tests   # 20 assertions
 ```
 
 The canaries deliberately make a bad handshake, a corrupt CRC, a missing
 marker and a duplicate serial implementation go red. They are part of the
-**47-gate / 21-canary** host pre-gate set in [`harness.md`](harness.md).
+**77-gate / 36-canary** host pre-gate set in [`harness.md`](harness.md).
+
+**Hard tie to the firmware.** P4Sync is hard-tied to the firmware contract:
+every new `sync.*` capability key or `sync.features` entry must be added to
+`tools/p4sync/capabilities.py` in the same change, and
+`tools/p4sync_gate.py --parity` is the pre-gate that enforces the agreement
+(firmware source vs host registry vs GUI `CommandRegistry`). The release gate
+`tools/p4sync_release_gate.py --check` additionally verifies the shipped bundle
+documents every command. P4Sync ships in every release (source zip +
+`p4sync-windows-x64-<version>.zip`); hardware parity is still pending.
 
 Board parity (live BMPX/PIMX/SDFX and a board-run `full-image` rebaseline)
 requires the attached boards and is tracked in [`release.md`](release.md).

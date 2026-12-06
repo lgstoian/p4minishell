@@ -20,19 +20,19 @@ firmware, organized by module and mirroring the headers under `components/`.
 - `components/windows` owns the LVGL screen layout: named regions, dynamic scaling, rotation-aware layout, and consistent styling.
 - `components/header` owns the fixed top-bar UI for notifications and passive status display.
 - `components/editor` owns the DOS-style `edit` text editor: the byte-preserving document model, the modal LVGL surface (syntax-coloured spans, block cursor, selection overlay, status-bar prompts), and the worker-task session. It is a surface on the shared modal runtime.
-- `components/modal` owns the shared modal runtime (`modal.{h,c}`) and the ready-made batch surfaces `dialog`, `list`, and `ask` (`modal_surf.{h,c}`).
+- `components/modal` owns the shared modal runtime (`modal.{h,c}`) and the eight ready-made batch surfaces `dialog`, `list`, `ask`, `browse`, `view`, `hexview`, `image` and `form` (`modal_surf.{h,c}`), plus the `mpick`/`mprog`/`mformx`/`mstack` picker/progress/form/session-stack surfaces.
 - `components/led` owns the WS2812 RGB status LED on GPIO26 (espressif/led_strip over RMT), the
   animation task, and the auto status / event notification engine.
 - `components/networking` owns hosted Wi-Fi runtime state and also bootstraps the hosted Bluetooth module.
 - `components/usb` owns USB Host Library state, USB MSC storage, and USB HID keyboard or mouse debug behavior.
 - `components/c6ota` owns the shell-visible ESP32-C6 OTA workflow and depends on `components/networking` for Wi-Fi wait and restore hooks.
-- `components/tui` owns the 80x25 TUI cell buffer, the drawing primitives, and `tui_flush`; it is reached by the `draw`/`tui` verbs and by `components/windows`.
-- `components/gfx` owns the pure RGB565 raster core (surface/pixel/line/rect/circle/blit), BMP header parse + decode, and 565→888 row conversion. It has no LVGL dependency; the `gfx` command glue is `components/command/gfx_commands.c`.
+- `components/tui` owns the 80x25 TUI cell buffer, the drawing primitives and `tui_flush`; `tui_frame.h` adds the one double-buffered cell renderer/dirty-rect/image sampler and `tui_widgets.h` the focus/layout/scroll/route layer. It is reached by the `draw`/`tui` verbs and by `components/windows`.
+- `components/gfx` owns the pure RGB565 raster core (surface/pixel/line/rect/circle/blit plus AA/gradient/atlas/composite/dither), BMP header parse + decode, 565→888 row conversion, and the `gfx_vga_*` indexed Mode 13h canvas. It has no LVGL dependency; the `gfx` command glue is `components/command/gfx_commands.c`.
 - `components/db` owns the Palm-OS-style SD record store (`sd:/DBS/<name>.DB`); the `db` command lives in `components/command/db_commands.c`.
 - `components/alarm` owns the SD alarm/event store and the single background checker; the `alarm`/`cal` commands live in `components/command/alarm_commands.c`. Events carry optional sync identity (`uid`/`modified`, see `alarm_set()`).
-- `components/pim` owns the single vCard 3.0 / iCalendar VEVENT codecs plus sync identity and newer-wins merge (`uid=`/`mtime=` contact payload fields, `pim_db_upsert`/`pim_alarms_upsert`, `pim get` backfill); the `pim` verbs live in `components/command/pim_commands.c` and `export`/`import` are thin shells over the add/render paths.
+- `components/pim` owns the single vCard 3.0 / iCalendar VEVENT codecs plus sync identity and newer-wins merge (`uid=`/`mtime=` contact payload fields, `pim_db_upsert`/`pim_alarms_upsert`, `pim get` backfill) and the shared PIM store behind `pim contact|task|today|init`; the `pim` verbs live in `components/command/pim_commands.c` and `export`/`import` are thin shells over the add/render paths.
 - `components/filetype` owns the one extension→kind registry (batch/markdown/json/text/image/html) used by the editor, viewer, `launch`, `dir`, and the batch resolver.
-- `components/markdown` owns the CommonMark-subset renderer used by the `markdown` verb and `view *.md`, the HTML serializer, the print paginator, and the **HTML reader** (`html_read.c`, the inverse serializer) used by `view`/`type` of `.html`/`.htm` and the editor preview.
+- `components/markdown` owns the CommonMark-subset renderer used by the `markdown` verb and `view *.md`, the HTML serializer, the print paginator, the **HTML reader** (`html_read.c`, the inverse serializer) used by `view`/`type` of `.html`/`.htm` and the editor preview, and the unified DOM renderer (`dom_render.c`) + the one CSS colour parser (`css_color.c`) shared by the browser/TUI page.
 - `components/font` owns the font registry (roles/sizes/fallbacks), the SD TTF loader, CJK auto-attach, and the theme table.
 - `components/boot` owns the `CONFIG.SYS` parser and `AUTOEXEC.BAT` runner (plus default-file generation).
 - `components/storage/storage_csv.c` owns the one RFC-4180-subset CSV parser (`csv_split_line`) shared by the `csv` and `export` command bodies; `components/db/` owns the one `k=v` field parser (`db_field_get`).
@@ -41,7 +41,7 @@ firmware, organized by module and mirroring the headers under `components/`.
 - `components/clock/clock_timer.c` owns the named stopwatch slots behind `timer`/`stopwatch`.
 - `components/gfx/gfx_view.c` owns the world-coordinate viewport (map/clip/nice-step) behind `plot`.
 - `components/clock` owns time/SNTP/timezone services and the `date`/`time`/`timezone`/`sntp` verbs.
-- `components/audio` owns the codec path (ES8311 on the reference board, ES8388 on the Tab5), volume, output routing, and the background tone/WAV engine; the verbs parse in `components/command/audio_commands.c`. The BSP owns the amp/jack pins; audio owns the route policy.
+- `components/audio` owns the codec path (ES8311 on the reference board, ES8388 on the Tab5), volume, output routing, and the background tone/WAV engine (`audio_engine.c`: one Q16 mixer, ADSR, sequencer, SFX bus and ducking); the verbs parse in `components/command/audio_commands.c`. The BSP owns the amp/jack pins; audio owns the route policy.
 - `components/applib` is the native-app runtime/ABI library (umbrella `applib.h` over the lean `applib_*.h` headers).
 - All modules keep user-visible behavior in the shell transcript or fixed status header instead of returning rich status objects to the caller.
 
@@ -511,6 +511,45 @@ extern const uint8_t gfx_font8x8[GFX_FONT_GLYPHS][GFX_FONT_H];  /* index = ch - 
   wrapper (24-bit bottom-up, `GFX_SPR_MAX`). `gfx_bmp_decode_scaled_565` decodes straight to a
   target size (the source is never materialized), and `gfx_bmp_fit` is the single
   never-upscaling aspect-fit used by the viewer/TUI/canvas. All pure and unit-tested.
+
+### Indexed Mode 13h canvas (`gfx_vga_*`, v1.7)
+
+One 320x200 8bpp VRAM plane and one 256-entry palette live inside the same
+`gfx_surface_t`; the palette expands indices into the ONE `px` raster the
+existing presenter displays. There is no second surface struct, no second
+quantiser and no second raster path.
+
+```c
+bool     gfx_vga_init(gfx_surface_t *s);                 /* 320x200 RGB565 + 64 KB VRAM + palette */
+void     gfx_vga_close(gfx_surface_t *s);                /* NULL-safe; releases VRAM exactly once */
+uint32_t gfx_vga_default_palette(unsigned idx);          /* CGA 0-15, then the cube/gray ramp */
+void     gfx_vga_palette_set(gfx_surface_t *s, unsigned idx, uint32_t rgb888);
+void     gfx_vga_refresh(gfx_surface_t *s);              /* expand VRAM through the palette */
+void     gfx_vga_pixel(gfx_surface_t *s, int x, int y, uint8_t idx);
+void     gfx_vga_fill(gfx_surface_t *s, int x, int y, int w, int h, uint8_t idx);
+void     gfx_vga_blit_rgb565(gfx_surface_t *s, const gfx_surface_t *src, int x, int y);
+int      gfx_vga_scale_for_board(int panel_w, int panel_h, int max_scale);
+uint8_t *gfx_vga_vram(gfx_surface_t *s);                 /* read-only views for host gates */
+uint8_t *gfx_vga_vram_mut(gfx_surface_t *s);
+const uint32_t *gfx_vga_palette(const gfx_surface_t *s);
+void     gfx_vga_dirty(gfx_surface_t *s, int x, int y, int w, int h);
+bool     gfx_vga_dirty_rect(const gfx_surface_t *s, int *x, int *y, int *w, int *h, bool *full);
+void     gfx_vga_dirty_clear(gfx_surface_t *s);
+void     gfx_vga_column(gfx_surface_t *s, int x, int y, int h, uint8_t idx);
+```
+
+- `gfx_vga_init` seeds palette 0-15 from the one CGA table (`ansi_cga_color`)
+  and 16-255 from the existing xterm-256 cube/gray ramp, then marks one full
+  dirty frame. A palette write forces a whole-canvas invalidation on the next
+  present (a pixel shadow diff cannot detect a palette-only edit).
+- `gfx_vga_blit_rgb565` is the ONE quantiser shared by `gfx vga image`,
+  `image /vga`, `draw vga`, `video /vga`, `gfx3d vga` and the browser; it maps
+  an RGB565 sprite through the same nearest-colour/Bayer dither core as
+  `gfx dither`, generalised to 256 entries.
+- `gfx_vga_scale_for_board` computes the largest integer scale (1..3) at which
+  320x200 fits the active panel; the present path keeps the existing shadow
+  diff and vsync-staged present. The host proof is
+  `tools/indexed_proof_gate.py --check` (raw index digest + 256 palette slots).
 
 ### Image decode (`components/imgdec/imgdec.c`)
 PNG (LodePNG) + JPEG (TJpgDec) — the two decoders LVGL already compiles — to a
@@ -1102,7 +1141,55 @@ int tui_selftest_palette(const char **fail_out);  /* palette spec + double-glyph
 int tui_selftest_coverage(const char **fail_out); /* glyph coverage + advance match across all committed cell fonts, headless */
 int tui_selftest_metrics(const char **fail_out);  /* internal metrics sanity (cell count, grid dims), headless */
 int tui_selftest_check(const char **fail_out);    /* aggregate: palette + coverage + metrics */
+void tui_draw_bar(int x, int y, int w, int pct, char fill_ch, char empty_ch, uint8_t fg, uint8_t bg);
+void tui_draw_image(int x, int y, int w, int h, const gfx_surface_t *img);  /* nearest-DOS-colour cells */
+void tui_draw_table(int x, int y, int ncols, const int *widths, int nrows,
+                    const char *const *cells, bool header, uint8_t fg, uint8_t bg);
+void tui_draw_table_ex(int x, int y, int ncols, const int *widths, int nrows,
+                       const char *const *cells, bool header, uint8_t fg, uint8_t bg,
+                       int cursor_data_row, uint32_t sel_mask);
+int  tui_table_total_width(int ncols, const int *widths);
+int  tui_table_parse_cursor(const char *s, int n_data_rows);
+uint32_t tui_table_parse_sel(const char *s, int n_data_rows);
+uint8_t tui_rgb_to_dos(uint32_t rgb); uint32_t tui_dos_color_rgb(uint8_t index);
+
+/* Page snapshots - the browser back/forward cache's storage unit */
+void *tui_page_shot_capture(void);                 /* owned PSRAM blob, NULL when no page is up */
+bool tui_page_shot_restore(const void *blob);      /* false on NULL, no viewport, or a grid mismatch */
+void tui_page_shot_release(void *blob);            /* NULL-safe */
+
+/* Modal surfaces (components/modal/modal_surf.h) - eight on one shared runtime */
+int modal_dialog_run(const char *title, const char *message,
+                     const char *button1, const char *button2, uint32_t timeout_ms);
+int modal_list_run(const char *title, const char **items, int count, uint32_t timeout_ms);
+int modal_ask_run(const char *prompt, const char *default_text, bool password,
+                  uint32_t timeout_ms, char *result, size_t result_size);
+int modal_filebrowser_run(const char *path, uint32_t timeout_ms, char *result, size_t result_size);
+int modal_viewer_run(const char *title, const char *path, uint32_t timeout_ms);
+int modal_viewer_run_raw(const char *title, const char *path, uint32_t timeout_ms, bool raw);
+int modal_image_run(const char *title, const char *path, uint32_t timeout_ms, bool fit);
+int modal_image_run_vga(const char *title, const char *path, uint32_t timeout_ms, bool fit, bool vga);
+int modal_hexview_run(const char *title, const char *path, uint32_t timeout_ms);
+int modal_hexview_run_buf(const char *title, const uint8_t *data, size_t len,
+                          uint32_t base_addr, uint32_t timeout_ms);
+int modal_form_run(const char *title, modal_form_field_t *fields, int count, uint32_t timeout_ms);
+int modal_form_run_ex(const char *title, modal_form_field_t *fields, int count,
+                      const char *accept_label, const char *cancel_label,
+                      uint32_t timeout_ms, int *out_focus);
+int modal_picker_run(const char *title, const char **items, int count, int initial,
+                     uint32_t timeout_ms, int *out_selected);
+int modal_progress_run(const char *title, const char *label, uint32_t total,
+                       uint32_t tick_ms, uint32_t step, uint32_t timeout_ms);
 ```
+
+- The eight ready-made modal surfaces are `dialog`, `list`, `ask`, `browse`
+  (`modal_filebrowser_run`), `view` (`modal_viewer_run[_raw]`), `hexview`,
+  `image` (`modal_image_run[_vga]`) and `form` (`modal_form_run[_ex]`); the
+  `mpick`/`mprog`/`mformx`/`mstack` batch verbs add the picker, progress,
+  extended-form and session-stack surfaces on the same runtime.
+- `tui_draw_bar` and `tui_draw_image` are the cell primitives behind
+  `draw bar`/`draw image`; `tui_draw_table_ex` carries the cursor/selection
+  state for `draw table`/`draw list`.
 
 - `tui_draw_box`/`tui_draw_line` honor style and title via `tui_cell_set` (`components/tui/tui.c:129`) with full UTF-8 `SH_BOX_*`; `tui_flush` (`components/tui/tui.c:620`) renders fg/bg via `lv_label` recolor `#RRGGBB` per fg run using `ansi_get_palette_color`.
 - `tui status` (command layer) reports `transcript rect`, the `app viewport` the grid is resolved against, `cols/rows`, `fullscreen`, `grid fit`, and `cell font WxH (slot N of M)` or `(unbound)`, `tui clear`/`tui fullscreen on|off`/`tui refresh`/`tui selftest` dispatch here.
@@ -2972,61 +3059,6 @@ size_t       dom_arena_max_request(void);
   individually-owned nodes. Never call `free()` on a node with `arena != NULL`.
 - `dom_free()` releases individually-owned nodes (JS-created) first, then destroys
   the arena.
-
-## TUI Module API (`components/tui/` + `components/modal/`)
-
-The TUI is an 80x25 heap cell buffer rendered into the live transcript region. Full
-primitive list appears in the earlier "TUI Module API" section; the current surface is:
-
-```c
-/* Cell buffer + primitives (components/tui/tui.h) */
-bool tui_init(void); void tui_deinit(void); bool tui_is_active(void);
-void tui_clear(void); void tui_clear_line(int mode);
-void tui_set_cursor(int row, int col); void tui_get_cursor(int *row, int *col);
-void tui_putc(char ch); void tui_print_at(int col, int row, const char *text, uint8_t fg, uint8_t bg);
-void tui_draw_box(int x,int y,int w,int h,const char *style,uint8_t fg,uint8_t bg,const char *title);
-void tui_draw_line(int x1,int y1,int x2,int y2,const char *style,uint8_t fg,uint8_t bg);
-void tui_fill(int x,int y,int w,int h,char ch,uint8_t fg,uint8_t bg);
-void tui_draw_bar(int x,int y,int w,int pct,char fill_ch,char empty_ch,uint8_t fg,uint8_t bg);
-void tui_draw_image(int x,int y,int w,int h,const gfx_surface_t *img);  /* nearest-DOS-color cells */
-
-void tui_draw_table(int x,int y,int ncols,const int *widths,int nrows,
-                    const char *const *cells,bool header,uint8_t fg,uint8_t bg);
-void tui_draw_table_ex(int x,int y,int ncols,const int *widths,int nrows,
-                       const char *const *cells,bool header,uint8_t fg,uint8_t bg,
-                       int cursor_data_row,uint32_t sel_mask);
-int  tui_table_total_width(int ncols, const int *widths);
-int  tui_table_parse_cursor(const char *s, int n_data_rows);
-uint32_t tui_table_parse_sel(const char *s, int n_data_rows);
-uint8_t tui_rgb_to_dos(uint32_t rgb); uint32_t tui_dos_color_rgb(uint8_t index);
-void tui_flush(void); void tui_refresh_surface(void);
-void tui_enter_fullscreen(void); void tui_exit_fullscreen(void); bool tui_is_fullscreen(void);
-
-/* Page snapshots - the browser back/forward cache's storage unit */
-void *tui_page_shot_capture(void);                 /* owned PSRAM blob, NULL when no page is up */
-bool tui_page_shot_restore(const void *blob);      /* false on NULL, no viewport, or a grid mismatch */
-void tui_page_shot_release(void *blob);            /* NULL-safe */
-
-/* Modal surfaces (components/modal/modal_surf.h) - seven on one shared runtime */
-int modal_dialog_run(const char *title, const char *message,
-                     const char *button1, const char *button2, uint32_t timeout_ms);
-int modal_list_run(const char *title, const char **items, int count, uint32_t timeout_ms);
-int modal_ask_run(const char *prompt, const char *default_text, bool password,
-                  uint32_t timeout_ms, char *result, size_t result_size);
-int modal_filebrowser_run(const char *path, uint32_t timeout_ms, char *result, size_t result_size);
-int modal_viewer_run(const char *title, const char *path, uint32_t timeout_ms);
-int modal_viewer_run_raw(const char *title, const char *path, uint32_t timeout_ms, bool raw);
-int modal_image_run(const char *title, const char *path, uint32_t timeout_ms, bool fit);
-int modal_hexview_run(const char *title, const char *path, uint32_t timeout_ms);
-int modal_hexview_run_buf(const char *title, const uint8_t *data, size_t len,
-                          uint32_t base_addr, uint32_t timeout_ms);
-```
-
-- The `draw`/`tui` verbs live in `components/command/tui_commands.c`; the modal verbs in the same
-  file route through `components/modal/modal_surf.c`.
-- `draw table` and `draw list` map to `tui_draw_table_ex()` with the cursor/selection helpers.
-- `components/applib/applib_tui.h` is now only a thin re-export of `tui.h`; there is no separate
-  `tui_create` API.
 
 ## Shell USB Keyboard Bridge
 

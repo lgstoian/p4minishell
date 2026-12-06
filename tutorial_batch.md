@@ -221,7 +221,7 @@ webapp tick
 
 All 37 apps (including flagship `SHOWCASE`) emit `[M-RICH-*]`/`[M-DOS-*]`
 markers exercising these surfaces; pre-existing `[M-*]` markers are preserved.
-`python tools/host_apps_gate.py --check` proves them on the host (679
+`python tools/host_apps_gate.py --check` proves them on the host (1060
 assertions, 58 honest hardware SKIPs). The new transcript lines require a board rebaseline of
 `tools/appdiff/baseline/*.transcript.txt`.
 
