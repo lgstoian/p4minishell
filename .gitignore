@@ -51,6 +51,9 @@ tools/wifi_local.json
 tools/screenshots/
 # Runtime artifact of the batch registry fixture (recreated on every gate run).
 tools/host/fixtures/batch/REGISTRY.INI
+# Content-addressed proof-image cache (rebuilt on every gate run; never a
+# source of truth, a miss simply recomputes the check).
+tools/host/.proof-cache.json
 
 # Release artifacts built by tools/make_release.py (merged bins, source zip,
 # SHA256SUMS) are produced on demand, never committed.

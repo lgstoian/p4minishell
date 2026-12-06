@@ -56,7 +56,11 @@ APP_PROOFS = (
 
 sys.path.insert(0, str(TOOLS))
 from p4test import screenshot as shot, theme_guard, visual  # noqa: E402
+from p4test import proof_cache  # noqa: E402 - content-addressed proof cache
 import make_webapp_proof as wp  # noqa: E402 - palette + panel geometry
+
+# Bump when the checker algorithm changes; the cache never weakens a check.
+CACHE_VERSION = "visual-v3"
 
 PANEL_W, PANEL_H = wp.PANEL_W, wp.PANEL_H
 GRID_X, GRID_Y = wp.GRID_X, wp.GRID_Y
@@ -391,14 +395,29 @@ def check() -> int:
     sigs: Dict[str, bytes] = {}
     defects: List[str] = []
     for path, framed in proof_paths():
-        bmp = load_bmp(path)
-        fails = analyse(bmp, framed=framed)
+        # The analytics are a pure function of the PNG bytes; a content-hash hit
+        # skips the expensive pixel work without weakening any assertion (a
+        # changed file is a miss, a missing output is a miss).
+        key = proof_cache.png_key(str(path))
+        cached = proof_cache.cache_get(proof_cache.DEFAULT_PATH, key,
+                                       CACHE_VERSION, [str(path)])
+        if cached and cached.get("sha256") == proof_cache.content_sha256(str(path)):
+            fails = list(cached["fails"])
+            sig = bytes.fromhex(cached["sig"])
+        else:
+            bmp = load_bmp(path)
+            fails = analyse(bmp, framed=framed)
+            sig = signature(bmp)
+            proof_cache.cache_put(
+                proof_cache.DEFAULT_PATH, key, CACHE_VERSION,
+                {"sha256": proof_cache.content_sha256(str(path)),
+                 "fails": fails, "sig": sig.hex()}, [str(path)])
         for item in fails:
             defects.append("%s: %s" % (path.name, item))
         print("  [%s] %-22s %d visual check(s)"
               % ("PASS" if not fails else "FAIL", path.name,
                  len(fails) if fails else 9 if framed else 6))
-        sigs[path.name] = signature(bmp)
+        sigs[path.name] = sig
     for item in (check_signature_table(sigs) + check_distinct(sigs) +
                  check_mirrors()):
         defects.append(item)
