@@ -113,7 +113,7 @@ launch                 menu of discovered apps
 launch COMPANION       run the Companion
 tcmd                   dual-pane file commander
 snake                  the TUI snake game
-bounce                 the gfx bouncing-ball demo
+gfxtool                the gfx toolkit + bouncing-ball demo
 ```
 
 `launch /list` prints the installed apps with their `APPINFO` titles.

@@ -32,8 +32,8 @@ session.
 - **Graphics beyond the flat DOS look.** Ordered dithering of RGB565 art into
   the one DOS palette for cell overlays, 8-stop gradients, Q10 alpha and
   bilinear scaled sprites all go through the one `gfx_surface` raster path;
-  `gfx gradientstops|compositeq|dither`, `/smooth` and the `RICH.BAT` flagship
-  demo ship with 7 new Unity cases and 59 host canaries.
+  `gfx gradientstops|compositeq|dither`, `/smooth` and the `GFXTOOL`
+  `-DEMO-RICH` leg ship with 7 new Unity cases and 59 host canaries.
 - **Real JavaScript on the host.** A pure engine tier lets CI run inline scripts,
   click handlers, repeating timers and canvas rasterization through the one
   QuickJS runtime. Firmware fixes: `setInterval` repeats, one Promise `fetch`,

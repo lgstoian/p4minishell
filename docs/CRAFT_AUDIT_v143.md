@@ -1,5 +1,10 @@
 # Investigation report
 
+> **HISTORICAL — superseded by [`docs/apps.md`](apps.md).** This report records
+> the v1.4.3 gallery false-green investigation. The app set it names has since
+> been consolidated from 40 to 21 apps; use `docs/apps.md` for the current app
+> list, proof origins and coverage gates.
+
 **Question:** Why did P4MiniShell v1.4.3 ship 15 wrong docs/assets/apps PNGs and a verification harness that reported green, and does the redesigned harness now detect the exact defect class?
 
 **Done when:** Findings recorded for the false-green mechanism, the observed wrong pixels, and the canary that proves the new guard can go red; plan complete; handoff written.

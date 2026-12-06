@@ -32,8 +32,8 @@ distinction and how to reproduce both.
 
 `<surface>-<subject>.png` — the name must say what the shot shows:
 
-| File | What to capture |
-|------|-----------------|
+| File | What it shows |
+|------|---------------|
 | `shell-idle.png` | Clean prompt after `cls`, header visible, on-screen keyboard shown |
 | `shell-help.png` | `help` output with colour transcript |
 | `shell-dir.png` | `dir` listing showing colour by kind (dir blue, `.bat` green) |
@@ -41,19 +41,20 @@ distinction and how to reproduce both.
 | `modal-dialog.png` | `dialog` modal centred over transcript |
 | `modal-list.png` | `list` modal with themed selection highlight |
 | `tui-boxes.png` | `draw box` single/double/rounded demo filling the transcript region |
-| `gfx-bounce.png` | `BOUNCE` gfx canvas mid-animation |
+| `gfx-demo.png` | `GFXTOOL` gfx canvas demo (the migrated `-DEMO-BOUNCE` leg) |
 | `plot-graph.png` | `plot func` axes + sine curve (canvas or TUI) |
-| `apps-tcmd.png` | `TCMD` dual-pane commander |
-| `apps-snake.png` | `SNAKE` gameplay |
-| `theme-amber.png` / `theme-ice.png` / `theme-mono.png` | Same idle shell under each theme |
-| `browser-website.png` | `WEB.BAT` showing the browser rendering `sd:/WEB/INDEX.HTML` (headings, links, list, table) |
-| `header-status.png` | Close crop or full shell showing Wi-Fi/MEM/CPU/BAT header |
-| `wifi-status.png` | `wifi status` connected output |
+| `apps-launch.png` | the `launch` menu of discovered apps |
+| `browser-website.png` | `apps/browser/BROWSER.BAT` rendering `sd:/WEB/INDEX.HTML` (headings, links, list, table) |
+| `theme-amber.png` | idle shell under the amber theme |
 | `wiki-live.png` | Live `en.wikipedia.org/wiki/ESP32` (render action) fetched and rendered whole |
+| `web-features.png` | host proof of the HTML5/CSS/canvas feature fixture |
+| `webapp-forms.png` | host-proof detail crop of the same `features.html` render |
 | `apps/<app>.png` | One main-screen capture per reference app (`s25_apps_gallery`); indexed in [`../apps.md`](../apps.md) |
 
-Aim for ~12 shots minimum: shell, files, editor, one modal, TUI, gfx, plot,
-one app, one theme variant, header, and the browser.
+The committed root set is those 15 PNGs plus the per-app gallery under
+`apps/`; `web/` mirrors the twelve browser proofs, `apps-proof/` holds the 14
+headless DOS dashboards, `p4sync/` the nine GUI captures, `indexed/` the two
+Mode-13h proofs and `proof/` the live Wikipedia capture.
 
 `docs/assets/p4sync/` holds the nine P4Sync desktop GUI captures
 (`p4sync-<page>.png`, real WPF window screenshots in `--mock` mode, no board).

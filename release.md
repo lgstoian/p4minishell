@@ -287,7 +287,7 @@ rest. Layout:
 | `/<APP>.BAT` (root) | Launcher shims for the reference apps | `apps/push_apps.py` |
 | `/APPS/*.APPINFO` | App metadata for the launcher | `apps/push_apps.py` |
 | `/APPS/*.ASSETS`, generated BMPs | Asset manifests + art | `apps/push_assets.py` |
-| `/WEB/` | Browser showcase (`INDEX.HTML`, `PAGE2.HTML`, `CANVAS.HTML`, `LOGO.BMP`) | `apps/push_apps.py` |
+| `/WEB/` | Browser showcase (`INDEX.HTML`, `PAGE2.HTML`, `canvas.html`, `BGIMG.HTML`, `LOGO.BMP`, `PIX.PNG`, `RICH.HTML`) | `apps/push_apps.py` |
 | `/EMOJI/` | Sample emoji pack (`EMOJI.INI` + BMPs), optional | `apps/push_apps.py` |
 | `/PKGS/<APP>/` | Installable bundles (payload + `.APPINFO` + `.ASSETS`, optional `SIGN=`) | `apps/push_pkgs.py` |
 | `/TEMPLATES/*.MD` | Writerdeck templates | `apps/push_templates.py` |

@@ -179,7 +179,8 @@ tui fullscreen on
 
 `draw` provides boxes, lines, text, bars, tables, scrollable lists, cursor
 control, and hold/refresh. `gfx` provides a pixel canvas with sprites and BMP
-images for games (`apps/gfxdemo/BOUNCE.BAT`). `plot` renders graphs and charts.
+images for games (`apps/gfxdemo/GFXTOOL.BAT`, including the migrated
+`-DEMO-BOUNCE` leg). `plot` renders graphs and charts.
 See the "TUI / graphics" sections of [`command.md`](command.md) and the
 reference apps under `apps/`.
 

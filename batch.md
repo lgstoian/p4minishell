@@ -231,12 +231,12 @@ ERRORLEVEL. There is no second renderer, JS runtime, colour model or surface.
 | `webapp css` | `browser css` | Show the parsed rules and computed styles. |
 | `webapp js <code>` | `js eval <code>` | Evaluate code in the existing page JS engine. |
 
-The reference app `apps/webapp/WEBAPP.BAT` (`WEBAPP.APPINFO`, deployed by
-`apps/app_manifest.py`) is a batch front door for a webapp page: it opens
-`%APPDRIVE%/WEB/INDEX.HTML` (falling back to `sd:/WEB/INDEX.HTML`) with `/no`,
-dumps rows 1-8 with `/a`, prints `webapp css`, and emits `[M-WEBAPP]` /
-`[M-WEBAPP-DONE]` / `[M-WEBAPP-FAIL]` markers. A native payload can be added
-later behind the same `.bat` front door (the hybrid pattern in §17).
+The reference app `apps/showcase/SHOWCASE.BAT` (deployed by
+`apps/app_manifest.py`) is a batch front door for a webapp page: its webapp leg
+opens `%APPDRIVE%/WEB/RICH.HTML` with `/no`, dumps rows 1-8 with `/a`, prints
+`webapp css`, and emits `[M-WEBAPP]` / `[M-WEBAPP-DONE]` / `[M-WEBAPP-SKIP]`
+markers. A native payload can be added later behind the same `.bat` front door
+(the hybrid pattern in §17).
 
 The functional showcase fixtures (`portal.html`, `dashboard.html`,
 `article.html`, `form.html`) are rendered through this same facade into DOS-style
@@ -784,7 +784,7 @@ prechecks, partial-file cleanup):
   install verifies before copying, remove trashes).
 - Paths: always resolve user input (cwd-relative, `.`/`..` collapsing);
   never pass raw arguments to `fopen`. Keep one heap block per recursion
-  level on the 8 KB worker stack; never a line-sized stack local (see §17).
+  level on the 28 KiB worker stack; never a line-sized stack local (see §17).
 
 ---
 
@@ -834,7 +834,7 @@ prechecks, partial-file cleanup):
   `filetype`; `view`/`open` (fullscreen viewer), `draw image` (16-color
   glyph ramp), `gfx image` (canvas blit), `image info` (scriptable WxH/bpp).
   Bounded by `P4_CONFIG_IMAGE_MAX_BYTES`.
-- **Game-loop pattern** (BOUNCE.BAT shape): `gfx init` once → per frame
+- **Game-loop pattern** (the migrated `GFXTOOL.BAT` `-DEMO-BOUNCE` leg): `gfx init` once → per frame
   (`set /a` physics in array slots → `gfx clear` → `gfx blitmany` the
   formation → ONE `gfx show`) → `gfx stats` after. Mid-loop `screenshot`
   freezes the loop for seconds — capture once after.
@@ -918,11 +918,11 @@ prechecks, partial-file cleanup):
   When unset it returns immediately, so the normal app transcript and pace are
   unchanged. `APPLIB.BAT` uses `call :label` internally (same file) and is a
   working example of a shared library beyond the Companion's `LIB.BAT`.
-- **Browser showcase:** `WEB.BAT` renders `sd:/WEB/INDEX.HTML` offline with
-  `browser <file>`, captures the page with `screenshot sd:/WEB/SHOT.BMP`, and
-  exits. `apps/website/` holds the page; `apps/app_manifest.py` deploys the
-  `WEB/` site alongside the `.BAT` and `.APPINFO` files. `CHAT.BAT` is the
-  board-to-board chat menu over `chat host/peer/send/poll/status`.
+- **Browser showcase:** `apps/browser/BROWSER.BAT` opens `sd:/WEB/INDEX.HTML`
+  offline through the `browser app` modal (the one web front door; it replaces
+  the retired `WEB.BAT`). `apps/website/` holds the page; `apps/app_manifest.py`
+  deploys the `WEB/` site alongside the `.BAT` and `.APPINFO` files. `CHAT.BAT`
+  is the board-to-board chat menu over `chat host/peer/send/poll/status`.
 - **Job coordination:** `lock <name> [/t:secs]` / `unlock <name>` (named
   mutexes, auto-released at job exit), `signal <name>` / `wait <name> [/t:secs]`
   (sticky events, one signal wakes one waiter). A job's `set` writes go to a
@@ -934,7 +934,8 @@ prechecks, partial-file cleanup):
 
 ## 18. Budgets and prohibitions (read before clever ideas)
 
-- **Stacks:** the worker task is 32 KB and `batch → pipeline → batch` is
+- **Stacks:** the worker task is 28 KiB (`P4_CONFIG_COMMAND_TASK_STACK` =
+  28672) and `batch → pipeline → batch` is
   recursive — deep app nesting (e.g. `launch`ed batch → `while` → `call` →
   `for`) already runs near the edge, so never add a command/line-sized
   stack local on that path: heap-allocate transient buffers (the

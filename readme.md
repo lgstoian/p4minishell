@@ -25,7 +25,7 @@ read the page from SD with no network at all. CSS
 colours and `background-image` backdrops, block-glyph images (BMP/PNG/JPEG
 through the one decoder) and JS `onload`/`onclick` handlers are live on the
 device - the live Wikipedia article is fetched and rendered whole. The showcase dashboard ships in
-`apps/website/` and is driven by `WEB.BAT`.
+`apps/website/` and is driven by `apps/browser/BROWSER.BAT`.
 
 ![The P4MiniShell browser rendering the device dashboard from sd:/WEB/INDEX.HTML](docs/assets/browser-website.png)
 
@@ -72,7 +72,7 @@ web-style cards or gradients.
 | ESP32 Wikipedia article fixture (H1, infobox, link colour, image outcomes) | [`wiki_esp32.html`](tools/host/fixtures/webapp/wiki_esp32.html) |
 | Exact rendered text/colour-run baselines | [`features.txt`](tools/host/fixtures/webapp/baseline/features.txt), [`hello.txt`](tools/host/fixtures/webapp/baseline/hello.txt) |
 | Richer shipped example page (deployed via `apps/app_manifest.py`) | [`apps/webapp/RICH.HTML`](apps/webapp/RICH.HTML) |
-| Batch-facing app shim | [`apps/webapp/WEBAPP.BAT`](apps/webapp/WEBAPP.BAT) |
+| Batch-facing app shim | [`apps/showcase/SHOWCASE.BAT`](apps/showcase/SHOWCASE.BAT) (webapp panel) |
 | Fixture format and gate rules | [`tools/host/fixtures/webapp/README.md`](tools/host/fixtures/webapp/README.md) |
 
 **DOS presentation proofs (host-generated from the real render path, not device
@@ -130,7 +130,7 @@ python tools/make_web_screenshots.py --check  # verify the committed DOS proofs
 python tools/make_webapp_proof.py --update    # DOS feature + form proofs (--check / --self-test too)
 python tools/visual_proof_gate.py --check     # DOS palette, box borders, ink bands, distinct signatures
 python tools/visual_proof_gate.py --self-test # 9 canaries: blank/blue/palette/border/tofu/duplicate + clean control
-python tools/host_browser_gate.py --check     # real renderer on wiki + 4 DOS + 10 common (1003 assertions)
+python tools/host_browser_gate.py --check     # real renderer on wiki + 4 DOS + 10 common + 3 XML/XHTML (18 fixtures, 1003 assertions)
 python tools/host_browser_gate.py --self-test # 111 red canaries, no board
 ```
 
@@ -275,7 +275,7 @@ apps are being redrawn as distinct DOS dashboards (boxed panels, status bars,
 ASCII/CP437 charts, one flagship showcase), and the HTML fixtures above are
 rendered into DOS-style browser screenshots. These are host-generated proofs
 checked by `tools/visual_proof_gate.py --check`, not device captures; no
-hardware result is claimed. See the [changelog](changelog.md) `[Unreleased]`
+hardware result is claimed. See the [changelog](changelog.md) `[v1.7.0]`
 section and the [app gallery](docs/apps.md).
 
 **Implemented and verified**
@@ -399,17 +399,20 @@ section and the [app gallery](docs/apps.md).
 > `type` stdin, pipe spools under `sd:/tmp`). The tour below describes them;
 > both boards pass the full regression sweep and dogfood run on this release.
 
-Reference apps that ship in `apps/` include `companion` (a pure-batch system
-helper with the SYS/FILES/NET/FUN/SET sub-apps), `tcmd` (dual-pane commander),
-`snake`, `elite`, `adventure`, `notes`, `mood` and `moodsvc`, `gfxdemo`
-(`BOUNCE`, `GFXTOOL`, `PLOT`), `pics`, `taskmgr` (batch task manager: pool
-jobs, priorities, services, events), `diag` (system health, capability and
-frame-rate diagnostics), `chat`, `web` (the browser showcase), `writer` (the
-writer deck, including EPUB export), `palmtop`, `fun`, `files`, `net`, `set`,
-`sys`, `agenda`, `hybrid`, `controlflow`, `uitest`, `pkgtest` and `svc`. `APPLIB.BAT` is the shared routine library; every
-entry app calls its opt-in `probe` when `P4_APP_FEATURES=1`, which the
-regression suite uses to exercise the locale, JS, browser and cookie surfaces
-from every app.
+The reference app suite was consolidated from 40 to 21 apps; the authoritative
+list, the deprecated-app mapping and each app's proof live in
+[`docs/apps.md`](docs/apps.md). The survivors are `APPLIB` (the shared routine
+library every entry app calls), `ADVENT`, `GFXTOOL` (the gfx workbench with the
+migrated BOUNCE/PLOT/RICH demo legs), `MOOD`, `CHAT`, `DIAG`, `ELITE`, `NOTES`,
+`PICS`, `SNAKE`, `BROWSER` (the one web front door), `TCMD`, `TASKMGR`, `WRITER`,
+`PKGTEST`, `UITEST`, `COMPANION` (the pure-batch system hub with the
+SYS/FILES/NET/FUN/SET modules), `SHEET`, `CALC`, `SHOWCASE` (the flagship
+dashboard with the migrated webapp/control/hybrid/palmtop legs) and `PIM` (the
+contacts/tasks/today/agenda hub). `MOODSVC`, `SVC` and `MEMLOG` are installed
+services, not launch apps (no `APPINFO`). `APPLIB.BAT` is the shared routine
+library; every entry app calls its opt-in `probe` when `P4_APP_FEATURES=1`,
+which the regression suite uses to exercise the locale, JS, browser and cookie
+surfaces from every app.
 
 > **Build constraints.** The LVGL sample applications are excluded from the
 > build to fit the image budget. SoftAP is compiled in for the captive portal
@@ -505,7 +508,7 @@ python apps/push_templates.py <COM_PORT>      # writerdeck document templates ->
 python apps/push_dicts.py <COM_PORT>          # writerdeck spell wordlists -> sd:/DICTS/
 ```
 
-Then, at the shell prompt: `launch COMPANION`, `tcmd`, `snake`, `bounce`, and
+Then, at the shell prompt: `launch COMPANION`, `tcmd`, `snake`, `gfxtool`, and
 so on. Install a package with `pkg install <app>` and remove it with
 `pkg remove <app>`.
 
@@ -642,8 +645,9 @@ P4Sync is a host-side companion, not firmware: `tools/p4sync` provides an
 agent-friendly CLI and a JSON-lines bridge that reuse the **existing** USB
 harness (`p4test` sessions, SDFX `sdbridge`, `pim_sync`, screenshots). No new
 serial code, framing engine or firmware verb is added. The Windows 11 WPF GUI
-in `apps/p4sync_gui` is a JSON client of that bridge with nine pages (devices,
-dashboard, files, screenshot, PIM, apps, shell, plan, settings), SDFX
+in `apps/p4sync_gui` is a JSON client of that bridge with eleven pages (devices,
+dashboard, files, screenshot, PIM, apps, shell, plan, tasks, diagnostics,
+settings), SDFX
 push/pull, a screenshot preview verified by PNG SHA-256/size, stale
 `image.json` recovery and credentials in Windows Credential Manager. Run the
 board-free gate with `python tools/p4sync_gate.py --check` (51 checks;
@@ -840,7 +844,7 @@ of truth is `sdkconfig.defaults`). Adding a board is documented in
 | [test/README.md](test/README.md) | Unit-test layout and how to run them |
 | [harness.md](harness.md) | Full testing harness guide (unit, suites, drivers, diagnostics) |
 | [tools/README.md](tools/README.md) | Host-side drivers and hardware tests |
-| [p4sync.md](p4sync.md) | P4Sync user guide: capabilities, CLI/bridge usage, Windows 11 GUI with screenshots of all nine pages |
+| [p4sync.md](p4sync.md) | P4Sync user guide: capabilities, CLI/bridge usage, Windows 11 GUI with screenshots of all eleven pages |
 | [tools/p4sync/README.md](tools/p4sync/README.md) | P4Sync agent CLI + JSON bridge over the existing USB harness (commands, contract, board-free gate) |
 | [apps/p4sync_gui/README.md](apps/p4sync_gui/README.md) | Windows 11 / WPF desktop companion: pages, mock mode, credentials, build/tests |
 | [tools/thirdparty/miniaudio/README.md](tools/thirdparty/miniaudio/README.md) | Host-only miniaudio v0.11.26 (MIT-0/public domain) used for firmware-ready WAV asset preparation |

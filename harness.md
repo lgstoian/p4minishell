@@ -57,8 +57,8 @@ python -m pip install pyserial cryptography opencv-python Pillow
 
 - **Do not** use a different IDF major for the build (the vendored
   `managed_components/` and `sdkconfig` are pinned to 5.5.6).
-- The unit-test app has its own partition table (`test/partitions.csv`, 2 MB);
-  it is built and flashed separately from the firmware.
+- The unit-test app has its own partition table (`test/partitions.csv`, 3M
+  factory partition); it is built and flashed separately from the firmware.
 
 ## 2. Selecting a port and a board
 
@@ -152,10 +152,11 @@ byte-exact `docs/assets/web/` mirror of each web page.
 `--update` rewrites the signature manifest; a missing or stale signature makes
 `--check` red. The checked set is the four DOS pages under `screenshots/web/`
 plus `docs/assets/web-features.png` and `docs/assets/webapp-forms.png`.
-`--self-test` runs seven in-memory canaries — blank frame, default-blue/shell
-chrome, wrong palette, broken border, tofu glyph cells, a duplicate page
-signature, and a clean frame that must be accepted — and is red if any bad case
-passes or the clean control fails. `host_all_gates.py` exposes these as gate ids
+`--self-test` runs nine in-memory canaries — blank frame, default-blue/shell
+chrome, wrong palette, broken border, tofu glyph cells, a transcript-marker
+dump, a normal-ink control, a duplicate page signature, and a clean frame that
+must be accepted — and is red if any bad case passes or the clean control
+fails. `host_all_gates.py` exposes these as gate ids
 `visual`/`visual_canary` and the real-execution page checks as `browser`/
 `browser_canary`. The PNGs come from
 `python tools/make_web_screenshots.py --update` (functional `portal`,
@@ -264,12 +265,12 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   text-only. Current result: 19 fixtures / 1040 assertions OK. It opens no serial port and
   touches no board: a pass only says the shared render path is stable on the
   host, never that hardware is signed off (§0 still governs).
-  `apps/webapp/WEBAPP.BAT` is the board-facing reference shim for the same
+  `apps/showcase/SHOWCASE.BAT` is the board-facing reference shim for the same
   `webapp` facade. The DOS-presentation slot adds visual assertions on those
   parsed rows (boxed frame rows, a status/footer line, no empty-box glyphs and
   no raw debug labels); its red canaries cover that check too.
 - **Browser real-execution pre-gate (v1.6 visual cycle):** `tools/host_browser_gate.py`
-  uses the same ELF but asserts what the renderer actually emitted for 15
+  uses the same ELF but asserts what the renderer actually emitted for 18
   fixtures: the ESP32 wiki page (H1, infobox, bright-cyan `Espressif Systems`
   link, `240 MHz`, both image outcomes), the four DOS showcase pages and the ten
   common-webpage pages.
@@ -289,10 +290,10 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   `batch_io_ops_t.file_open` / `stat_path` hooks; the fixture root comes from
   `--root` or `P4_HOST_SD_ROOT` (default: the fixture directory) and a missing
   root is an honest failure, not a simulated card. `--fixture`, `--check`
-  (default), `--update` and `--self-test` (7 canaries) are supported; the ELF is
+  (default), `--update` and `--self-test` (11 canaries) are supported; the ELF is
   discovered under the repo build dirs and POSIX ELFs run through WSL on Windows.
   Verified: now **3 fixtures / 42 assertions** (the added `REGISTRY.BAT`
-  fixture covers `reg`/`lib`/`try`/`finally`) plus 10 red canaries; the Unity
+  fixture covers `reg`/`lib`/`try`/`finally`) plus 11 red canaries; the Unity
   host lane is 393/0/0. This is a pre-gate only — never hardware sign-off; the
   on-device suites remain authoritative (§0).
 - **TUI render pre-gate (v1.6):** `tools/host_tui_gate.py` compiles the **one**
@@ -402,7 +403,7 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
 ## 3. Layer 1 — on-target unit tests (Unity)
 
 Pure/headless logic runs on the P4 in `test/` (Unity; the static case count is
-**809** in the current tree - the v1.4.3 browser-cache, grid-resolve and
+**861** in the current tree - the v1.4.3 browser-cache, grid-resolve and
 interactive-`for` cases, the `trap` cases in `test/main/test_trap.c`, and the
 v1.6 native-payload/loader, gfx toolkit, TUI frame/widget, modal, HTML/CSS/JS
 and batch-expression cases - refresh the hardware count with `tools/unit_run.py`;
@@ -470,7 +471,7 @@ Suites (`tools/suites/sNN_*.py`) and what they cover:
 | `s20_website` | the offline browser dashboard: deploys `apps/website/` (HTML + BMP logo), renders `sd:/WEB/INDEX.HTML`, runs the JS event hook, captures `browser-website.bmp` for the docs |
 | `s21_wikipedia` | the browser acceptance gate: deploys a trimmed `en.wikipedia.org/wiki/ESP32` fixture (infobox, table, list, links, a PNG and a JPEG) and asserts the rendered structure, link colour, missing-image alt text and a BMP capture. `P4_WIFI_LIVE=1` adds a live HTTPS fetch (credentials from `tools/wifi_local.json`) |
 | `s22_canvas` | the HTML5 subset gate: renders `apps/website/canvas.html` (CSS page/banner backgrounds + a 96x48 canvas drawn through the 2D context), asserts the canvas width/height reached JS, the bitmap replaced the fallback, the red/green/cyan colour runs and pixels, background pixels, no panic, and a BMP capture |
-| `s23_apps_usb` | the drive-aware apps gate: installs the fixture and HYBRID under `usb:/APPS`, asserts `launch /list` discovers them, that `%APPDRIVE%`/`%APPROOT%`/`%APPNAME%` report the USB root, that the same app on SD reports `sd:`, and that HYBRID completes from USB. **Requires a mounted USB stick**; without one it reports an explicit skip (0 checks, no false green) so the rest of the full tier can run |
+| `s23_apps_usb` | the drive-aware apps gate: installs the `USBROOT` fixture under `usb:/APPS`, asserts `launch /list` discovers it, that `%APPDRIVE%`/`%APPROOT%`/`%APPNAME%` report the USB root, that the same app on SD reports `sd:`, and that `USBROOT` completes from USB. **Requires a mounted USB stick**; without one it reports an explicit skip (0 checks, no false green) so the rest of the full tier can run |
 | `s24_render_alpha` | the v1.4.3 presentation gate: launches TCMD three times (opaque, opaque control, `alpha=40%`/`scrim=40%`), snapshots its TUI with the documented `p` snap key, and asserts the two opaque runs are pixel-identical while the translucent run blends the surface background across the screen without changing content or text ink; restores the installed `TCMD.APPINFO`; opens a real `dialog /t:3` with `scrim` set (host capture while the modal is up, no panic); asserts `draw text "😀"` stores the retro U+263A glyph by comparing panel snapshots against a literal U+263A page and a cleared cell. **Reboots first** (the transcript surface keeps stale LVGL background state across a session) |
 | `s25_apps_gallery` | the docs gallery: drives every reference app to its main screen, asserts each capture's identity, ink and theme, and stages PNGs for `tools/publish_gallery.py`; the committed captures are re-checked by `tools/gallery_audit.py` with `tools/gallery_audit_selftest.py` as its red canary |
 | `s26_portrait` | portrait geometry and runtime rotation on the Tab5: grid resolve (80 columns, extra rows), surface/modal fill, reflow through `rotate 90`/`rotate 0`, touch after rotation, and PSRAM stability over five rotate cycles |

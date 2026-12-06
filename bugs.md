@@ -1065,4 +1065,4 @@ Recorded here so they are not re-reported as new bugs.
 | ID | Location | Finding | Status |
 |----|----------|---------|--------|
 | C3 | `components/header/header.c` | `s_header_state` written from several tasks while LVGL reads | **DEFERRED** — scalar writes are atomic; lock refactor touches 96 accesses in fragile LVGL code |
-| C5 | `components/display/display.c` | `display_set_refresh_rate()` is a stub | panel/BSP does not expose dynamic refresh |
+| C5 | `components/display/display.c` | `display_set_refresh_rate()` was a stub | **RESOLVED (v1.7.0)** — the panel/BSP does not expose dynamic refresh, so the API was removed instead of left returning `ESP_ERR_NOT_SUPPORTED`; `display_get_refresh_config()` remains |

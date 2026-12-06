@@ -267,14 +267,15 @@ and keep their contract; prefer `link` for anything destructive.
   `browser css` / `js eval` surfaces and the page engine's one DOM event
   dispatcher and JS timer queue, so page JavaScript — including handlers fired
   by `webapp event` and timers advanced by `webapp tick` — runs in that same
-  QuickJS sandbox with the same limits. `apps/webapp/WEBAPP.BAT` opens the local
-  `%APPDRIVE%/WEB/INDEX.HTML`; a page reached through `webapp open <url>` is
+  QuickJS sandbox with the same limits. `apps/showcase/SHOWCASE.BAT` opens the
+  local `%APPDRIVE%/WEB/RICH.HTML`; a page reached through `webapp open <url>` is
   remote content and untrusted. `tools/host_webapp_gate.py` is a host render
   pre-check, not a security boundary or a hardware proof.
 - **MCP is a remote client.** `mcp connect` uses the networking HTTP/TLS
-  policy; responses are displayed, never auto-run. The optional `token` is not
-  yet sent (bearer transport is a follow-up); do not rely on it for
-  authentication until that lands. Treat a remote MCP server as untrusted.
+  policy; responses are displayed, never auto-run. When a `token` is configured,
+  `components/mcp/mcp.c` sends exactly one `Authorization: Bearer <token>`
+  header per request through the existing networking caller-header seam, and
+  `mcp status` never prints the secret. Treat a remote MCP server as untrusted.
 - **Images** are fetched/read only when `P4_CONFIG_BROWSER_IMAGES=1`, capped at
   `P4_CONFIG_BROWSER_IMAGE_MAX_BYTES` (64 KiB) and decoded by the existing gfx
   BMP validator (no shell, no code execution).
@@ -284,5 +285,8 @@ and keep their contract; prefer `link` for anything destructive.
 - Physical SD access defeats the device lock (recovery path above).
 - Default `httpd` credential until you rebuild with your own.
 - No audit log of unlock attempts; no wipe-after-N-failures.
-- `spi` transactions and touch-wake are unavailable on this board and fail
-  loudly rather than silently (see `roadmap.md` open gaps).
+- `spi` transactions are available on both boards through the `spi` toolkit
+  (SPI3 with caller-supplied pins; `ai-context.md` §Tab5 On-Board Hardware
+  Rules). Touch-wake is per board/revision: wired on Tab5 ST7123/ST7121 units
+  (GPIO23) and armed by `sleep`, and honestly unavailable on GT911 Tab5 units
+  and the JC1060P470 reference (no interrupt wired) — see `roadmap.md` open gaps.

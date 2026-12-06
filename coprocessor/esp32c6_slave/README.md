@@ -56,7 +56,7 @@ idf.py -B build-<board> -DC6_BOARD=<board> -p <COPROCESSOR_PORT> flash monitor
 ```
 
 After flashing, the host log should report a co-processor version in the same
-`3.0.x` release line the host was built against. The host enforces a version
+`3.1.x` release line the host was built against. The host enforces a version
 compatibility gate at boot, so keep the two in sync (see the Wi-Fi rules in
 [`../../ai-context.md`](../../ai-context.md)).
 

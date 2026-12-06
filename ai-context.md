@@ -246,11 +246,11 @@ the bug-campaign log live in [`bugs.md`](bugs.md).
   included) after printing the text; serial scripts must send `q` afterwards.
   Batch/headless runs print text only.
 - **Boot order is load-bearing:** `shell_init()` + `command_init()` run before
-  `display_init()` in `app_main()` because the 32 KiB command worker needs
+  `display_init()` in `app_main()` because the 28 KiB command worker needs
   one contiguous internal-RAM block and display/LVGL bring-up eats it first
-  (Tab5 bricked deterministically at 95,943 free / 32,756 largest vs 32,768
-  needed). Never move display init above them; never shrink the worker stack
-  without high-water proof under deep TUI load; never put the main worker on
+  (Tab5 bricked deterministically at a 32 KiB worker: 95,943 free / 32,756
+  largest vs 32,768 needed). Never move display init above them; never shrink
+  the worker stack without high-water proof under deep TUI load; never put the main worker on
   a PSRAM stack (it runs OTA flash writes, during which PSRAM is
   inaccessible).
 - **AP beacons brownout USB-powered boards:** full-power SoftAP TX rebooted
@@ -1014,8 +1014,8 @@ tools use a webcam to observe the device; prefer them over guessing.
 - Boot-time internal RAM is the scarce resource, and PSRAM is NOT `MALLOC_CAP_DMA` on this P4 build
   (`dma_spi=0`), so `MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA` requests fall back to internal RAM. The
   central allocator is `components/p4heap/` (PSRAM-first bulk, explicit small DMA, bulk PSRAM-or-fail;
-  plain `malloc()` is PSRAM-first via `sdkconfig.defaults:140-141`
-  `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0` + `RESERVE_INTERNAL=32768`). New
+  plain `malloc()` is PSRAM-first via `sdkconfig.defaults:171-172`
+  `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0` + `RESERVE_INTERNAL=0`). New
   tasks whose work never runs with the flash cache disabled SHOULD use
   `xTaskCreate*WithCaps(..., MALLOC_CAP_SPIRAM)` (and `vTaskDeleteWithCaps` if they self-delete) to
   keep the boot peak low. Tasks that may touch host flash/NVS (the command worker, the Wi-Fi
@@ -1129,7 +1129,8 @@ tools use a webcam to observe the device; prefer them over guessing.
 - The UART console reader treats a raw ETX (`0x03`) as the foreground break: it drops the
   partial line and calls `shell_request_abort()` (so serial Ctrl+C cancels a stuck command).
   Native modal surfaces on the shared runtime set `modal_surface_t.abort_cancels` (all the
-  ready-made dialog/list/ask/form/browse/view/image/hex ones) and `modal_surface_run()` polls
+  ready-made dialog/list/ask/form/browse/view/image/hex/form-ex/picker/progress ones and the
+  browser `html` surface) and `modal_surface_run()` polls
   the abort on a 100 ms wait. The editor leaves it false (it owns a quit confirmation). Do not
   make a ready-made surface wait on `portMAX_DELAY` (bugs.md F10).
 - The prompt is a runtime template owned by `components/shell/`. Never hardcode the prompt
@@ -1462,7 +1463,7 @@ the raster core + 8x8 font are `components/gfx/`
 - The `calc` command (`components/batch/calc.c`) is a batch language verb and MUST keep its
   evaluator frames small: `calc_value_t` (double + fixed string) lives in parser locals across
   the additive/multiplicative/unary/power/primary/function-call recursion, so a deeply nested
-  expression on the 8 KB worker stack must not blow the budget. Keep string payloads at
+  expression on the 28 KiB worker stack must not blow the budget. Keep string payloads at
   `P4_CONFIG_CALC_STR_BYTES`; `POL`/`REC` set the X/Y environment variables as their documented
   side effect; an expression using shell syntax (`^ & | < >`) must be quoted at the prompt, and
   the dispatcher feeds `shell_command_calc_line()` the raw unsplit line so quoted string
@@ -1867,13 +1868,13 @@ the raster core + 8x8 font are `components/gfx/`
 
 ### TUI Rules (v0.38.1 - 80x25 grid in the live transcript rect, `components/tui/`, font 384 glyphs, `draw`/`gfx`, fullscreen, screenshot)
 
-- The TUI logical grid is `P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` (`80×25` `p4minishell_config.h:325`, DOS parity) — a heap cell buffer (`tui_cell_t utf8[4]` `components/tui/tui.h:35`, `tui_cell_set` `components/tui/tui.c:129`) with fg/bg/attribute per cell. It is CLAMPED to the logical grid, never to pixels; the pixel rect is the live transcript region `1024x510` (`tui status`) via `windows_enter_tui_mode()` / `windows_refresh_tui_surface()` / `windows_notify_keyboard_visibility` (`components/windows/windows.c:312`). That rect follows rotation and on-screen-keyboard visibility — `P4_CONFIG_TUI_*` maps to it, not to a fixed screen size. `utf8[4]` is REQUIRED (3-byte box UTF-8 `SH_BOX_*` + NUL); `utf8[2]` truncated box draws.
-- Font: extended `unscii_16` in-place (`managed_components/lvgl__lvgl/src/font/lv_font_unscii_16.c`, 384 glyphs U+2500-U+257F + U+2600-U+26FF, cmaps 3, no duplication, `sdkconfig.defaults:33` `CONFIG_LV_FONT_UNSCII_16=y`) via `windows_get_terminal_font()` for `s_tui_label` (`lv_label_set_recolor true`). `SH_BOX_*` UTF-8 sequences are the ONLY box source.
-- Drawing primitives MUST honor style and title via `tui_cell_set`: `tui_draw_box` (`components/tui/tui.c:241`) selects `SH_BOX_TL`/`H`/`V` vs `TL2`/`H2`/`V2` vs `TLR`/`TRR`/`BLR`/`BRR` per `single`/`double`/`rounded` and centers title with spaces; `tui_draw_line` (`components/tui/tui.c:296`) selects `SH_BOX_H`/`V` vs `H2`/`V2` vs `HL`/`VL` per `single`/`double`/`heavy`; `tui_flush` (`components/tui/tui.c:620`) coalesces by fg and emits `#RRGGBB ` per run via `ansi_get_palette_color` PowerShell palette (no duplicate palette) into `s_tui_label`. Default fg 16 emits no tag.
-- Fullscreen: `draw fullscreen on|off` (global) + `tui fullscreen on|off` (per-app) both route to `tui_enter_fullscreen`/`tui_exit_fullscreen` (`components/tui/tui.c:417`) which call `windows_set_fullscreen`/`header_set_visible` (`components/windows/windows.c:418`) — header hidden completely when fullscreen, kept visible by default. Dynamic keyboard scaling via `windows_notify_keyboard_visibility` MUST be kept; `tui_refresh_surface` (`components/tui/tui.c:408`) on rotation/keyboard. `tui status` reports `rect 1024x510 cols 80 rows 25` + fullscreen + font.
-- Prompt: all inputs MUST honor `shell_prompt_render_plain()` (`components/shell/shell.c:412`): `main.c:112` input line echo `SHELL_PROMPT` → `shell_prompt_render_plain()`, `modal_surf.c:412` `ask` placeholder `shell_prompt_render_plain()` + `keyboard_bind_textarea`, shell echo situational `SH_PROMPT` color.
+- The TUI logical grid is `P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` (`80×25` `p4minishell_config.h`, DOS parity) — a heap cell buffer (`tui_cell_t utf8[4]` `components/tui/tui.h`, `tui_cell_set` `components/tui/tui.c`) with fg/bg/attribute per cell. It is CLAMPED to the logical grid, never to pixels; the pixel rect is the live transcript region `1024x510` (`tui status`) via `windows_enter_tui_mode()` / `windows_refresh_tui_surface()` / `windows_notify_keyboard_visibility` (`components/windows/windows.c`). That rect follows rotation and on-screen-keyboard visibility — `P4_CONFIG_TUI_*` maps to it, not to a fixed screen size. `utf8[4]` is REQUIRED (3-byte box UTF-8 `SH_BOX_*` + NUL); `utf8[2]` truncated box draws.
+- Font: extended `unscii_16` in-place (`managed_components/lvgl__lvgl/src/font/lv_font_unscii_16.c`, 384 glyphs U+2500-U+257F + U+2600-U+26FF, cmaps 3, no duplication, `sdkconfig.defaults` `CONFIG_LV_FONT_UNSCII_16=y`) via `windows_get_terminal_font()` for `s_tui_label` (`lv_label_set_recolor true`). `SH_BOX_*` UTF-8 sequences are the ONLY box source.
+- Drawing primitives MUST honor style and title via `tui_cell_set`: `tui_draw_box` (`components/tui/tui.c`) selects `SH_BOX_TL`/`H`/`V` vs `TL2`/`H2`/`V2` vs `TLR`/`TRR`/`BLR`/`BRR` per `single`/`double`/`rounded` and centers title with spaces; `tui_draw_line` (`components/tui/tui.c`) selects `SH_BOX_H`/`V` vs `H2`/`V2` vs `HL`/`VL` per `single`/`double`/`heavy`; `tui_flush` (`components/tui/tui.c`) coalesces by fg and emits `#RRGGBB ` per run via `ansi_get_palette_color` PowerShell palette (no duplicate palette) into `s_tui_label`. Default fg 16 emits no tag.
+- Fullscreen: `draw fullscreen on|off` (global) + `tui fullscreen on|off` (per-app) both route to `tui_enter_fullscreen`/`tui_exit_fullscreen` (`components/tui/tui.c`) which call `windows_set_fullscreen`/`header_set_visible` (`components/windows/windows.c`) — header hidden completely when fullscreen, kept visible by default. Dynamic keyboard scaling via `windows_notify_keyboard_visibility` MUST be kept; `tui_refresh_surface` (`components/tui/tui.c`) on rotation/keyboard. `tui status` reports `rect 1024x510 cols 80 rows 25` + fullscreen + font.
+- Prompt: all inputs MUST honor `shell_prompt_render_plain()` (`components/shell/shell.c`): `main/main.c` input line echo `SHELL_PROMPT` → `shell_prompt_render_plain()`, `components/modal/modal_surf.c` `ask` placeholder `shell_prompt_render_plain()` + `keyboard_bind_textarea`, shell echo situational `SH_PROMPT` color.
 - Screenshot debug loop (`grab_screenshot.py --port COM11 --out out.png --crop-transcript` + `capture_tui.py`) crops to transcript rect for pixel-perfect verification; use it during hardware bug hunting.
-- The cell buffer is heap-allocated (PSRAM `MALLOC_CAP_SPIRAM`); every `draw`/`locate`/`color` call clamps to `80×25` and `tui_flush` diffs into LVGL recolor runs. CSI sequences are handled by `components/ansi/ansi.c` (`ansi_process_text` / `ansi_vformat`), so SGR codes in batch `draw`/`color`/`ansi` share one parser. Alt-screen `ESC[?1049h/l` save/restore (`tui_alt_enter`/`tui_alt_leave` `components/tui/tui.c:327`) is unconditional. `draw` auto-enters TUI (`tui_init` `components/tui/tui.c:56`) when no TUI/modal surface is active.
+- The cell buffer is heap-allocated (PSRAM `MALLOC_CAP_SPIRAM`); every `draw`/`locate`/`color` call clamps to `80×25` and `tui_flush` diffs into LVGL recolor runs. CSI sequences are handled by `components/ansi/ansi.c` (`ansi_process_text` / `ansi_vformat`), so SGR codes in batch `draw`/`color`/`ansi` share one parser. Alt-screen `ESC[?1049h/l` save/restore (`tui_alt_enter`/`tui_alt_leave` `components/tui/tui.c`) is unconditional. `draw` auto-enters TUI (`tui_init` `components/tui/tui.c`) when no TUI/modal surface is active.
 - New full-screen TUI surfaces MUST be `modal_surface_t` descriptors on the shared modal runtime (`components/modal/modal_surf.c`), never a private loop. They MUST accept `/t:secs` (auto-cancel via FreeRTOS one-shot timer firing `MODAL_EVENT_CLOSE_REQUEST`) and `/v:NAME` (store result variable; dialog/list/ask/browse all do), and MUST be routed through the generic `shell_command_ops_t.modal_*` hooks. `dialog`/`list`/`ask` dispatcher was missing from `command.c` — now wired; `browse`/`view`/`hexview` were `return -1` stubs — now restored on the same runtime. Companion testing (incl. `SVC.BAT`/`AGENDA.BAT`) is hardware-verified: deep 8/8. Window stack via nested `tui_draw_box` with title is the essential feature.
 
 ### TUI Workspace Rules (v1.4.0 - panes / widgets / HUD / events, `components/tui/tui_pane.{h,c}`)
@@ -1887,7 +1888,7 @@ the raster core + 8x8 font are `components/gfx/`
 - **Event multiplexer**: typed events (key, tap, timer, serial, resize) queue for batch scripts. `event /wait MS` blocks with a FreeRTOS binary semaphore; `event /type` / `field` / `dispatch` / `post` / `clear` / `count` inspect and manage. `while` + `event /wait` replaces polling. Events posted from the command layer; the workspace layer never calls `shell_execute_command`.
 - **Key bindings**: `key /bind KEY LABEL` maps key names (F1..F12, CTRL+R) to batch labels. `key /inject` pushes synthetic input via `shell_input_line_set_text()`. Input modes: line (default), raw, passthrough.
 - **Touch hotspots**: `tap /on X Y W H LABEL` registers rect-to-label mappings. Overlaps resolve to the most recently added (topmost). Hit-testing is `tui_tap_hit(x, y)`.
-- **Config**: 18 new `P4_CONFIG_WS_*` macros in `p4minishell_config.h` + `.yaml` (workspace section). All capacities are compile-time.
+- **Config**: 17 `P4_CONFIG_WS_*` macros in `p4minishell_config.h` + `.yaml` (workspace section). All capacities are compile-time.
 - **Tests**: 15 new unit tests in `test/main/test_tui.c` covering pane add/close/duplicate/focus/cycle/hide/split/append, widget add/remove/types, HUD add/remove/refresh, event post/get/wait/clear, key bind/unbind/mode, tap add/hit/clear, workspace reset.
 
 ### Modal Layer Rules (v1.4.0 - mode frames / chords / dialogs / scopes / macros, `components/tui/tui_modal.{h,c}`)
@@ -1902,7 +1903,7 @@ the raster core + 8x8 font are `components/gfx/`
 - **Guards**: `guard /on enter|leave TYPE LABEL` registers transition hooks. `guard /off` clears them. Non-zero errorlevel from a guard cancels the transition.
 - **Dialogs**: nested blocking frames that return a value. `mdialog /confirm` / `/input` push a dialog frame; result is set by the verb layer; `mdialog /result` reads it. The `m` prefix avoids collision with the existing `dialog` modal surface.
 - **Macros**: `mmacro /record NAME` starts capturing events; `mmacro /stop` ends it; `mmacro /replay NAME N` replays through the same execution path. Events stored in fixed-size arrays.
-- **Config**: 15 new `P4_CONFIG_MODAL_*` macros in `p4minishell_config.h` + `.yaml` (modal section). All capacities are compile-time.
+- **Config**: 18 `P4_CONFIG_MODAL_*` macros in `p4minishell_config.h` + `.yaml` (modal section). All capacities are compile-time.
 - **Tests**: 12 new unit tests in `test/main/test_tui.c` covering mode push/pop/switch, bindings, chords, commands, scopes, guards, dialogs, macros, and repeat. — not a second window manager.
 
 ### Display and Touch
@@ -1974,7 +1975,7 @@ the raster core + 8x8 font are `components/gfx/`
   default internal allocator fails `mbedtls_ssl_setup` with
   `MBEDTLS_ERR_SSL_ALLOC_FAILED` (-0x7F00) (P3).
 - `CONFIG_LWIP_MAX_SOCKETS` may be 12 but **not 16** on this build: 16 makes the
-  32 KB command-worker task creation fail at boot ("Failed to create command
+  28 KiB command-worker task creation fail at boot ("Failed to create command
   worker task") because internal RAM is tight (P13).
 - Only the official path is permitted: `espressif/esp_hosted` + `espressif/esp_wifi_remote`.
   Never introduce custom RPC, an alternative transport, or a re-implemented control plane.
@@ -1983,10 +1984,12 @@ the raster core + 8x8 font are `components/gfx/`
   event loop -> default STA netif -> esp_wifi_init -> handlers -> STA mode -> start.
   Transport before NVS matters: a dead C6 must report as a transport fault, not as a
   confusing Wi-Fi init error later.
-- Station-only is enforced twice: the code always calls `esp_wifi_set_mode(WIFI_MODE_STA)`,
-  AND both `CONFIG_ESP_WIFI_SOFTAP_SUPPORT` and `CONFIG_WIFI_RMT_SOFTAP_SUPPORT` are
-  disabled. Both symbols are required — esp_wifi_remote mirrors the Wi-Fi Kconfig under
-  its own `WIFI_RMT_` prefix, and on the hosted path that mirror is authoritative.
+- STA is the default runtime: the code calls `esp_wifi_set_mode(WIFI_MODE_STA)` for ordinary
+  operation. SoftAP is compiled in (`CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y` and
+  `CONFIG_WIFI_RMT_SOFTAP_SUPPORT=y`) and enabled only by the opt-in captive-portal
+  (`wifi setup on`) and board-to-board-chat (`chat host on`) flows, which switch to APSTA
+  with a TX-power cap. Both symbols are required — esp_wifi_remote mirrors the Wi-Fi Kconfig
+  under its own `WIFI_RMT_` prefix, and on the hosted path that mirror is authoritative.
 - Wi-Fi startup MUST follow sdkconfig only
 - Auto-start in background task on normal boot
 - Restore after successful c6ota
@@ -2370,12 +2373,13 @@ the raster core + 8x8 font are `components/gfx/`
   feed parser need ~6.5 KB together, and the RSS store save adds ~1 KB. A task that fetches needs
   a stack of 12 KB or more, and a `rss_item_t` (~11 KB) must never be a local — both the RSS poller
   and `rss read` had to be reworked around this.
-- **`shell_cmd` runs close to its 32 KB ceiling on both boards**: after the `s14_apps` sweep it
+- **`shell_cmd` runs close to its 28 KiB ceiling on both boards**: after the `s14_apps` sweep it
   reports only ~800 bytes of headroom (COM3 and COM6 alike), so `launch`ed batch apps are the
   deepest path. Keep new command handlers off that path unless they add no frame, and treat any
   new `launch`-able app as a stack risk (F41/F27).
-- The command worker task stack is `P4_CONFIG_COMMAND_TASK_STACK` (32768 bytes) and is shared by
-  the whole dispatch path
+- The command worker task stack is `P4_CONFIG_COMMAND_TASK_STACK` (28672 bytes = 28 KiB) and is
+  shared by the whole dispatch path. (Earlier campaign notes below quote 8 KB and 32 KB worker
+  stacks — those were the values at the time; the current header value is 28 KiB.)
 - `shell_execute_batch_file()`, `shell_execute_command()`, and `shell_execute_command_core()`
   form a RECURSIVE cycle: a batch file re-enters the pipeline for every line it runs. Their
   stack frames are multiplied by `P4_CONFIG_BATCH_DEPTH_MAX`.
@@ -2431,7 +2435,7 @@ the raster core + 8x8 font are `components/gfx/`
   "other" row); only the pure priority parser is public (`command.h`,
   unit-tested).
 - The `TaskStatus_t` snapshot array MUST be heap-allocated (an entry is ~40 bytes;
-  `P4_CONFIG_TASK_SNAPSHOT_MAX` entries can exceed the 8 KB worker stack) and freed on
+  `P4_CONFIG_TASK_SNAPSHOT_MAX` entries can exceed the 28 KiB worker stack) and freed on
   every path. Cap the count with `P4_CONFIG_TASK_SNAPSHOT_MAX` so a task-creation burst
   cannot blow the allocation or flood the transcript.
 - Per-task CPU% comes from diffing `ulRunTimeCounter` against the previous sample keyed by
@@ -2959,12 +2963,13 @@ Five features adapted from MS-DOS source code analysis, filtered for ESP32-P4 vi
   `p4minishell_config.yaml` documented 32768 ("raised 24576 -> 32768 for recursive dir /S and
   deep batch+TUI stacks"). It is restored to 32768 (the browser fetch+DOM+render path needs
   >24 KB). Keep the header and yaml in lockstep.
-- **`CONFIG_ESP_TIMER_TASK_STACK_SIZE` must be raised (8192).** IDF's 3584 B default overflows
-  when the `esp_timer` task runs the c6ota progress bridge (`c6ota_host_*` -> `snprintf("%s")`).
-  `sdkconfig.defaults` and `test/sdkconfig.defaults` set 8192.
-- **Open resource conflict (needs a dedicated pass):** the 32 KB command worker that the
+- **`CONFIG_ESP_TIMER_TASK_STACK_SIZE` is 4096.** IDF's 3584 B default overflows
+  when the `esp_timer` task runs the c6ota progress bridge (`c6ota_host_*` -> `snprintf("%s")`);
+  4096 keeps a margin over that default. `sdkconfig.defaults` and `test/sdkconfig.defaults`
+  set 4096.
+- **Open resource conflict (needs a dedicated pass):** the 28 KiB command worker that the
   browser path needs competes with the C6 hosted-SDIO bring-up for internal RAM (with 16 KB the
-  browser stack-faults in `dom_parse`; with 32 KB the C6 can stay "ESP-Hosted probe is still
+  browser stack-faults in `dom_parse`; with 28 KiB the C6 can stay "ESP-Hosted probe is still
   running" and Wi-Fi never associates). The right fix is to shrink the DOM/CSS render stack
   (bounded parser recursion / no per-level text scratch) so the worker can return to 16 KB.
   Also, the EV BSP mounts SD with `max_files = 5`; long httpd+browser sessions can exhaust the

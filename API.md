@@ -20,7 +20,7 @@ firmware, organized by module and mirroring the headers under `components/`.
 - `components/windows` owns the LVGL screen layout: named regions, dynamic scaling, rotation-aware layout, and consistent styling.
 - `components/header` owns the fixed top-bar UI for notifications and passive status display.
 - `components/editor` owns the DOS-style `edit` text editor: the byte-preserving document model, the modal LVGL surface (syntax-coloured spans, block cursor, selection overlay, status-bar prompts), and the worker-task session. It is a surface on the shared modal runtime.
-- `components/modal` owns the shared modal runtime (`modal.{h,c}`) and the eight ready-made batch surfaces `dialog`, `list`, `ask`, `browse`, `view`, `hexview`, `image` and `form` (`modal_surf.{h,c}`), plus the `mpick`/`mprog`/`mformx`/`mstack` picker/progress/form/session-stack surfaces.
+- `components/modal` owns the shared modal runtime (`modal.{h,c}`) and the 12 ready-made batch surfaces `dialog`, `list`, `ask`, `browse`, `view`, `hexview`, `image`, `form`, `form-ex`, `picker`, `progress` and the browser `html` surface (`modal_surf.{h,c}` + `components/command/browser_commands.c`), plus the `mpick`/`mprog`/`mformx`/`mstack` picker/progress/form/session-stack verbs. The `edit` editor is the 13th surface on the same runtime.
 - `components/led` owns the WS2812 RGB status LED on GPIO26 (espressif/led_strip over RMT), the
   animation task, and the auto status / event notification engine.
 - `components/networking` owns hosted Wi-Fi runtime state and also bootstraps the hosted Bluetooth module.
@@ -31,7 +31,7 @@ firmware, organized by module and mirroring the headers under `components/`.
 - `components/db` owns the Palm-OS-style SD record store (`sd:/DBS/<name>.DB`); the `db` command lives in `components/command/db_commands.c`.
 - `components/alarm` owns the SD alarm/event store and the single background checker; the `alarm`/`cal` commands live in `components/command/alarm_commands.c`. Events carry optional sync identity (`uid`/`modified`, see `alarm_set()`).
 - `components/pim` owns the single vCard 3.0 / iCalendar VEVENT codecs plus sync identity and newer-wins merge (`uid=`/`mtime=` contact payload fields, `pim_db_upsert`/`pim_alarms_upsert`, `pim get` backfill) and the shared PIM store behind `pim contact|task|today|init`; the `pim` verbs live in `components/command/pim_commands.c` and `export`/`import` are thin shells over the add/render paths.
-- `components/filetype` owns the one extension→kind registry (batch/markdown/json/text/image/html) used by the editor, viewer, `launch`, `dir`, and the batch resolver.
+- `components/filetype` owns the one extension→kind registry (batch/markdown/json/text/image/html/xhtml/xml/script) used by the editor, viewer, `launch`, `dir`, and the batch resolver.
 - `components/markdown` owns the CommonMark-subset renderer used by the `markdown` verb and `view *.md`, the HTML serializer, the print paginator, the **HTML reader** (`html_read.c`, the inverse serializer) used by `view`/`type` of `.html`/`.htm` and the editor preview, and the unified DOM renderer (`dom_render.c`) + the one CSS colour parser (`css_color.c`) shared by the browser/TUI page.
 - `components/font` owns the font registry (roles/sizes/fallbacks), the SD TTF loader, CJK auto-attach, and the theme table.
 - `components/boot` owns the `CONFIG.SYS` parser and `AUTOEXEC.BAT` runner (plus default-file generation).
@@ -1103,7 +1103,7 @@ esp_err_t storage_temp_cleanup(void);
 
 ## TUI Module API (`components/tui/` + `components/modal/`)
 
-Declared in `components/tui/tui.h` (leaf: `REQUIRES shell, windows, ansi, display`). Logical `P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` `80×25` (`p4minishell_config.h:325`) heap cell buffer (`utf8[4]` `tui_cell_t`) mapped to the live transcript region `1024x510` via `windows_enter_tui_mode`/`windows_refresh_tui_surface`/`windows_notify_keyboard_visibility` (`components/windows/windows.c:312`). Font: extended `unscii_16` in-place (`managed_components/lvgl__lvgl/src/font/lv_font_unscii_16.c`, 384 glyphs U+2500-U+257F/U+2600-U+26FF, cmaps 3, `CONFIG_LV_FONT_UNSCII_16=y` `sdkconfig.defaults:33`).
+Declared in `components/tui/tui.h` (leaf: `REQUIRES shell, windows, ansi, display`). Logical `P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` `80×25` (`p4minishell_config.h`) heap cell buffer (`utf8[4]` `tui_cell_t`) mapped to the live transcript region `1024x510` via `windows_enter_tui_mode`/`windows_refresh_tui_surface`/`windows_notify_keyboard_visibility` (`components/windows/windows.c`). Font: extended `unscii_16` in-place (`managed_components/lvgl__lvgl/src/font/lv_font_unscii_16.c`, 384 glyphs U+2500-U+257F/U+2600-U+26FF, cmaps 3, `CONFIG_LV_FONT_UNSCII_16=y` `sdkconfig.defaults`).
 
 ```c
 typedef struct {
@@ -1111,7 +1111,7 @@ typedef struct {
     uint8_t fg;        /**< DOS 0-15 foreground (16 = default). */
     uint8_t bg;        /**< DOS 0-15 background (16 = default). */
     uint8_t attr;      /**< Bitmask: 1=bold,2=dim,4=italic,8=underline. */
-} tui_cell_t;  /* components/tui/tui.h:34 */
+} tui_cell_t;  /* components/tui/tui.h */
 
 bool tui_init(void);                          /* alloc PSRAM cells, enter windows TUI mode, clear+flush */
 void tui_deinit(void);                        /* delete label, exit TUI mode, free cells */
@@ -1182,19 +1182,21 @@ int modal_progress_run(const char *title, const char *label, uint32_t total,
                        uint32_t tick_ms, uint32_t step, uint32_t timeout_ms);
 ```
 
-- The eight ready-made modal surfaces are `dialog`, `list`, `ask`, `browse`
+- The 12 ready-made modal surfaces are `dialog`, `list`, `ask`, `browse`
   (`modal_filebrowser_run`), `view` (`modal_viewer_run[_raw]`), `hexview`,
-  `image` (`modal_image_run[_vga]`) and `form` (`modal_form_run[_ex]`); the
+  `image` (`modal_image_run[_vga]`), `form` (`modal_form_run[_ex]`),
+  `form-ex`, `picker`, `progress` and the browser `html` surface; the
   `mpick`/`mprog`/`mformx`/`mstack` batch verbs add the picker, progress,
-  extended-form and session-stack surfaces on the same runtime.
+  extended-form and session-stack surfaces on the same runtime, and the `edit`
+  editor is the 13th surface.
 - `tui_draw_bar` and `tui_draw_image` are the cell primitives behind
   `draw bar`/`draw image`; `tui_draw_table_ex` carries the cursor/selection
   state for `draw table`/`draw list`.
 
-- `tui_draw_box`/`tui_draw_line` honor style and title via `tui_cell_set` (`components/tui/tui.c:129`) with full UTF-8 `SH_BOX_*`; `tui_flush` (`components/tui/tui.c:620`) renders fg/bg via `lv_label` recolor `#RRGGBB` per fg run using `ansi_get_palette_color`.
+- `tui_draw_box`/`tui_draw_line` honor style and title via `tui_cell_set` (`components/tui/tui.c`) with full UTF-8 `SH_BOX_*`; `tui_flush` (`components/tui/tui.c`) renders fg/bg via `lv_label` recolor `#RRGGBB` per fg run using `ansi_get_palette_color`.
 - `tui status` (command layer) reports `transcript rect`, the `app viewport` the grid is resolved against, `cols/rows`, `fullscreen`, `grid fit`, and `cell font WxH (slot N of M)` or `(unbound)`, `tui clear`/`tui fullscreen on|off`/`tui refresh`/`tui selftest` dispatch here.
 - `draw` batch verb (`components/command/command.c`) auto-enters TUI via `tui_init` when no TUI/modal surface is active, otherwise reuses the active buffer; batch verbs `draw box`/`line`/`fill`/`text`/`clear`/`window`/`fullscreen` map directly to these primitives.
-- Prompt fixed: `main.c:112` input line and `modal_surf.c:412` `ask` placeholder use `shell_prompt_render_plain()` (`components/shell/shell.c:412`); screenshot debug loop `grab_screenshot.py --port COM11 --out out.png --crop-transcript` + `capture_tui.py` crops to transcript rect for pixel-perfect verification.
+- Prompt fixed: `main/main.c` input line and `components/modal/modal_surf.c` `ask` placeholder use `shell_prompt_render_plain()` (`components/shell/shell.c`); screenshot debug loop `grab_screenshot.py --port COM11 --out out.png --crop-transcript` + `capture_tui.py` crops to transcript rect for pixel-perfect verification.
 
 ## Colour, alpha and emoji APIs (v1.4.3)
 
@@ -1978,9 +1980,9 @@ The display manager (`components/display/`) is the central controller for all di
 
 - `display_refresh_config_t display_get_refresh_config(void)`
   - Get current refresh rate configuration (estimated ~60 Hz from panel timing).
-
-- `esp_err_t display_set_refresh_rate(uint32_t target_hz)`
-  - Set target refresh rate. Returns `ESP_ERR_NOT_SUPPORTED` on JD9165 panel (fixed timing).
+  - Dynamic refresh-rate changes are not supported on the current panels; the
+    former `display_set_refresh_rate()` entry point was removed rather than
+    left returning `ESP_ERR_NOT_SUPPORTED`.
 
 ### Brightness
 
@@ -2194,7 +2196,7 @@ All `header_update_*()` functions are **safe to call from any task context** (LV
   - Optional host callback used by the networking module to surface live Wi-Fi notices directly in the fixed header without moving header ownership into `components/networking`.
 
 ## Host callback surface
-`components/networking` and `components/bluetooth` share the same host callback table:
+`components/networking` and `components/networking/bluetooth.c` share the same host callback table:
 
 - `typedef struct networking_host_ops_t`
   - `void (*transcript_append_text)(const char *text)`
@@ -2418,8 +2420,11 @@ esp_hosted_init()
   -> esp_wifi_start()
 ```
 
-Hosted NimBLE is initialized separately and lazily by `bluetooth.c`. Default STA runtime; SoftAP is compiled in for opt-in APSTA flows is a
-hard constraint enforced both in code and by disabling SoftAP in Kconfig.
+Hosted NimBLE is initialized separately and lazily by `bluetooth.c`. The default
+runtime is STA; SoftAP is compiled in (`CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y` /
+`CONFIG_WIFI_RMT_SOFTAP_SUPPORT=y`) and enabled only by the opt-in
+captive-portal (`wifi setup on`) and board-to-board-chat (`chat host on`)
+APSTA flows, both TX-capped.
 
 - `esp_err_t networking_wifi_wait_for_ota(void)`
 - `bool networking_wifi_is_starting(void)`
@@ -3172,7 +3177,7 @@ a second implementation of a renderer, loader, palette or event model.
 These leaf modules back the M5Stack Tab5 hardware support; all are safe to call on
 boards that lack the hardware (they degrade to a benign error).
 
-### IMU (`components/imu/imu.h`)
+### IMU (`components/imu/include/imu.h`)
 ```c
 esp_err_t imu_init(void);              /* probe + configure the BMI270, start the sampler */
 void      imu_deinit(void);
@@ -3187,7 +3192,7 @@ bool      imu_auto_rotate_enabled(void);
 - The module never calls into `display`; the owner installs the rotation sink, so
   there is no layering cycle.
 
-### Camera (`components/camera/camera.h`)
+### Camera (`components/camera/include/camera.h`)
 ```c
 esp_err_t camera_init(void);            /* power the rail + esp_video_init (retried) */
 void      camera_deinit(void);
@@ -3197,7 +3202,7 @@ esp_err_t camera_capture_bmp(const char *path, int *w_out, int *h_out);
 - BMP only (via `components/imagefmt/`); the still path is split into reusable
   open/queue/dequeue primitives for a future preview.
 
-### Battery gauge (`components/power_monitor/power_monitor.h`)
+### Battery gauge (`components/power_monitor/include/power_monitor.h`)
 ```c
 esp_err_t power_monitor_init(void);
 bool      power_monitor_available(void);
@@ -3209,7 +3214,7 @@ const char *power_monitor_charge_name(power_monitor_charge_t state);            
 - Read-only measurement; charging is gated once at boot by
   `board_bsp_charge_enable(true)` (Tab5 only).
 
-### Image format (`components/imagefmt/imagefmt.h`)
+### Image format (`components/imagefmt/include/imagefmt.h`)
 ```c
 int  imagefmt_write_bmp_header(uint8_t *buf, uint32_t width, uint32_t height);
 void imagefmt_rgb565_to_bgr24(const uint16_t *src, uint8_t *dst, size_t pixels);

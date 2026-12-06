@@ -76,8 +76,9 @@ browser                             # print the verb summary
 | `webapp tick` | Runs due JS timers and repaints; reports how many fired. |
 | `webapp images` | Prints the last render's image outcomes (see below). |
 
-The shipped batch shim is [`apps/webapp/WEBAPP.BAT`](apps/webapp/WEBAPP.BAT),
-and the richer example page is [`apps/webapp/RICH.HTML`](apps/webapp/RICH.HTML).
+The shipped batch shim is [`apps/showcase/SHOWCASE.BAT`](apps/showcase/SHOWCASE.BAT)
+(its webapp leg), and the richer example page is
+[`apps/webapp/RICH.HTML`](apps/webapp/RICH.HTML).
 
 ### `browser` verb reference
 
@@ -100,9 +101,9 @@ and the richer example page is [`apps/webapp/RICH.HTML`](apps/webapp/RICH.HTML).
 | `browser snapshot save\|load <slot>` | Bounded, versioned page-state snapshot (see §1f). |
 | `browser live stream <url> [cap]` | Stream a fetched body into the ONE storage chunk cache with a bytes/cap verdict (see §1d). |
 
-`webapp vga on|off` is the batch-facing spelling: `apps/webapp/WEBAPP.BAT`
-routes it to the same `browser vga` verb, so there is no second canvas or a
-second quantiser. The facade still renders through the ONE DOM/CSS/JS engine.
+`webapp vga on|off` is the batch-facing spelling: the `webapp` facade
+(`apps/showcase/SHOWCASE.BAT` webapp leg) routes it to the same `browser vga`
+verb, so there is no second canvas or a second quantiser. The facade still renders through the ONE DOM/CSS/JS engine.
 The v1.7.0 additions delegate the same way: `webapp vga full <id>` → `browser
 canvas vga`, `webapp gamepad <index>` → `browser gamepad`, and `webapp snapshot
 save|load <slot>` → `browser snapshot`. The facade adds no surface of its own.
@@ -264,7 +265,8 @@ specificity (`id.class.type`), `!important` and source order; `color`,
 `rgba()`/`transparent`, units, gradients, shadows and rounded corners. The
 cascade is one ruleset shared with the ANSI reader. A bounded responsive
 `display:grid`-style column mapping is supported; **full flexbox/grid layout,
-cookies, sessions and tabs are not supported by design**.
+cookies and sessions are not supported by design**. Browser tabs exist
+(`browser tab`, up to `P4_CONFIG_BROWSER_TAB_MAX` = 8).
 
 ### JavaScript subset
 
@@ -340,7 +342,7 @@ shipped in vendored LVGL; it adds no new third-party source. See
 |-------|-------------------|
 | HTTP page body / SD page file | 2 MB (`P4_CONFIG_HTTP_MAX_BODY_BYTES`); oversized inputs are refused, not truncated. |
 | Page buffer | 2000 rows in PSRAM (`P4_CONFIG_TUI_PAGE_ROWS`); 25 visible in landscape, more in portrait. |
-| Tables | 8 rows × 5 columns, with `colspan` clamped to the remaining columns (`TABLE_MAX_ROWS` / `TABLE_MAX_COLS` in `dom_render.c`). |
+| Tables | 16 rows × 8 columns, with `colspan` clamped to the remaining columns (`DOM_TABLE_MAX_ROWS` / `DOM_TABLE_MAX_COLS` in `dom_render.c`). |
 | Image source | 64 KB per `<img>`/background (`P4_CONFIG_BROWSER_IMAGE_MAX_BYTES`); native PNG/JPEG dimensions capped at 512×512. |
 | Image cell fit | 80×40 cells (`P4_CONFIG_BROWSER_IMAGE_MAX_WIDTH/HEIGHT`); all supported images render, scaled to fit, with no size filter. |
 | URL / bookmarks / history | 512-byte URLs; 32 bookmarks; 150 history entries; image reports capped at 12. |

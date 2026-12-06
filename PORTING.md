@@ -166,9 +166,10 @@ board, so the toolchain and target carry over; the deltas:
   v1.2.1 — no suite skip; `tools/suites/s07_data.py` asserts lock/unlock on
   all boards).
 - **Malloc policy:** plain `malloc()` is PSRAM-first
-  (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0`) with a 32 KB
-  `CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL` pool kept for DMA/internal needs
-  (`sdkconfig.defaults:140-141`); bulk data goes through the central
+  (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0`) with
+  `CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=0` (no reserved internal pool; DMA
+  users request explicit caps and are unaffected)
+  (`sdkconfig.defaults:171-172`); bulk data goes through the central
   `components/p4heap/` allocator (PSRAM-first bulk, explicit DMA,
   PSRAM-or-fail for bulk — bulk must never spill into the DMA pool).
 

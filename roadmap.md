@@ -17,7 +17,7 @@ See [`readme.md`](readme.md) for the feature tour and
 ### Tear-free partial presents on the DSI panels
 
 v1.4.3 presents gfx animations by invalidating only the changed canvas
-rectangle (30 fps, 0 dropped frames on BOUNCE). On the reference board the
+rectangle (30 fps, 0 dropped frames on the GFXTOOL `-DEMO-BOUNCE` leg). On the reference board the
 panel scans a single DSI framebuffer, so a present writes memory the panel may
 be reading; a fast direction change (the ball hitting a wall) can be caught by
 one scan line and show a one-frame tear.
@@ -149,7 +149,8 @@ on-disk index — always live.
   blocks, and in-page JS `onload`/`onclick`), with navigation history,
   bookmarks, Basic auth, and an offline SD path. `browser js <id>` dispatches an
   element handler; `browser css` is the diagnostic. Test readback is
-  `tui dump`; the offline dashboard is `apps/website/` + `WEB.BAT`, captured as
+  `tui dump`; the offline dashboard is `apps/website/` driven by
+  `apps/browser/BROWSER.BAT`, captured as
   [`docs/assets/browser-website.png`](docs/assets/browser-website.png).
 - **MCP:** `components/mcp/` speaks Model Context Protocol JSON-RPC over the
   shared networking HTTP transport (`mcp status|connect|tools|call`); responses
@@ -227,9 +228,10 @@ Follow-on work from the study above, prioritising the browser:
 the browser PSRAM caches + DOM arena, the RSS subscription/read-state/OPML
 surface, the stripped-down HTML5 subset (`<main>` focus, raw-text
 script/style, Canvas 2D, CSS backgrounds) shared by the browser and the
-ANSI reader, and the board-to-board BLE GATT chat. The rest of this list
-(download verb, bounded HTTP retry/streaming headers, provisioning JSON API)
-remains future work.
+ANSI reader, and the board-to-board BLE GATT chat. The `download` verb
+(`/resume`, `/progress`) and the provisioning JSON API
+(`/api/wifi/scan|connect|status`) have since shipped, and the streaming
+request-header path is `networking_http_get_stream_ex`.
 
 **Not adopted from ESP-Brookesia:** the KV storage layer (we have `storage_ini`
 + NVS — a third store would be a duplicate), a generic tree-copy (xcopy /S
@@ -272,9 +274,10 @@ cell art, and CSS background images tiled behind the page). The live English
 Wikipedia article renders end to end and is captured in
 `docs/assets/wiki-live.png`.
 
-**Next:** richer CSS alpha composition (per-cell background alpha inside
-inline spans), an `emoji install` from a ZIP (today `archive extract` is the
-documented path), and a pack picker UI. `s24` documents a stale-surface quirk
+**Shipped in v1.7.0:** per-cell background alpha inside inline spans (the
+`bg_alpha` node field feeds the one `fill_bg` path). **Next:** an `emoji
+install` from a ZIP (today `archive extract` is the documented path), and a
+pack picker UI. `s24` documents a stale-surface quirk
 on long sessions that needs a power-cycle; investigate when the TUI surface
 is next touched.
 
@@ -419,8 +422,8 @@ commitments.
 
 | Feature | Why | Notes |
 |---------|-----|-------|
-| Contacts / tasks apps | Complete the PIM story | Build on `db` store; batch apps with modal surfaces |
-| Agenda integration | One place for time | Merge `alarm`/`cal` events, tasks, documents into today view |
+| Contacts / tasks apps | Complete the PIM story | Done: `pim contact\|task\|today\|init` on the one `db` store; the `PIM` hub (`apps/pim/PIM.BAT`) frames the CONTACTS/TASKS/TODAY modules |
+| Agenda integration | One place for time | Done: `pim today` merges `alarm`/`cal` events, tasks and notes into one today panel; AGENDA is a PIM module |
 | RSS / plain-text reader | Classic PDA use | Done: `components/rss` parses RSS 2.0 / Atom 1.0 / JSON Feed and fetches with conditional GET + Basic/Bearer auth; `sd:/RSS/SUBS.INI` subscription store, `sd:/RSS/READING` read state, OPML import/export, the `rss` verb family, and a PSRAM-backed poller |
 | Secrets manager | Passwords on the go | `crypt` core + `db` secret fields, behind passcode lock |
 | **EPUB e-book reader** | Classic PDA use | `epub` verb family: open/read/next/prev/goto/toc/extract; OPF/NCX/nav parsing; HTML-to-ANSI chapter rendering; spine/TOC navigation; resource extraction |
@@ -429,8 +432,8 @@ commitments.
 
 | Feature | Why | Notes |
 |---------|-----|-------|
-| Spreadsheet app | The other defining feature | Build on `csv` + `calc`; add interactive grid modal and recalculation engine |
-| Calculator UI app | Everyday use | Modal keypad over `calc` (HP-12C / FX-870P layouts) |
+| Spreadsheet app | The other defining feature | Done: `SHEET` on the one `csv`/`calc` core with A1 refs and bounded recalculation |
+| Calculator UI app | Everyday use | Done: `CALC`, a modal keypad over the one `calc` evaluator |
 
 ### D. Platform, power, and security
 
@@ -503,7 +506,7 @@ for the full adopt/adapt/reject analysis.
 | Touch wake from sleep | Wired on Tab5 ST7123/ST7121 units (GPIO23) and armed by `sleep`; unavailable on GT911 Tab5 units (pin strapped low by the BSP) and the JC1060P470 reference (no interrupt wired) |
 | Camera live preview | BMP capture works (`camera init` + `camera snap`); streaming frames into LVGL canvas not implemented |
 | RTC-alarm wake | RX8130CE `INT` pin not routed on the Tab5 (no INT macro/row) and no alarm-IRQ driver; deep sleep also only wakes from GPIO0..GPIO15 |
-| USB MSC with a physical stick attached | Partly proven: the v1.4.3 `s23_apps_usb` run went **9/9** on a real stick (fixture + HYBRID installed under `usb:/APPS`, `launch /list` discovery, `%APPDRIVE%`/`%APPROOT%`/`%APPNAME%` reporting the USB root, and HYBRID completing from USB). Still open: automount-on-arrival and a broader `u:`..`x:` file-I/O sweep on the bench |
+| USB MSC with a physical stick attached | Partly proven: the v1.4.3 `s23_apps_usb` run went **9/9** on a real stick (`USBROOT` installed under `usb:/APPS`, `launch /list` discovery, `%APPDRIVE%`/`%APPROOT%`/`%APPNAME%` reporting the USB root, and `USBROOT` completing from USB). Still open: automount-on-arrival and a broader `u:`..`x:` file-I/O sweep on the bench |
 | `xcopy` / `findstr` file operands on USB | Done in code (volume sessions + VFS enumerators, R-only attr mapping, SD paths re-verified); live stick I/O still needs a USB stick on the bench (see row above) |
 | Pixel-exact transcript link mapping | Tap hit-testing is font-metric approximate (wrapped rows / trimmed scrollback drift); safe by tap-confirm, but only the first 32 regions are tappable. A span-tagged transcript model would make every row exact |
 

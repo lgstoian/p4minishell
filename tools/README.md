@@ -405,7 +405,7 @@ holder per port.
   host-only POSIX I/O backend through the additive `batch_io_ops_t.file_open` /
   `stat_path` hooks; `--root` or `P4_HOST_SD_ROOT` selects the fixture root
   (default `tools/host/fixtures/batch`), and a missing root fails honestly.
-  `--fixture`, `--check` (default), `--update` and `--self-test` (7 canaries);
+  `--fixture`, `--check` (default), `--update` and `--self-test` (11 canaries);
   ELFs are discovered under the repo build dirs and POSIX ELFs route through
   WSL on Windows. Both host pre-gates are
   hardware-free and never sign off a board — see `harness.md` §2.2.
@@ -490,7 +490,7 @@ holder per port.
   firmware's read-only `sync` handshake is reused as-is. Full contract:
   [`p4sync/README.md`](p4sync/README.md). Board-free verification:
   `python tools/p4sync_gate.py --check` (51 checks) and `--self-test`
-  (18 canaries). The Windows WPF GUI lives in `apps/p4sync_gui/` and is a
+  (22 canaries). The Windows WPF GUI lives in `apps/p4sync_gui/` and is a
   JSON-lines client of the bridge, not a second transport
   ([`apps/p4sync_gui/README.md`](../apps/p4sync_gui/README.md)).
 - `radicale_fixture.py` — local CardDAV bench for `pim net` E2E: `serve`

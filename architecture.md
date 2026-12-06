@@ -168,10 +168,11 @@ shell_init ─▶ command_init ─▶ display_init ─▶ shell_start_telemetry 
 
 Three ordering constraints are non-obvious and must not be reordered:
 
-- **Shell/worker before display.** The 32 KiB command worker needs one
-  contiguous internal-RAM block, and display/LVGL bring-up fragments and eats
-  that heap first (Tab5 bricked deterministically: 95,943 free / 32,756
-  largest vs 32,768 needed — bugs.md F34). Neither depends on the display
+- **Shell/worker before display.** The 28 KiB command worker
+  (`P4_CONFIG_COMMAND_TASK_STACK` = 28672) needs one contiguous internal-RAM
+  block, and display/LVGL bring-up fragments and eats that heap first (Tab5
+  bricked deterministically at a 32 KiB worker: 95,943 free / 32,756 largest
+  vs 32,768 needed — bugs.md F34). Neither depends on the display
   (transcript memory is shell-owned, rendering lazy). Never move
   `display_init()` above them, never shrink the worker without high-water
   proof, never put the main worker on a PSRAM stack (it runs OTA flash
@@ -491,9 +492,12 @@ decision is enforced.
   Enforced [`ai-context.md`](ai-context.md) §Hard Rules.
 - **ADR-5 — Apps are `.bat` shims; no SD code execution.** Native code is linked
   into the firmware and reached through a shim. Contract: [`ABI.md`](ABI.md).
-- **ADR-6 — Station-only Wi-Fi, BYO network.** No SoftAP data path outside the
-  captive-portal first-run flow; every `esp_hosted`/Wi-Fi/NimBLE call stays in
-  `components/networking`. Enforced [`SDK.md`](SDK.md) §Networking ownership.
+- **ADR-6 — STA by default, SoftAP only for the opt-in APSTA flows.** The default
+  runtime is a station on a user-supplied network; SoftAP is compiled in and
+  enabled only by the captive-portal first-run flow (`wifi setup on`) and
+  board-to-board chat (`chat host on`), both APSTA with a TX-power cap. Every
+  `esp_hosted`/Wi-Fi/NimBLE call stays in `components/networking`. Enforced
+  [`SDK.md`](SDK.md) §Networking ownership.
 - **ADR-7 — SD before C6, and rail-before-transport at boot.** Ordering is
   load-bearing (shared SDMMC host/buffers); see §2.1.
 - **ADR-8 — The 0x44 expander is single-writer and reset-free.** Its chip-reset

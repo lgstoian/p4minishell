@@ -15,7 +15,7 @@ Complete reference of all file formats supported by P4MiniShell, including viewi
 | `.json` | JSON | ✅ | ✅ | ✅ | Validation, pretty-print, query via `json` command |
 | `.csv` | CSV | ✅ | ✅ | ✅ | Grid view, `=EXPR` evaluation, `csv` command verbs |
 | `.ini` | INI | ✅ | ✅ | ✅ | Section/key editing, `ini` command verbs |
-| `.xml` | XML | ✅ | ✅ | ⚠️ | View/edit only, no rendering |
+| `.xml` | XML / XHTML | ✅ | ✅ | ✅ | Rendered through the browser DOM (`components/markdown/dom_xml.c`) |
 | `.yaml` / `.yml` | YAML | ✅ | ✅ | ⚠️ | View/edit only, no rendering |
 
 ---
@@ -38,7 +38,7 @@ Complete reference of all file formats supported by P4MiniShell, including viewi
 | Extension | Format | Create | Extract | List | Verify | Notes |
 |-----------|--------|--------|---------|------|--------|-------|
 | `.p4a` | USTAR (POSIX tar) | ✅ | ✅ | ✅ | ✅ | CRC manifest trailer, host tar compatible |
-| `.zip` | ZIP | ⚠️ | ✅ | ✅ | ✅ | Stored (0) + Deflate (8), CRC-32 per member |
+| `.zip` | ZIP | ✅ | ✅ | ✅ | ✅ | Stored (0) + Deflate (8), CRC-32 per member; created by `components/zip/zip_writer.c` |
 | `.epub` | EPUB (ZIP-based) | ❌ | ✅ | ✅ | ✅ | OPF/NCX/nav parsing, chapter rendering |
 | `.tar` | USTAR tar | ⚠️ | ✅ | ✅ | ⚠️ | Via archive command if .p4a |
 
@@ -59,7 +59,7 @@ Complete reference of all file formats supported by P4MiniShell, including viewi
 | `.py` | Python | ✅ | ✅ | ❌ | ✅ |
 | `.c` / `.h` | C/C++ | ✅ | ✅ | ❌ | ✅ |
 | `.cpp` / `.hpp` | C++ | ✅ | ✅ | ❌ | ✅ |
-| `.js` | JavaScript | ✅ | ✅ | ❌ | ✅ |
+| `.js` | JavaScript | ✅ | ✅ | ✅ | ✅ | Run with `js run <file.js>` |
 | `.json` | JSON | ✅ | ✅ | ❌ | ✅ |
 | `.lua` | Lua | ✅ | ✅ | ❌ | ✅ |
 | `.sh` | Shell | ✅ | ✅ | ❌ | ✅ |
@@ -139,7 +139,7 @@ components.
 |-----------|--------|---------|---------|
 | `.p4a` | USTAR backup | System/user backups | Full |
 | `.epub` | EPUB e-book | Reading | Read + render |
-| `.zip` | ZIP archive | General archiving | Extract/verify/list |
+| `.zip` | ZIP archive | General archiving | Create/extract/verify/list |
 | `.p4a` | USTAR | System backups | Create/extract/verify |
 
 ---

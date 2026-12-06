@@ -126,8 +126,8 @@ precision: `@c%-10s@R` and `@M%8.2f@R` behave as expected.
 - Serial console: idf.py monitor accepts same commands via UART/USB-Serial-JTAG
 - Command submission: LV_EVENT_READY on input line (touch) or Enter (serial)
 - Heavy commands run on dedicated worker task (not LVGL input callback stack)
-- Native modal surfaces (`dialog`, `list`, `ask`, `browse`, `view`, `hexview`, `image`, `form`) take over the transcript area
-  using the shared modal runtime in `components/modal/`. The 8 modal surfaces fill the live transcript region (resizes with rotation and keyboard visibility), accept `/t:secs`, and work both interactively and in batch — the `dialog`/`list`/`ask` dispatcher was fixed to handle both paths. Batch files remain the
+- Native modal surfaces (`dialog`, `list`, `ask`, `browse`, `view`, `hexview`, `image`, `form`, `form-ex`, `picker`, `progress` and the browser `html` surface) plus the `edit` editor take over the transcript area
+  using the shared modal runtime in `components/modal/`. The 12 ready-made surfaces and the editor fill the live transcript region (resizes with rotation and keyboard visibility), accept `/t:secs`, and work both interactively and in batch — the `dialog`/`list`/`ask` dispatcher was fixed to handle both paths. Batch files remain the
   apps; these commands are the polished UI layer a batch app can drop into.
 
 ## Where Commands Live
@@ -145,8 +145,8 @@ precision: `@c%-10s@R` and `@M%8.2f@R` behave as expected.
 /a` evaluator) + `components/batch/calc.c` (TUI/modal verbs dispatch from `components/command/`) |
 | `dialog`, `list`, `ask`, `browse`, `view`, `hexview`, `image`, `form` | `components/command/tui_commands.c` + `components/modal/modal_surf.c` (dispatched from `components/command/command.c`) |
 | `screen` (`run`/`flow`/`info`) | `components/command/screen_commands.c` (flat KEY=VALUE reader + argv synthesis into the existing `dialog`/`list`/`ask`/`form`/`menu` verbs — no second surface; `flow` walks a declarative `.FLOW` graph over `.FRM` nodes) |
-| `draw` (`box`/`line`/`fill`/`text`/`clear`/`window`/`close`/`refresh`/`fullscreen`) | `components/tui/tui.c` (`tui_draw_box` `components/tui/tui.c:241` title+style via `tui_cell_set` `components/tui/tui.c:129` `utf8[4]` `components/tui/tui.h:35` single `SH_BOX_TL`/`H`/`V` double `SH_BOX_TL2`/`H2`/`V2` rounded `SH_BOX_TLR`/`TRR`/`BLR`/`BRR`, `tui_draw_line` `components/tui/tui.c:296` single/double/heavy, `tui_fill` `tui_print_at`, `tui_flush` `components/tui/tui.c:620` recolor `#RRGGBB` per fg run `ansi_get_palette_color`, `tui_enter_fullscreen` `components/tui/tui.c:417` / `windows_set_fullscreen` `components/windows/windows.c:418`, `windows_notify_keyboard_visibility` → `windows_refresh_tui_surface`, `tui_hide_for_modal`) + `components/command/command.c` dispatcher (auto-enters TUI for box/text/line/fill/clear/window `tui_init` `components/tui/tui.c:56`) |
-| `tui` (`status`/`clear`/`fullscreen`/`refresh`) | `components/tui/tui.c` (`tui_status` rect `1024x510` cols `80` rows `25` `p4minishell_config.h:325`, `tui_enter_fullscreen`/`tui_exit_fullscreen` `components/tui/tui.c:417`, `tui_refresh_surface` `components/tui/tui.c:408`, `tui_flush` `components/tui/tui.c:620`) + `components/windows/windows.c` (`windows_enter_tui_mode` keeps header visible by default, `windows_set_fullscreen`/`header_set_visible` `components/windows/windows.c:418` hides header only on fullscreen, `windows_notify_keyboard_visibility` / `windows_refresh_tui_surface` `components/windows/windows.c:312`, `tui_hide_for_modal`) |
+| `draw` (`box`/`line`/`fill`/`text`/`clear`/`window`/`close`/`refresh`/`fullscreen`) | `components/tui/tui.c` (`tui_draw_box` `components/tui/tui.c` title+style via `tui_cell_set` `components/tui/tui.c` `utf8[4]` `components/tui/tui.h` single `SH_BOX_TL`/`H`/`V` double `SH_BOX_TL2`/`H2`/`V2` rounded `SH_BOX_TLR`/`TRR`/`BLR`/`BRR`, `tui_draw_line` `components/tui/tui.c` single/double/heavy, `tui_fill` `tui_print_at`, `tui_flush` `components/tui/tui.c` recolor `#RRGGBB` per fg run `ansi_get_palette_color`, `tui_enter_fullscreen` `components/tui/tui.c` / `windows_set_fullscreen` `components/windows/windows.c`, `windows_notify_keyboard_visibility` → `windows_refresh_tui_surface`, `tui_hide_for_modal`) + `components/command/command.c` dispatcher (auto-enters TUI for box/text/line/fill/clear/window `tui_init` `components/tui/tui.c`) |
+| `tui` (`status`/`clear`/`fullscreen`/`refresh`) | `components/tui/tui.c` (`tui_status` rect `1024x510` cols `80` rows `25` `p4minishell_config.h`, `tui_enter_fullscreen`/`tui_exit_fullscreen` `components/tui/tui.c`, `tui_refresh_surface` `components/tui/tui.c`, `tui_flush` `components/tui/tui.c`) + `components/windows/windows.c` (`windows_enter_tui_mode` keeps header visible by default, `windows_set_fullscreen`/`header_set_visible` `components/windows/windows.c` hides header only on fullscreen, `windows_notify_keyboard_visibility` / `windows_refresh_tui_surface` `components/windows/windows.c`, `tui_hide_for_modal`) |
 | `color`, `locate`, `tui`, `draw`, `anchor` | `components/command/tui_commands.c` + `components/tui/tui.c` (`tui_set_default_color` `color` DOS parity, `tui_set_cursor` `locate` DOS parity, both TUI-aware via `tui_cell_set` `utf8[4]` and `tui_flush` recolor `#RRGGBB` per fg run) |
 | `gfx` (`init`/`close`/`status`/`stats`/`clear`/`pixel`/`line`/`rect`/`circle`/`hline`/`vline`/`triangle`/`ellipse`/`polygon`/`fill`/`text`/`show`/`image`/`load`/`blit`/`blitmany`/`lineaa`/`rectaa`/`circleaa`/`gradient`/`gradientstops`/`composite`/`compositeq`/`dither`/`free`/`slots`/`save`/`vga`) | `components/command/gfx_commands.c` + `components/gfx/gfx.c` (pure RGB565 raster, `gfx_font.c` 8x8 CP437 font) + `gfx_vga_*` indexed Mode 13h canvas |
 | `gfx3d` (`init`/`close`/`status`/`camera`/`mesh`/`draw`/`rotate`/`translate`/`scale`/`light`/`mode`/`project`/`clear`/`stats`/`identity`/`vga`) | `components/command/engine3d_commands.c` + `components/gfx3d/` (Q16 math; every pixel through the one `gfx_surface` raster path and one DOS palette) |
@@ -261,9 +261,9 @@ ERRORLEVEL: 0 ok, 1 not found, 2 usage.
 Example:
 ```
 launch /list        ->  COMPANION  -  P4 Companion
-                    ->  HYBRID  -  Hybrid demo [hybrid]
+                    ->  SHOWCASE  -  DOS Showcase
 launch COMPANION    ->  runs COMPANION.BAT
-launch HYBRID       ->  runs HYBRID.BAT, which calls the linked `hello` entry
+launch SHOWCASE     ->  runs SHOWCASE.BAT, the flagship 80x25 dashboard
 ```
 
 The boot flow can offer an app automatically: a CONFIG.SYS `LAUNCH_APP=<app>`
@@ -1486,7 +1486,7 @@ Up/down (or `up`/`down` on the console) scroll the page.
 
 ```
 html sd:/WEB/INDEX.HTML          blocks until closed
-html /no sd:/WEB/INDEX.HTML      renders and returns (WEB.BAT uses this)
+html /no sd:/WEB/INDEX.HTML      renders and returns (BROWSER.BAT uses this)
 html https://example.com/
 ```
 
@@ -1522,7 +1522,7 @@ semantic elements, forms/inputs, a grid, table `colspan`, CSS gradients/opacity,
 canvas gradients/shadows and JS timers/events. Its exact text/colour-run
 baseline is in `baseline/features.txt`; the host gate is a pre-gate only.
 
-The reference app `apps/webapp/WEBAPP.BAT` (`WEBAPP.APPINFO`) uses this facade
+The reference app `apps/showcase/SHOWCASE.BAT` uses this facade (its webapp leg)
 and emits `[M-WEBAPP]` / `[M-WEBAPP-DONE]` / `[M-WEBAPP-FAIL]` markers; the
 host-only `tools/host_webapp_gate.py` checks the shared render path against
 fixtures in `tools/host/fixtures/webapp/` (pre-gate only, never hardware
@@ -3076,7 +3076,7 @@ when `/v:NAME` is given. `/p` masks the input (password mode; the mask covers
 the on-screen keyboard — serial input still echos). ERRORLEVEL is `0` on OK,
 `1` on cancel/Esc/timeout, or `2` for usage errors. Fills transcript region via `windows_enter_editor_mode`.
 
-> **TUI restoration:** the `dialog`/`list`/`ask` dispatcher was fixed (now works interactively at the prompt and in batch files — previously batch-only), and `browse`/`view`/`hexview`/`image`/`form` restore the remaining modals. All 8 modal surfaces use the shared modal runtime in `components/modal/`, fill the live transcript region (resizes with display rotation and keyboard visibility), and accept `/t:secs` for unattended timeout.
+> **TUI restoration:** the `dialog`/`list`/`ask` dispatcher was fixed (now works interactively at the prompt and in batch files — previously batch-only), and `browse`/`view`/`hexview`/`image`/`form` restore the remaining modals. All 12 ready-made modal surfaces and the editor use the shared modal runtime in `components/modal/`, fill the live transcript region (resizes with display rotation and keyboard visibility), and accept `/t:secs` for unattended timeout.
 
 ### form
 
@@ -3283,7 +3283,7 @@ nesting depth 64, single JSON value per file (trailing data is an error).
 
 ### draw — TUI drawing primitives (hardware-verified on COM11)
 
-`draw` composes on the `80×25` TUI cell buffer (`components/tui/tui.c` `tui_draw_box`/`tui_draw_line`/`tui_fill`/`tui_print_at` via `tui_cell_set` `utf8[4]` `components/tui/tui.h:35`, `tui_flush` recolor `#RRGGBB` per fg run via `ansi_get_palette_color`). It auto-enters TUI (`tui_init` `components/tui/tui.c:56` → `windows_enter_tui_mode`) when no TUI/modal surface is active; inside a TUI/modal surface it reuses the active buffer. Every primitive clamps to `P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` (`p4minishell_config.h:325`), coordinates are 1-based DOS style.
+`draw` composes on the `80×25` TUI cell buffer (`components/tui/tui.c` `tui_draw_box`/`tui_draw_line`/`tui_fill`/`tui_print_at` via `tui_cell_set` `utf8[4]` `components/tui/tui.h`, `tui_flush` recolor `#RRGGBB` per fg run via `ansi_get_palette_color`). It auto-enters TUI (`tui_init` `components/tui/tui.c` → `windows_enter_tui_mode`) when no TUI/modal surface is active; inside a TUI/modal surface it reuses the active buffer. Every primitive clamps to `P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` (`p4minishell_config.h`), coordinates are 1-based DOS style.
 
 | Form | Meaning |
 |------|---------|
@@ -3306,7 +3306,7 @@ nesting depth 64, single JSON value per file (trailing data is an error).
 | `draw close` | Leave TUI mode (`tui_deinit`); error `1` when no TUI is active. Resets `hold`. |
 | `draw refresh` | Re-flush the TUI grid; always succeeds (`0`). The frame-closing verb when `hold` is on. |
 | `draw hold on\|off` | Frame coalescing for batch animation loops: `on` suppresses the per-verb `tui_flush()` so N verbs cost one LVGL label rebuild; `off` resumes and flushes. `draw close` resets. Always pair with `draw refresh` per frame (`apps/snake/SNAKE.BAT` pattern). |
-| `draw fullscreen on\|off` | Global fullscreen: `on` hides header completely via `windows_set_fullscreen(true)`/`header_set_visible(false)` `components/windows/windows.c:418`; `off` restores header. Header kept visible by default; dynamic keyboard scaling via `windows_notify_keyboard_visibility`. |
+| `draw fullscreen on\|off` | Global fullscreen: `on` hides header completely via `windows_set_fullscreen(true)`/`header_set_visible(false)` `components/windows/windows.c`; `off` restores header. Header kept visible by default; dynamic keyboard scaling via `windows_notify_keyboard_visibility`. |
 
 Examples (all pass on COM11 serial without abort/watchdog/overlap, header kept unless fullscreen):
 ```
@@ -3335,7 +3335,7 @@ ERRORLEVEL: `0` ok, `1` TUI-only verb without an active TUI, `2` usage.
 Shared-display rule: `draw`, `tui` (except read-only `tui status`), mutating
 `color`, `locate`, `anchor`, and `gfx` are refused inside `start` background
 jobs with `<verb>: not available in background jobs (shared display)` +
-ERRORLEVEL `1` (BOUNCE-style loud refusal, hardware-verified; bare `color`
+ERRORLEVEL `1` (GFXTOOL-style loud refusal, hardware-verified; bare `color`
 and `tui status` stay readable from bg). Modal verbs (`dialog`, `list`,
 `ask`, `browse`, `view`, `hexview`) refuse the same way via the modal
 runtime. Background jobs do compute/files/net; all display stays foreground.
@@ -3369,7 +3369,7 @@ A literal `#` in cell text (e.g. bar `#` fills) is recolor-escaped by
 | `tui scroll <name> <viewport> <content> [delta]` (v1.6) | Create/step a named scroll region (viewport/content in rows); offsets clamp to `[0, content-viewport]` through ONE scroll core. |
 | `tui route <key>` (v1.6) | Route a key stroke through the existing modal chord resolver and workspace event queue; reports the bound label. No private input loop. |
 
-`tui` and `draw fullscreen` both route to `components/tui/tui.c:417` `tui_enter_fullscreen`/`tui_exit_fullscreen`; `tui` is the per-app alias, `draw fullscreen` is the global batch verb. Screenshot debug: `grab_screenshot.py --port COM11 --out out.png --crop-transcript` + `capture_tui.py` crops to transcript rect for pixel-perfect verification.
+`tui` and `draw fullscreen` both route to `components/tui/tui.c` `tui_enter_fullscreen`/`tui_exit_fullscreen`; `tui` is the per-app alias, `draw fullscreen` is the global batch verb. Screenshot debug: `grab_screenshot.py --port COM11 --out out.png --crop-transcript` + `capture_tui.py` crops to transcript rect for pixel-perfect verification.
 
 ### wig — declarative widget layer (foreground only)
 
@@ -3691,11 +3691,11 @@ exceeds the decode cap" instead of allocating a huge buffer.
 Colors are DOS 0-15 from the CGA table (`tui_dos_color_rgb`, so pixel colors
 match TUI cell colors), `16` = black, anything larger is 24-bit RGB hex used
 at full RGB565 precision (no quantization — unlike `draw`). Reference apps:
-`apps/gfxdemo/BOUNCE.BAT` (batch `set /a` ball physics, 240-frame killable
-loop at ~30 fps, final-frame `screenshot BOUNCE.BMP` after the loop — the
-render loop itself never blocks on I/O; run `launch bounce`) and
-`apps/gfxdemo/GFXTOOL.BAT` (all toolkit primitives + scaled text, saves
-`GFXTOOL.BMP`; run `launch gfxtool`).
+`apps/gfxdemo/GFXTOOL.BAT` (the migrated `-DEMO-BOUNCE` leg: batch `set /a`
+ball physics, 240-frame killable loop at ~30 fps, final-frame
+`screenshot BOUNCE.BMP` after the loop — the render loop itself never blocks on
+I/O; run `launch gfxtool`) — the same workbench also covers every toolkit
+primitive plus scaled text and saves `GFXTOOL.BMP`.
 
 The toolkit's text verb uses the built-in 8×8 ASCII font in
 `components/gfx/gfx_font.c` (glyphs 0x20..0x7E, generated by
@@ -3812,8 +3812,9 @@ and `plot table` (text output, background-safe).
 
 Sampling binds `X`/`T` through the environment and restores the prior value
 afterwards. Multi-word expressions must be quoted (`plot func "x^2 + 1"`;
-`^ & | < >` are shell operators). Reference app: `apps/gfxdemo/PLOT.BAT`
-(axes+grid, sin/cos, world line; run `launch plot`). ERRORLEVEL: `0` ok,
+`^ & | < >` are shell operators). Reference app: `apps/gfxdemo/GFXTOOL.BAT`
+(the migrated `-DEMO-PLOT` leg: axes+grid, sin/cos, world line; run
+`launch gfxtool`). ERRORLEVEL: `0` ok,
 `1` no canvas / background job / domain (no finite values) / unreadable file
 / nothing to fit, `2` usage.
 
@@ -3830,7 +3831,7 @@ prints `asset: <path> <HEX>` per entry; `check` prints `MISSING`/`MISMATCH`
 lines and ends `asset: OK n/m ok` (ERRORLEVEL `0`) or `asset: FAIL n/m ok`
 (ERRORLEVEL `1`). Manifests are generated host-side by `apps/push_assets.py`
 (PIL sprites + `zlib`, same receive/CRC push path as everything else) and
-verified on-device — the whole reference set (`SPR`, `BOUNCE`, `SNAKE`,
+verified on-device — the whole reference set (`SPR`, `GFXTOOL`, `SNAKE`,
 `TCMD`, `ELITE`, `ADVENT`, `NOTES`, `MOOD`) checks `OK`. App names are
 `[A-Za-z0-9_-]+`; manifest paths must be SD-relative (no `..`, no leading
 `/`). ERRORLEVEL `2` on usage/bad name; an empty manifest prints
@@ -3953,11 +3954,11 @@ ok, `1` fetch/parse/download/install failed, `2` usage or bad app name.
 
 ### color
 
-`color [fg] [bg]` — DOS `COLOR` parity (hardware-verified on COM11; TUI-aware via `components/tui/tui.c:324` `tui_set_default_color` and `tui_flush` per-fg recolor). With no arguments prints the current default colours (`color: fg=X bg=Y`). With one or two hex digits (`0`-`F`, case-insensitive) sets the default transcript/TUI colours used for subsequent output, matching DOS `COLOR` semantics (e.g. `color 0A` bright green on black, `color 07` light grey on black, `color 1E` yellow on blue). Values are validated; a missing or invalid colour sets ERRORLEVEL `2`, success sets `0`. The mutating form is refused in background jobs (shared display, ERRORLEVEL `1`); bare `color` reads fine anywhere. The palette itself remains the compiled-in `SH_*` scheme in `components/ansi/ansi_palette.h` via `ansi_get_palette_color` — `color` only selects the default foreground/background pair. TUI grid `P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 80×25.
+`color [fg] [bg]` — DOS `COLOR` parity (hardware-verified on COM11; TUI-aware via `components/tui/tui.c` `tui_set_default_color` and `tui_flush` per-fg recolor). With no arguments prints the current default colours (`color: fg=X bg=Y`). With one or two hex digits (`0`-`F`, case-insensitive) sets the default transcript/TUI colours used for subsequent output, matching DOS `COLOR` semantics (e.g. `color 0A` bright green on black, `color 07` light grey on black, `color 1E` yellow on blue). Values are validated; a missing or invalid colour sets ERRORLEVEL `2`, success sets `0`. The mutating form is refused in background jobs (shared display, ERRORLEVEL `1`); bare `color` reads fine anywhere. The palette itself remains the compiled-in `SH_*` scheme in `components/ansi/ansi_palette.h` via `ansi_get_palette_color` — `color` only selects the default foreground/background pair. TUI grid `P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 80×25.
 
 ### locate
 
-`locate <row> <col>` — DOS `LOCATE` parity (hardware-verified on COM11; TUI-aware via `components/tui/tui.c:160` `tui_set_cursor`/`tui_get_cursor`). Emits the ANSI cursor-position sequence `ESC[<row>;<col>H` to move the cursor, with `row` clamped to `1..25` and `col` to `1..80` bounded by `P4_CONFIG_TUI_ROWS` / `P4_CONFIG_TUI_COLS` (`p4minishell_config.h:325`). Used with `echo` and `ansi` to position text in TUI batch apps (e.g. `locate 5 10 && echo Hello`). Row and column must both be present; missing or non-numeric arguments set ERRORLEVEL `2`, success sets `0`. Refused in background jobs (shared display, ERRORLEVEL `1`). Coordinates are 1-based on the `80×25` transcript region (`1024x510`).
+`locate <row> <col>` — DOS `LOCATE` parity (hardware-verified on COM11; TUI-aware via `components/tui/tui.c` `tui_set_cursor`/`tui_get_cursor`). Emits the ANSI cursor-position sequence `ESC[<row>;<col>H` to move the cursor, with `row` clamped to `1..25` and `col` to `1..80` bounded by `P4_CONFIG_TUI_ROWS` / `P4_CONFIG_TUI_COLS` (`p4minishell_config.h`). Used with `echo` and `ansi` to position text in TUI batch apps (e.g. `locate 5 10 && echo Hello`). Row and column must both be present; missing or non-numeric arguments set ERRORLEVEL `2`, success sets `0`. Refused in background jobs (shared display, ERRORLEVEL `1`). Coordinates are 1-based on the `80×25` transcript region (`1024x510`).
 
 ### anchor
 
@@ -4006,7 +4007,7 @@ per-direction default so timeouts keep the game moving).
 
 Proven patterns (all hardware-verified on COM3; reference apps:
 `apps/snake/SNAKE.BAT`, `apps/tcmd/TCMD.BAT`, `apps/elite/ELITE.BAT`,
-`apps/gfxdemo/BOUNCE.BAT`):
+`apps/gfxdemo/GFXTOOL.BAT`):
 
 - Foreground only: open with `draw hold on` / `gfx init` and branch to a
   clean message on ERRORLEVEL `1` — `start`ed copies refuse loudly.
@@ -5212,10 +5213,10 @@ browser bookmark del bench
   `P4_CONFIG_BROWSER_JS_MAX_BYTES` (16 KiB per page).
 - A network fetch requires an active Wi-Fi connection; the failure path prints
   `Failed to fetch URL`. Local paths need no AP.
-- The showcase app `WEB.BAT` renders `sd:/WEB/INDEX.HTML` (a dashboard: CSS
-  table, BMP logo, JS event status) and captures it for
-  [`docs/assets/browser-website.png`](docs/assets/browser-website.png). The
-  suite `s20_website` drives and captures the same page.
+- The showcase app `apps/browser/BROWSER.BAT` opens `sd:/WEB/INDEX.HTML` (a
+  dashboard: CSS table, BMP logo, JS event status) in the browser modal; the
+  suite `s20_website` drives and captures the same page for
+  [`docs/assets/browser-website.png`](docs/assets/browser-website.png).
 
 ERRORLEVEL: 0 rendered, 1 fetch/parse failure, 2 usage.
 

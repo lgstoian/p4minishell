@@ -1,16 +1,19 @@
 # Reference app gallery
 
 The reference apps are batch-first `.bat` programs on the SD card. They were
-consolidated from **40 to 21** so the suite covers the same capabilities with one
-app per job instead of several near-duplicates. Every survivor is exercised by
-the harness, the dogfood run, the screenshot set and this page; the coverage is
-enforced by `python tools/host_app_coverage_gate.py --check` (a shipped app
-missing from any surface is a red gate).
+consolidated from **40 to 29 launch apps** so the suite covers the same
+capabilities with one app per job instead of several near-duplicates: 20 gated
+reference apps plus the shared `APPLIB` library (no `.APPINFO` of its own), and
+the 9 COMPANION sub-apps / PIM modules. Every launch app is exercised by the
+harness, the dogfood run, the screenshot set (or an honest `NON_HEADLESS`
+reason) and this page; the coverage is enforced by
+`python tools/host_app_coverage_gate.py --check` (a shipped app missing from
+any surface is a red gate).
 
 | Surface | Command |
 |---------|---------|
 | Gated app set + markers | `python tools/host_apps_gate.py --check` (21 apps, 680 host assertions, 47 honest SKIPs, 35 canaries) |
-| Coverage wiring | `python tools/host_app_coverage_gate.py --check` / `--self-test` |
+| Coverage wiring | `python tools/host_app_coverage_gate.py --check` / `--self-test` (29 launch apps + APPLIB, 12 canaries) |
 | Screenshot proofs | `python tools/make_app_screenshots.py --check` / `--self-test` (14 rendered proofs) |
 | App transcript parity | `python tools/appdiff.py --list` (20 launch apps; rebaseline on a board) |
 
@@ -19,7 +22,7 @@ missing from any surface is a red gate).
 | Capture | Origin |
 |---------|--------|
 | `docs/assets/apps-proof/<APP>.png` | **Host-generated proof** rendered from the real 80x25 cell grid by `tools/make_app_screenshots.py` (14 headless DOS dashboards); not a device capture |
-| `docs/assets/apps/<APP>.png` | Older device capture from an earlier campaign (GFXTOOL/SNAKE and the legacy set); hardware recapture is pending |
+| `docs/assets/apps/<APP>.png` | Older capture from an earlier campaign (the legacy set; `gfxtool.png` is a host-generated proof, `snake.png` an older device capture); hardware recapture is pending |
 | `docs/assets/web/*.png` | **Host-generated DOS-presentation proofs** of functional HTML/CSS/JS pages through the real engine (`tools/make_web_screenshots.py`); not device captures |
 | `docs/assets/web/wiki_esp32.png` | **Host-generated first-screen proof** of the saved ESP32 Wikipedia fixture through the real DOM/CSS/sampler |
 | `docs/assets/proof/*.png` | Live device captures staged by `s21_wikipedia` |
@@ -30,7 +33,9 @@ a board-free pre-gate, never hardware sign-off (`harness.md` §2.1/§2.2).
 
 ## Consolidated suite
 
-Deprecated apps and where their capability went:
+The 40-app set was consolidated; deprecated names and where their capability
+went. The COMPANION and PIM entries are still launch apps (each carries its own
+`.APPINFO`), so they are listed again in the module table below.
 
 | Deprecated | Capability now lives in |
 |------------|-------------------------|
@@ -126,6 +131,31 @@ events.
 move, delete, mkdir, rename, view and edit.
 *DOS screen `TCMD-DUALPANE` — four panels, two `draw list` panes, ice.*
 
+## COMPANION sub-apps and PIM modules (launch apps)
+
+These 9 apps ship their own `.APPINFO` and appear in `launch /list`, so they are
+launch apps even though `host_apps_gate.py` cannot drive them: their real page
+is a modal `list`/`form` menu over a TUI dashboard, and no host-safe cell-grid
+fixture is committed. `tools/suites/s14_apps.py` launches each one standalone
+and asserts its own marker (the `MODULES` table); the marker column is read from
+the app source.
+
+| App | Source | Launch marker | DOS screen | Why no host proof |
+|-----|--------|---------------|------------|-------------------|
+| `SYS` | [`SYS.BAT`](../apps/companion/SYS.BAT) | `[M-SYS]`, `[M-SYS-BACK]` | `SYS-DASHBOARD` (green, 4 panels) | modal `list` dashboard |
+| `FILES` | [`FILES.BAT`](../apps/companion/FILES.BAT) | `[M-FILES]`, `[M-FILES-BACK]` | `FILES-TOOLS` (ice, 3 panels) | modal `list` toolbox |
+| `NET` | [`NET.BAT`](../apps/companion/NET.BAT) | `[M-NET]`, `[M-NET-BACK]` | `NET-TOOLS` (ice, 3 panels) | modal `list` tools page |
+| `FUN` | [`FUN.BAT`](../apps/companion/FUN.BAT) | `[M-FUN]`, `[M-FUN-BACK]` | `FUN-DEMOS` (amber, 2 panels) | modal `list` demo menu |
+| `SET` | [`SET.BAT`](../apps/companion/SET.BAT) | `[M-SET]`, `[M-SET-BACK]` | `SET-PREFS` (ice, 2 panels) | modal `list` settings menu |
+| `AGENDA` | [`AGENDA.BAT`](../apps/companion/AGENDA.BAT) | `[M-AGENDA]`, `[M-AGENDA-DONE]` | `AGENDA-HEADLESS` (mono, 0 panels) | headless job, no draw verbs |
+| `CONTACTS` | [`CONTACTS.BAT`](../apps/companion/CONTACTS.BAT) | `[M-CONTACTS]` | `CONTACTS-DB` (green, 2 panels) | modal `list`/`form` address book |
+| `TASKS` | [`TASKS.BAT`](../apps/companion/TASKS.BAT) | `[M-TASKS]` | `TASKS-DB` (amber, 2 panels) | modal `list`/`form` to-do list |
+| `TODAY` | [`TODAY.BAT`](../apps/companion/TODAY.BAT) | `[M-TODAY]` | `AGENDA-TODAY` (ice, 2 panels) | modal `list` over the `pim today` panel |
+
+The `APPLIB` shared library every app gosubs into has no `.APPINFO` of its own,
+so it is not one of the 29; it is covered by the gated set and by `LIB.BAT`'s
+selftest.
+
 ## Non-headless apps (no host grid proof — honest reason)
 
 These apps draw on a canvas, a modal surface or a pure transcript, so the host
@@ -142,13 +172,25 @@ DOS contract.
 | `PKGTEST` | `[M-RICH-PKGTEST]` (`-K`, `-F`, `-S`) | `PKGTEST-HEADLESS` (mono) | headless one-shot transcript emitter |
 | `UITEST` | `[M-RICH-UITEST]` | `UITEST-HEADLESS` (mono) | headless UI/touch diagnostics |
 | `APPLIB` | `[M-RICH-<TAG>]` | — (no screen of its own) | shared batch routine library every app calls |
+| `SYS` | `[M-RICH-SYS]` | `SYS-DASHBOARD` (green, 4 panels) | COMPANION sub-app; modal `list` dashboard, no committed headless cell-grid fixture |
+| `FILES` | `[M-RICH-FILES]` | `FILES-TOOLS` (ice, 3 panels) | COMPANION sub-app; modal `list` toolbox, no committed headless cell-grid fixture |
+| `NET` | `[M-RICH-NET]` | `NET-TOOLS` (ice, 3 panels) | COMPANION sub-app; modal `list` tools page, no committed headless cell-grid fixture |
+| `FUN` | `[M-RICH-FUN]` | `FUN-DEMOS` (amber, 2 panels) | COMPANION sub-app; modal `list` demo menu, no committed headless cell-grid fixture |
+| `SET` | `[M-RICH-SET]` | `SET-PREFS` (ice, 2 panels) | COMPANION sub-app; modal `list` settings menu, no committed headless cell-grid fixture |
+| `AGENDA` | `[M-RICH-AGENDA]` | `AGENDA-HEADLESS` (mono, 0 panels) | headless agenda job; the app has no draw verbs |
+| `CONTACTS` | `[M-RICH-CONTACTS]` | `CONTACTS-DB` (green, 2 panels) | PIM module; modal `list`/`form` address book, no committed headless cell-grid fixture |
+| `TASKS` | `[M-RICH-TASKS]` | `TASKS-DB` (amber, 2 panels) | PIM module; modal `list`/`form` to-do list, no committed headless cell-grid fixture |
+| `TODAY` | `[M-RICH-TODAY]` | `AGENDA-TODAY` (ice, 2 panels) | PIM module; modal `list` over the `pim today` panel, no committed headless cell-grid fixture |
 
-`GFXTOOL`/`SNAKE` also have older device captures under `docs/assets/apps/`
-(`gfxtool.png`, `snake.png`).
+`GFXTOOL`/`SNAKE` also have older captures under `docs/assets/apps/`
+(`gfxtool.png` is a host-generated proof; `snake.png` is an older device
+capture).
 
 ## Coverage guarantee
 
-`python tools/host_app_coverage_gate.py --check` fails closed when a shipped app
-is missing from the `p4test` suite drivers, the dogfood discovery, the screenshot
-set (or its `NON_HEADLESS` reason) or this page. Dogfood discovers apps
-dynamically through `launch /list`, so it exercises exactly what the card ships.
+`python tools/host_app_coverage_gate.py --check` fails closed when any of the
+29 launch apps (or the shared `APPLIB` library) is missing from the `p4test`
+suite drivers, the dogfood discovery, the screenshot set (or its `NON_HEADLESS`
+reason) or this page, or when any relative link on this page does not resolve.
+Dogfood discovers apps dynamically through `launch /list`, so it exercises
+exactly what the card ships.
