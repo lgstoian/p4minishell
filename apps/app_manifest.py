@@ -38,9 +38,10 @@ APP_PAYLOADS = [
     ("chat", "CHAT.BAT", "root"),
     ("chat", "CHAT.APPINFO", "apps"),
 
-    # Browser showcase: the entry shim + the static site it serves.
-    ("website", "WEB.BAT", "root"),
-    ("website", "WEB.APPINFO", "apps"),
+    # Browser modal app: the ONE web front door (replaces the retired WEB.BAT
+    # website shim). The static showcase site under /WEB/ is its default page.
+    ("browser", "BROWSER.BAT", "root"),
+    ("browser", "BROWSER.APPINFO", "apps"),
     ("website", "INDEX.HTML", "web"),
     ("website", "PAGE2.HTML", "web"),
     ("website", "canvas.html", "web"),
@@ -48,9 +49,8 @@ APP_PAYLOADS = [
     ("website", "PIX.PNG", "web"),
     ("website", "BGIMG.HTML", "web"),
 
-    # Batch + webapp hybrid: same html/css/js engine, .bat front door.
-    ("webapp", "WEBAPP.BAT", "root"),
-    ("webapp", "WEBAPP.APPINFO", "apps"),
+    # The webapp facade demo lives in SHOWCASE's "4 Webapp DOM" panel; the
+    # bundled page stays a /WEB payload that SHOWCASE and BROWSER open.
     ("webapp", "RICH.HTML", "web"),
 
     ("notes", "NOTES.BAT", "root"),
@@ -58,17 +58,13 @@ APP_PAYLOADS = [
 
     ("mood", "MOOD.BAT", "root"),
     ("mood", "MOOD.APPINFO", "apps"),
-    ("mood", "MOODSVC.BAT", "root"),
-    ("mood", "MOODSVC.APPINFO", "apps"),
+    # MOODSVC is an installed service, not a launch app: it is pushed as a
+    # service payload (SERVICE_PAYLOADS below) and its file stays in apps/mood.
 
-    ("gfxdemo", "BOUNCE.BAT", "root"),
-    ("gfxdemo", "BOUNCE.APPINFO", "apps"),
+    # Gfx toolkit workbench: the ONE gfx engine also carries the former
+    # BOUNCE / PLOT / RICH demo legs behind its top menu.
     ("gfxdemo", "GFXTOOL.BAT", "root"),
     ("gfxdemo", "GFXTOOL.APPINFO", "apps"),
-    ("gfxdemo", "PLOT.BAT", "root"),
-    ("gfxdemo", "PLOT.APPINFO", "apps"),
-    ("gfxdemo", "RICH.BAT", "root"),
-    ("gfxdemo", "RICH.APPINFO", "apps"),
 
     ("spreadsheet", "SHEET.BAT", "root"),
     ("spreadsheet", "SHEET.APPINFO", "apps"),
@@ -78,6 +74,8 @@ APP_PAYLOADS = [
 
     ("snake", "SNAKE.BAT", "root"),
     ("snake", "SNAKE.APPINFO", "apps"),
+    # TCMD is not a gated launch app (it is absent from the survivor set), but
+    # FILES' "Commander" menu gosubs it, so the file stays deployed as a module.
     ("tcmd", "TCMD.BAT", "root"),
     ("tcmd", "TCMD.APPINFO", "apps"),
     ("elite", "ELITE.BAT", "root"),
@@ -86,20 +84,20 @@ APP_PAYLOADS = [
     ("pics", "PICS.APPINFO", "apps"),
     ("uitest", "UITEST.BAT", "root"),
     ("uitest", "UITEST.APPINFO", "apps"),
-    ("palmtop", "PALMTOP.BAT", "root"),
-    ("palmtop", "PALMTOP.APPINFO", "apps"),
     ("diag", "DIAG.BAT", "root"),
     ("diag", "DIAG.APPINFO", "apps"),
-    ("controlflow", "CONTROL.BAT", "root"),
-    ("controlflow", "CONTROL.APPINFO", "apps"),
     ("writer", "WRITER.BAT", "root"),
     ("writer", "WRITER.APPINFO", "apps"),
-    ("hybrid", "HYBRID.BAT", "root"),
-    ("hybrid", "HYBRID.APPINFO", "apps"),
     ("taskmgr", "TASKMGR.BAT", "root"),
     ("taskmgr", "TASKMGR.APPINFO", "apps"),
 
-    # Flagship DOS showcase: one CP437 dashboard for all five surfaces.
+    # PIM hub: frames the four companion PIM modules (CONTACTS/TASKS/TODAY/
+    # AGENDA), which stay standalone files deployed by COMPANION_PAYLOADS.
+    ("pim", "PIM.BAT", "root"),
+    ("pim", "PIM.APPINFO", "apps"),
+
+    # Flagship DOS showcase: one CP437 dashboard for the batch, TUI, modal,
+    # webapp, gfx, control-flow, hybrid and palmtop surfaces.
     ("showcase", "SHOWCASE.BAT", "root"),
     ("showcase", "SHOWCASE.APPINFO", "apps"),
     ("pkgtest", "PKGTEST.BAT", "root"),
@@ -120,15 +118,24 @@ COMPANION_PAYLOADS = [
     ("companion", name, "apps" if name.endswith(".APPINFO") else "root")
     for name in (
         "LIB.BAT", "COMPANION.BAT", "SYS.BAT", "FILES.BAT", "NET.BAT",
-        "FUN.BAT", "SET.BAT", "SVC.BAT", "MEMLOG.BAT",
-        "AGENDA.BAT", "README.TXT", "COMPANION.APPINFO",
+        "FUN.BAT", "SET.BAT", "AGENDA.BAT", "README.TXT", "COMPANION.APPINFO",
         "SYS.APPINFO", "FILES.APPINFO", "NET.APPINFO", "FUN.APPINFO",
-        "SET.APPINFO", "SVC.APPINFO", "MEMLOG.APPINFO", "AGENDA.APPINFO",
+        "SET.APPINFO", "AGENDA.APPINFO",
         "CONTACTS.BAT", "TASKS.BAT", "TODAY.BAT",
         "CONTACTS.APPINFO", "TASKS.APPINFO", "TODAY.APPINFO",
     )
 ] + [
     ("companion", "SYS.HTML", "docs"),
+]
+
+# Services are pushed as payloads but are NOT launch apps: they carry no
+# APPINFO, so `launch` never lists them, and the user installs them with
+# `service install <id> "<name>" /restart` (MOODSVC is the headless mood
+# sampler, SVC the companion service demo, MEMLOG the memory logger).
+SERVICE_PAYLOADS = [
+    ("mood", "MOODSVC.BAT", "root"),
+    ("companion", "SVC.BAT", "root"),
+    ("companion", "MEMLOG.BAT", "root"),
 ]
 
 
@@ -156,12 +163,14 @@ def remote_target(filename, target):
     return filename
 
 
-def deploy_list(groups=("apps", "companion")):
+def deploy_list(groups=("apps", "companion", "services")):
     """Yield ``(local_path, remote_path)`` for the requested groups."""
     selected = []
     if "apps" in groups:
         selected += APP_PAYLOADS
     if "companion" in groups:
         selected += COMPANION_PAYLOADS
+    if "services" in groups:
+        selected += SERVICE_PAYLOADS
     for subdir, filename, target in selected:
         yield payload_path(subdir, filename), remote_target(filename, target)

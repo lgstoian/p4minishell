@@ -9,7 +9,11 @@ rem  (see command.md for the exact alarm add syntax).
 rem  Markers: [M-AGENDA] / [M-AGENDA-DONE].
 rem =====================================================================
 setlocal
-echo [M-AGENDA] 
+
+rem `:main` is the PIM hub entry point (gosub %APPROOT%/AGENDA.BAT::main);
+rem a standalone `launch AGENDA` falls through the same label.
+:main
+echo [M-AGENDA]
 echo [M-DOS-AGENDA] screen=AGENDA-HEADLESS panels=0 head="NONE" theme=mono bars=0 table=N spark=0 status=N
 rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
 if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel AGENDA

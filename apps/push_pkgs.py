@@ -4,7 +4,7 @@
 """push_pkgs.py - build + push SD app packages (bundles) to the board.
 
 For each app in the PACKAGES table below (the packaged bundle set: PKGTEST,
-BOUNCE, GFXTOOL, PLOT, RICH, SNAKE, TCMD, ELITE) it creates `PKGS/<APP>/`
+GFXTOOL, SNAKE, TCMD, ELITE) it creates `PKGS/<APP>/`
 containing the app payload files at the bundle root, the app's `.APPINFO`, and
 a `<APP>.ASSETS` manifest (`path=HEXCRC`). On the board `pkg install <APP>`
 copies those into place and `pkg verify <APP>` re-checks them. Manual install
@@ -39,10 +39,7 @@ APPS_DIR = os.path.dirname(os.path.abspath(__file__))
 # (app, bundle source dir, payload files, appinfo file)
 PACKAGES = [
     ("PKGTEST", "pkgtest", ["PKGTEST.BAT"], "PKGTEST.APPINFO"),
-    ("BOUNCE", "gfxdemo", ["BOUNCE.BAT"], "BOUNCE.APPINFO"),
     ("GFXTOOL", "gfxdemo", ["GFXTOOL.BAT"], "GFXTOOL.APPINFO"),
-    ("PLOT", "gfxdemo", ["PLOT.BAT"], "PLOT.APPINFO"),
-    ("RICH", "gfxdemo", ["RICH.BAT"], "RICH.APPINFO"),
     ("SNAKE", "snake", ["SNAKE.BAT"], "SNAKE.APPINFO"),
     ("TCMD", "tcmd", ["TCMD.BAT"], "TCMD.APPINFO"),
     ("ELITE", "elite", ["ELITE.BAT"], "ELITE.APPINFO"),

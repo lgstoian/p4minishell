@@ -1,0 +1,11 @@
+; APPINFO metadata for the browser modal app (INI format, read by `launch`).
+; Copied to sd:/APPS/BROWSER.APPINFO by apps/push_apps.py.
+title=Browser
+description=Opens a page in the browser modal app (address bar, links, history, tabs)
+version=1.0
+min_fw=1.7.0
+handles=.html,.htm,.xhtml,.xht,.xml
+; Opt-in transparency (v1.4.3): a light blend behind the page so page
+; backgrounds stay readable.
+alpha=96%
+scrim=45%

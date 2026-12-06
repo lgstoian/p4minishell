@@ -9,6 +9,10 @@ rem  markers. No second store, no second dispatcher: this shim only draws
 rem  the frame and offers the existing contacts/tasks front doors.
 rem =====================================================================
 setlocal
+
+rem `:main` is the PIM hub entry point (gosub %APPROOT%/TODAY.BAT::main);
+rem a standalone `launch TODAY` falls through the same label.
+:main
 if "%P4_APP_FEATURES%"=="1" gosub %APPROOT%/APPLIB.BAT::probe
 echo [M-TODAY]
 title "Agenda / Today"

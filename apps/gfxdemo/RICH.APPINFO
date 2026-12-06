@@ -1,6 +1,0 @@
-; APPINFO metadata for the v1.7 rich-gfx flagship demo (INI format).
-; Copied to sd:/APPS/RICH.APPINFO by apps/push_apps.py.
-title=Rich Gfx
-description=Multi-stop RGB sky, bilinear sprite scaling, ordered DOS dithering and Q10 alpha on one gfx surface
-version=1.0
-min_fw=1.7.0

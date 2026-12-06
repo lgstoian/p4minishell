@@ -67,7 +67,15 @@ rem Scaled BMP blit below the text and above the hline.
 gfx image %APPDRIVE%/PHOTO.BMP 232 154 80 32
 if errorlevel 1 echo [M-GFXTOOL-NOIMG]
 if not errorlevel 1 echo [M-GFXTOOL-IMG]
+rem ---- top menu: the workbench plus the migrated demo legs -------------
+:wt_menu
+echo [M-GFXTOOL-MENU]
+list "GFX Tool" "Toolkit workbench" "Bounce demo" "Plot demo" "Rich gfx demo" "Quit"
+on %errorlevel%+1 goto :wt_workbench,:demo_bounce,:demo_plot,:demo_rich,:wt_done
+goto :wt_menu
+
 rem ---- workbench state: one selected primitive + one live parameter ----
+:wt_workbench
 set PRIM=line
 set PARAM=32
 set VIEW=after
@@ -272,6 +280,154 @@ gfx blitmany 0 /r:%so% %sx% %sy% transparent
 set /a sx+=34
 set /a sy-=14
 return
+
+rem ---- migrated BOUNCE leg: paddle + ball + particles on the ONE engine ----
+rem The former standalone BOUNCE.BAT demo now runs as a labelled leg of the
+rem toolkit workbench: one dispatcher, one renderer, the same gfx particle
+rem pool and sprite blitmany, no second canvas and no copied helper.
+:demo_bounce
+echo [M-GFXTOOL-DEMO-BOUNCE]
+gfx clear 0x101820
+gfx load 0 %APPDRIVE%/BALL.BMP
+gfx particles seed 4242
+set b_score=0
+set b_lives=3
+set b_x=120
+set b_y=90
+set b_dx=3
+set b_dy=2
+set b_paddle=112
+set b_spark=0
+set b_n=0
+echo [M-GFXTOOL-DEMO-BOUNCE-UI] score=0 lives=3
+goto b_loop
+
+:b_loop
+if %b_n% GEQ 96 goto b_done
+set /a b_n+=1
+gosub :b_step
+gosub :b_render
+choice /C:adqn /N /T:n,0 "Bounce"
+on %errorlevel% goto :b_left,:b_right,:b_quit,:b_none
+goto b_loop
+
+:b_left
+if %b_paddle% GTR 24 set /a b_paddle-=12
+echo [M-GFXTOOL-DEMO-BOUNCE-KEY] key=a paddle=%b_paddle%
+goto b_loop
+:b_right
+if %b_paddle% LSS 216 set /a b_paddle+=12
+echo [M-GFXTOOL-DEMO-BOUNCE-KEY] key=d paddle=%b_paddle%
+goto b_loop
+:b_quit
+goto b_done
+:b_none
+goto b_loop
+
+:b_step
+set /a b_x+=%b_dx%
+set /a b_y+=%b_dy%
+if %b_x% GTR 224 set /a b_dx=0-%b_dx%
+if %b_x% LSS 16 set /a b_dx=0-%b_dx%
+if %b_y% LSS 28 set /a b_dy=0-%b_dy%
+if %b_y% LSS 160 goto b_step_spark
+set /a b_pl=%b_paddle%-24
+set /a b_pr=%b_paddle%+24
+if %b_x% LSS %b_pl% goto b_miss
+if %b_x% GTR %b_pr% goto b_miss
+set /a b_score+=10
+set /a b_dy=0-%b_dy%
+set b_spark=4
+gfx particles emit 8 %b_x% 158 6 0xFFAA00
+echo [M-GFXTOOL-DEMO-BOUNCE-HIT] score=%b_score%
+goto b_step_spark
+:b_miss
+set /a b_lives-=1
+echo [M-GFXTOOL-DEMO-BOUNCE-LIFE] lives=%b_lives%
+:b_step_spark
+if %b_spark% GTR 0 set /a b_spark-=1
+echo [M-GFXTOOL-DEMO-BOUNCE-FRAME] %b_n%
+return
+
+:b_render
+gfx clear 0x101820
+gfx rect 2 2 236 176 0x00FFFF
+gfx rect 4 4 232 172 0x3A6EA5
+gfx hline 4 18 232 0x00FFFF
+gfx text 8 6 0xFFFFFF Bounce / Paddle
+gfx text 8 22 0xFFFFFF SCORE %b_score%  LIVES %b_lives%
+if %b_spark% GTR 0 gfx particles step 1
+if %b_spark% GTR 0 gfx particles draw
+gfx circleaa %b_x% %b_y% 10 0x00FFFF
+set /a b_bx=%b_x%-8
+set /a b_by=%b_y%-8
+gfx blitmany 0 %b_bx% %b_by% transparent
+set /a b_px=%b_paddle%-24
+gfx rect %b_px% 162 48 4 0x55FF55 fill
+gfx text 8 169 0xFFFFFF A/D move  Q done
+gfx show
+return
+
+:b_done
+echo [M-GFXTOOL-DEMO-BOUNCE-DONE] frames=%b_n% score=%b_score%
+goto :wt_menu
+
+rem ---- migrated PLOT leg: world-coordinate graphs on the ONE engine -----
+rem The former standalone PLOT.BAT demo: a gradient backdrop, `plot` axes,
+rem sin/cos functions and a live scatter field, all on the same canvas.
+:demo_plot
+echo [M-GFXTOOL-DEMO-PLOT]
+calc /rad
+gfx clear 0
+gfx gradient 0 0 320 200 0x000000 0x101820 v
+plot window -6.8 6.8 -1.6 1.6
+plot axes /grid
+plot func "sin(X)" 15
+plot func "cos(X)" 11
+plot line -6.28 0 6.28 0 8
+for /L %%i in (1,1,48) do call :demo_plot_scatter %%i
+gfx show
+echo [M-GFXTOOL-DEMO-PLOT-DONE] func=sin+cos grid=1 samples=48
+goto :wt_menu
+
+:demo_plot_scatter
+calc WX = -6 + 0.25*%1
+calc WY = SIN(WX) + 0.04*SIN(WX*5)
+plot point %WX% %WY% 12
+return
+
+rem ---- migrated RICH leg: multi-stop sky, smooth sprite, dither, Q10 -----
+rem The former standalone RICH.BAT flagship: four-stop gradient sky, a
+rem bilinear-scaled sprite, an ordered-dither DOS grid and a Q10 alpha layer.
+:demo_rich
+echo [M-GFXTOOL-DEMO-RICH]
+gfx clear 0x101820
+echo [M-GFXTOOL-DEMO-RICH-SKY] gradientstops=4
+gfx gradientstops 0 0 320 140 v 4 0x08152B 0 0x1B3A5C 85 0x4A7FB5 170 0xF2B47A 256
+gfx ellipse 54 152 116 36 0x1E3D2B fill
+gfx ellipse 232 158 120 30 0x254A33 fill
+set r_has=0
+gfx load 0 %APPDRIVE%/BALL.BMP
+if errorlevel 1 goto demo_rich_alpha
+set r_has=1
+gfx blitmany 0 /s:4 /smooth 24 88 168 88 96 100
+echo [M-GFXTOOL-DEMO-RICH-SMOOTH] bilinear s=4 stamps
+gfx dither 0 16 16
+echo [M-GFXTOOL-DEMO-RICH-DITHER] dos-index-grid
+:demo_rich_alpha
+if "%r_has%"=="0" goto demo_rich_img
+gfx compositeq 0 250 56 640
+echo [M-GFXTOOL-DEMO-RICH-ALPHA] q10-alpha=640
+:demo_rich_img
+gfx image /smooth %APPDRIVE%/PHOTO.BMP 202 150 100 38
+if errorlevel 1 echo [M-GFXTOOL-DEMO-RICH-NOIMG]
+if not errorlevel 1 echo [M-GFXTOOL-DEMO-RICH-IMG]
+gfx rect 2 2 316 28 0x000000 fill
+gfx text /scale:2 8 5 0x55FFFF Rich Gfx 1.7
+gfx text 8 23 0xFFFFFF sky gradient * dither * alpha * smooth
+gfx show
+echo [M-GFXTOOL-DEMO-RICH-DONE]
+goto :wt_menu
 
 :nofx
 echo gfx: canvas unavailable (TUI active or out of memory)

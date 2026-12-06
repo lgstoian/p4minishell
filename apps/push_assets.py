@@ -9,7 +9,7 @@ APPS/<APP>.ASSETS manifests (path=HEXCRC lines) verifiable on-device via
 `asset check <app>` (zlib CRC parity with the firmware's shell_crc32).
 
 Also emits manifests for the reference .BAT apps (pushed by push_apps.py)
-so `asset check BOUNCE|SNAKE|TCMD|ELITE` covers them too.
+so `asset check GFXTOOL|SNAKE|TCMD|ELITE` covers them too.
 
 Usage: python push_assets.py [COMx] [--drive sd:|usb:|usbN:]
 """
@@ -27,6 +27,7 @@ import push_sd  # noqa: E402
 from app_manifest import (  # noqa: E402
     APP_PAYLOADS,
     COMPANION_PAYLOADS,
+    SERVICE_PAYLOADS,
     payload_path,
     remote_target,
 )
@@ -128,7 +129,8 @@ def main():
         print("GEN  %s (%d bytes)" % (path, len(blobs[name])), flush=True)
     # 2. Manifests for the .BAT apps (bytes identical to push_apps sources).
     manifests = {}
-    for subdir, name, target in APP_PAYLOADS + COMPANION_PAYLOADS:
+    for subdir, name, target in (APP_PAYLOADS + COMPANION_PAYLOADS +
+                                SERVICE_PAYLOADS):
         if name.endswith((".HTML", ".TXT", ".words")):
             continue
         app = os.path.splitext(name)[0]

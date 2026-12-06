@@ -21,7 +21,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "..", "tools"))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from shell_session import open_port  # noqa: E402
-from app_manifest import COMPANION_PAYLOADS, payload_path, remote_target  # noqa: E402
+from app_manifest import (  # noqa: E402
+    COMPANION_PAYLOADS, SERVICE_PAYLOADS, payload_path, remote_target)
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -132,7 +133,7 @@ def main():
     ser.read(ser.in_waiting or 1)
 
     ok = True
-    for subdir, name, target_kind in COMPANION_PAYLOADS:
+    for subdir, name, target_kind in COMPANION_PAYLOADS + SERVICE_PAYLOADS:
         path = payload_path(subdir, name)
         target = remote_target(name, target_kind)
         with open(path, "rb") as f:

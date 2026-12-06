@@ -1,5 +1,0 @@
-title=Webapp Demo
-description=Batch shim presenting HTML/CSS/JS through the webapp facade (host-gate fixture)
-version=1.0
-min_fw=1.7.0
-type=batch

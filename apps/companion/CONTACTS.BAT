@@ -9,6 +9,10 @@ rem  form/list/dialog modal surfaces and the APPLIB page helper.
 rem  Markers: [M-PIM-CONTACT] / [M-DOS-CONTACTS].
 rem =====================================================================
 setlocal
+
+rem `:main` is the PIM hub entry point (gosub %APPROOT%/CONTACTS.BAT::main);
+rem a standalone `launch CONTACTS` falls through the same label.
+:main
 if "%P4_APP_FEATURES%"=="1" gosub %APPROOT%/APPLIB.BAT::probe
 echo [M-CONTACTS]
 title "Contacts"

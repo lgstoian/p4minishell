@@ -1,0 +1,12 @@
+; APPINFO metadata for the PIM hub (INI format, read by `launch`).
+; Copied to sd:/APPS/PIM.APPINFO by apps/push_apps.py. The four modules stay
+; standalone batch files on the one PIM db store (sd:/DBS/PIM.DB), reached
+; only through `pim contact|task|today`.
+title=PIM Hub
+description=Hub for Contacts, Tasks, Agenda/Today and the agenda job on the one PIM db store
+version=1.0
+min_fw=1.7.0
+handles=.vcf,.ics,.txt
+; Opt-in transparency (v1.4.3): translucent hub page + modal scrim.
+alpha=95%
+scrim=40%

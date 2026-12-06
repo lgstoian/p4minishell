@@ -9,6 +9,10 @@ rem  second dispatcher. Uses the form/list/dialog modal surfaces and APPLIB.
 rem  Markers: [M-PIM-TASK] / [M-DOS-TASKS].
 rem =====================================================================
 setlocal
+
+rem `:main` is the PIM hub entry point (gosub %APPROOT%/TASKS.BAT::main);
+rem a standalone `launch TASKS` falls through the same label.
+:main
 if "%P4_APP_FEATURES%"=="1" gosub %APPROOT%/APPLIB.BAT::probe
 echo [M-TASKS]
 title "Tasks"
