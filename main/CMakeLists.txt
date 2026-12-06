@@ -27,6 +27,13 @@ idf_component_register(
         tab5kbd
         imu
         whoami
+        ansi
+        audio
+        modal
+        storage
+        tui
+        uitest
+        rss
         esp_adc
         esp_event
         esp_hosted

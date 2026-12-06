@@ -369,12 +369,10 @@
 
 #define P4_CONFIG_JS_HEAP_MAX_BYTES           (512 * 1024)
 #define P4_CONFIG_JS_STACK_MAX_BYTES          (16 * 1024)
-#define P4_CONFIG_JS_TIMEOUT_MS               5000
 #define P4_CONFIG_JS_EVAL_MAX_BYTES           (16 * 1024)
 #define P4_CONFIG_JS_FILE_MAX_BYTES           (64 * 1024)
 #define P4_CONFIG_JS_FS_MAX_BYTES             (65536)
 #define P4_CONFIG_JS_HTTP_MAX_BYTES           (32768)
-#define P4_CONFIG_JS_DB_MAX_RESULTS           64
 
 #define P4_CONFIG_TUI_PAGE_ROWS               2000
 
@@ -473,12 +471,6 @@
 
 /** Default backlight brightness percentage on boot (0-100). */
 #define P4_CONFIG_DISPLAY_DEFAULT_BRIGHTNESS 100
-
-/** Display panel driver name for diagnostics. */
-#define P4_CONFIG_DISPLAY_PANEL_DRIVER       "JD9165"
-
-/** Touch controller driver name for diagnostics. */
-#define P4_CONFIG_DISPLAY_TOUCH_DRIVER       "GT911"
 
 /** `display stress` full-screen invalidation period (ms). A small value forces
  *  continuous redraws to reproduce a MIPI-DSI underrun (the "BSOD"). */
@@ -676,15 +668,6 @@
  * MCP Bridge
  * ======================================================================== */
 
-/** Maximum registered MCP tools. */
-#define P4_CONFIG_MCP_MAX_TOOLS                 32
-
-/** Maximum JSON-RPC message size. */
-#define P4_CONFIG_MCP_JSON_MAX                  4096
-
-/** Maximum JSON schema size per tool. */
-#define P4_CONFIG_MCP_SCHEMA_MAX                512
-
 /** Default auto-cancel timeout for modal surfaces in ms (0 = no timeout). */
 #define P4_CONFIG_TUI_TIMEOUT_DEFAULT_MS        0
 
@@ -712,9 +695,6 @@
 
 /** Scrollback line capacity per pane. */
 #define P4_CONFIG_WS_PANE_SCROLLBACK_LINES      64
-
-/** Maximum bytes per scrollback line (NUL-terminated). */
-#define P4_CONFIG_WS_PANE_LINE_BYTES            128
 
 /** Maximum number of declarative widgets. */
 #define P4_CONFIG_WS_WIDGET_MAX                 16
@@ -794,9 +774,6 @@
 /** Maximum variables per scope bag. */
 #define P4_CONFIG_MODAL_MAX_SCOPE_VARS          8
 
-/** Maximum number of transition guards (enter/leave hooks). */
-#define P4_CONFIG_MODAL_MAX_GUARDS              8
-
 /** Maximum number of macro recordings. */
 #define P4_CONFIG_MODAL_MAX_MACROS              8
 
@@ -836,10 +813,6 @@
  *  exhausting internal RAM. */
 #define P4_CONFIG_IMGDEC_MAX_W                  512
 #define P4_CONFIG_IMGDEC_MAX_H                  512
-
-/** Largest PNG/JPEG file the image path will ingest (covers the browser's
- *  image cap and a generous web graphic). */
-#define P4_CONFIG_IMGDEC_MAX_BYTES              (1024 * 1024)
 
 /** Show the viewer fit-to-screen (1) or at native size only (0). */
 #define P4_CONFIG_IMAGE_VIEWER_FIT              1
@@ -1052,8 +1025,6 @@
  * on self-powered boards. The chat is read-only (no remote command execution);
  * messages are text only. */
 
-#define P4_CONFIG_CHAT_ENABLE                1
-
 /** Default SSID for the chat host AP. */
 #define P4_CONFIG_CHAT_AP_SSID               "P4MiniShell-Chat"
 
@@ -1079,16 +1050,8 @@
 /** Maximum messages retained in the local log (all peers). */
 #define P4_CONFIG_CHAT_LOG_MAX               128
 
-/** Maximum bytes for the `/onmsg` hook command line. */
-#define P4_CONFIG_CHAT_ONMSG_BYTES           256
-
 /** Maximum inactivity seconds before the chat host auto-stops (0 = no timeout). */
 #define P4_CONFIG_CHAT_TIMEOUT_SECS          0
-
-/** Allow the chat AP to be started without an explicit peer IP (peer may join
- *  later via `chat peer <host-ip>`). When 0, `chat host <ssid>` requires a
- *  peer IP argument. */
-#define P4_CONFIG_CHAT_HOST_DEFER_PEER       1
 
 /* ========================================================================
  * EPUB READER
@@ -1096,8 +1059,6 @@
  * EPUB e-book reader configuration. The reader parses ZIP-based EPUB archives
  * with OPF/NCX/nav.xhtml parsing and renders chapters via the HTML-to-ANSI
  * renderer. */
-
-#define P4_CONFIG_EPUB_ENABLE                1
 
 /** Base temporary directory pattern for EPUB extraction. */
 #define P4_CONFIG_EPUB_TEMP_DIR              "/sd/tmp/epub_XXXXXX"
@@ -1166,9 +1127,6 @@
 #define P4_CONFIG_RSS_SUB_ETAG_BYTES         128
 /** Auth user / token. Never echoed to the transcript, history, or debug log. */
 #define P4_CONFIG_RSS_SUB_AUTH_BYTES         128
-
-/** Per-fetch network timeout in ms. */
-#define P4_CONFIG_RSS_FETCH_TIMEOUT_MS       15000
 
 /** Guard window before a subscription is eligible for another background poll. */
 #define P4_CONFIG_RSS_POLL_OVERLAP_MS        2000
@@ -1239,9 +1197,6 @@
 /** Stack bytes for the netsvc task (sockets + SD work stay off it). */
 #define P4_CONFIG_NET_TASK_STACK            8192
 
-/** Socket receive scratch per read (heap, sized for one control frame). */
-#define P4_CONFIG_NET_RX_BYTES              4096
-
 /** Largest single MQTT publish payload accepted (send or journal). */
 #define P4_CONFIG_NET_PUBLISH_MAX_BYTES     16384
 
@@ -1289,6 +1244,10 @@
 
 /** Payload size in bytes of each ICMP echo request. */
 #define P4_CONFIG_PING_DATA_BYTES           32
+
+/** Stack for the esp-ping session task. The default is too small once the ping
+ *  callbacks printf() through newlib/transcript formatting. */
+#define P4_CONFIG_PING_TASK_STACK           8192
 
 /** Maximum A records `dns` / `nslookup` prints for one hostname. */
 #define P4_CONFIG_DNS_RESULT_LIMIT          8
@@ -1888,15 +1847,6 @@
 /** Maximum bytes for a trap error message (stored in %ERRMSG%). */
 #define P4_CONFIG_TRAP_MSG_BYTES             128
 
-/** Per-class usage report buffer rows. */
-#define P4_CONFIG_ENV_CLASS_COUNT            4
-
-/** Total slot pool size across all classes. */
-#define P4_CONFIG_ENV_POOL_TOTAL (P4_CONFIG_ENV_VAR_MAX + \
-                                   P4_CONFIG_ENV_FRAME_LOCAL_SLOTS + \
-                                   P4_CONFIG_ENV_ARRAY_SLOTS + \
-                                   P4_CONFIG_ENV_MAP_SLOTS)
-
 /** Maximum job-private environment slots per background task. A `start`ed
  *  job reads the global table but writes into its own lazily-allocated
  *  overlay (nothing allocated until its first `set`); the overlay is
@@ -2067,9 +2017,6 @@
 /** Maximum `services=` dependency entries a bundle may declare (additive
  *  APPINFO metadata; enforced at install, reported by `pkg info`). */
 #define P4_CONFIG_PKG_MAX_SERVICES           8
-
-/** Longest backup name inside a staging slot (path separators flattened). */
-#define P4_CONFIG_PKG_BACKUP_NAME_BYTES      96
 
 /** App-store index URL for the `store` verb (empty disables it). The index is
  *  a JSON `apps[]` document; each entry's `bpk_url` is downloaded to
@@ -2357,15 +2304,6 @@
 /** Maximum iterations one `while` loop runs before it stops with ERRORLEVEL 1. */
 #define P4_CONFIG_WHILE_ITER_MAX             100000
 
-/** Maximum iterations one `for /a NAME` array loop runs (safety cap). */
-#define P4_CONFIG_FORA_ITER_MAX              100000
-
-/** Maximum `for /p N` parallel window (compile-time cap). */
-#define P4_CONFIG_FORP_MAX                   4
-
-/** Maximum `for /t SECONDS` / `while /t SECONDS` timeout (ms cap). */
-#define P4_CONFIG_FORWHILE_TIMEOUT_MAX_MS    300000
-
 /* ========================================================================
  * CSV GRID VERBS (csv rows|cols|cell|eval)
  * ========================================================================
@@ -2594,9 +2532,6 @@
  * GPIO AND HARDWARE CONTROL
  * ======================================================================== */
 
-/** GPIO number for the ESP32-C6 hosted reset line. */
-#define P4_CONFIG_C6_HOST_RESET_GPIO         54
-
 /** ADC attenuation used for battery voltage reading. */
 #define P4_CONFIG_BATTERY_ATTEN              3  /* ADC_ATTEN_DB_12 */
 
@@ -2700,9 +2635,6 @@
  * `RGB=` directive drive it.
  */
 
-/** WS2812 data GPIO (LED1 on the JC1060P470 back panel). */
-#define P4_CONFIG_LED_GPIO                    26
-
 /** RMT tick resolution used by the WS2812 driver, in Hz. */
 #define P4_CONFIG_LED_RMT_RESOLUTION_HZ       (10 * 1000 * 1000)
 
@@ -2790,12 +2722,6 @@
 /** Header warning color (amber). */
 #define P4_CONFIG_HEADER_WARN_COLOR          0xF0C36E
 
-/** Header background color (dark green-black). */
-#define P4_CONFIG_HEADER_BG_COLOR            0x111816
-
-/** Header panel/transcript background color. */
-#define P4_CONFIG_HEADER_PANEL_COLOR         0x050806
-
 /** Header CPU bar warning threshold (percent). */
 #define P4_CONFIG_HEADER_CPU_WARN_PCT        85
 
@@ -2857,14 +2783,6 @@
  */
 #define P4_CONFIG_HEADER_DYNAMIC_FONT        1
 
-/**
- * Status-indicator presentation style.
- *   words  — verbose labels ("WiFi HI", "USB ON", "SD ON")
- *   glyph  — one compact colored ASCII glyph per indicator ("W", "U", "S"),
- *            which returns the reclaimed width to the notification area.
- * Both styles color the glyph/label by state (see header_status.c).
- */
-#define P4_CONFIG_HEADER_STATUS_WORDS        0
 #define P4_CONFIG_HEADER_STATUS_GLYPH        1
 #define P4_CONFIG_HEADER_STATUS_STYLE        P4_CONFIG_HEADER_STATUS_GLYPH
 
@@ -3208,11 +3126,6 @@
 /** Milliseconds of no incoming data before a `receive` transfer aborts. */
 #define P4_CONFIG_SERIAL_XFER_IDLE_TIMEOUT_MS 4000
 
-/** Milliseconds a raw `send`/screenshot write may wait for TX ring space
- * before the transfer is aborted, so a host that stops reading can never
- * hang the command worker. */
-#define P4_CONFIG_SERIAL_SEND_TIMEOUT_MS     10000
-
 /** Hard upper bound (bytes) for a single `send` stream, including `send /diag`. */
 #define P4_CONFIG_SERIAL_SEND_MAX_BYTES      16777216
 
@@ -3422,5 +3335,109 @@
 
 /** Largest integer upscale of the 320x200 canvas that fits a panel. */
 #define P4_CONFIG_VGA_MAX_SCALE               3
+
+/* ========================================================================
+ * RESERVED / UNIMPLEMENTED CONFIG
+ * ========================================================================
+ * The macros below are documented tunables with NO consumer in the firmware
+ * today: nothing reads them, so changing them changes no behaviour. They are
+ * kept (with their historical values) so an existing build that references
+ * them still compiles, and so a future implementation has one obvious home.
+ * Each is mirrored in the `reserved_unimplemented` section of
+ * p4minishell_config.yaml. Either wire one into its owning module (and move it
+ * back to that module's section) or leave it here explicitly reserved; do not
+ * scatter a second definition.
+ */
+
+/* --- JavaScript engine (jsengine) --- */
+/** Reserved: intended `js` evaluation timeout in ms. */
+#define P4_CONFIG_JS_TIMEOUT_MS               5000
+/** Reserved: intended `js db` maximum result rows. */
+#define P4_CONFIG_JS_DB_MAX_RESULTS           64
+
+/* --- Display manager (display) --- */
+/** Reserved: panel driver name for diagnostics (board-specific). */
+#define P4_CONFIG_DISPLAY_PANEL_DRIVER       "JD9165"
+/** Reserved: touch controller driver name for diagnostics (board-specific). */
+#define P4_CONFIG_DISPLAY_TOUCH_DRIVER       "GT911"
+
+/* --- MCP bridge (mcp) --- */
+/** Reserved: intended maximum registered MCP tools. */
+#define P4_CONFIG_MCP_MAX_TOOLS                 32
+/** Reserved: intended maximum JSON-RPC message size. */
+#define P4_CONFIG_MCP_JSON_MAX                  4096
+/** Reserved: intended maximum JSON schema size per tool. */
+#define P4_CONFIG_MCP_SCHEMA_MAX                512
+
+/* --- TUI workspace (tui) --- */
+/** Reserved: intended maximum bytes per workspace scrollback line. */
+#define P4_CONFIG_WS_PANE_LINE_BYTES            128
+
+/* --- Modal layer (tui_modal) --- */
+/** Reserved: intended maximum transition guards (enter/leave hooks). */
+#define P4_CONFIG_MODAL_MAX_GUARDS              8
+
+/* --- Image decoder (imgdec) --- */
+/** Reserved: intended largest PNG/JPEG file the image path ingests. */
+#define P4_CONFIG_IMGDEC_MAX_BYTES              (1024 * 1024)
+
+/* --- Chat (chat) --- */
+/** Reserved: intended compile-time chat switch (0 would compile it out). */
+#define P4_CONFIG_CHAT_ENABLE                1
+/** Reserved: intended maximum bytes for the `/onmsg` hook command line. */
+#define P4_CONFIG_CHAT_ONMSG_BYTES           256
+/** Reserved: intended chat-host deferred-peer behaviour switch. */
+#define P4_CONFIG_CHAT_HOST_DEFER_PEER       1
+
+/* --- EPUB reader (epub) --- */
+/** Reserved: intended compile-time EPUB switch (0 would compile it out). */
+#define P4_CONFIG_EPUB_ENABLE                1
+
+/* --- RSS reader (rss) --- */
+/** Reserved: intended per-fetch network timeout in ms. */
+#define P4_CONFIG_RSS_FETCH_TIMEOUT_MS       15000
+
+/* --- Networking (networking) --- */
+/** Reserved: intended socket receive scratch per read. */
+#define P4_CONFIG_NET_RX_BYTES              4096
+
+/* --- Batch environment (batch) --- */
+/** Reserved: intended per-class usage report buffer rows. */
+#define P4_CONFIG_ENV_CLASS_COUNT            4
+/** Reserved: intended total slot pool size across all environment classes. */
+#define P4_CONFIG_ENV_POOL_TOTAL (P4_CONFIG_ENV_VAR_MAX + \
+                                  P4_CONFIG_ENV_FRAME_LOCAL_SLOTS + \
+                                  P4_CONFIG_ENV_ARRAY_SLOTS + \
+                                  P4_CONFIG_ENV_MAP_SLOTS)
+
+/* --- Package manager (command/pkg) --- */
+/** Reserved: intended longest backup name inside a staging slot. */
+#define P4_CONFIG_PKG_BACKUP_NAME_BYTES      96
+
+/* --- Batch `for` family (batch) --- */
+/** Reserved: intended maximum `for /a NAME` array-loop iterations. */
+#define P4_CONFIG_FORA_ITER_MAX              100000
+/** Reserved: intended maximum `for /p N` parallel window. */
+#define P4_CONFIG_FORP_MAX                   4
+/** Reserved: intended maximum `for /t` / `while /t` timeout in ms. */
+#define P4_CONFIG_FORWHILE_TIMEOUT_MAX_MS    300000
+
+/* --- Board GPIO (board_config, not an app tunable) --- */
+/** Reserved: ESP32-C6 hosted reset line; a board fact, not a firmware knob. */
+#define P4_CONFIG_C6_HOST_RESET_GPIO         54
+/** Reserved: WS2812 data GPIO; a board fact, not a firmware knob. */
+#define P4_CONFIG_LED_GPIO                    26
+
+/* --- Header bar (header) --- */
+/** Reserved: superseded by the theme registry's header background colour. */
+#define P4_CONFIG_HEADER_BG_COLOR            0x111816
+/** Reserved: superseded by the theme registry's panel background colour. */
+#define P4_CONFIG_HEADER_PANEL_COLOR         0x050806
+/** Reserved: superseded by P4_CONFIG_HEADER_STATUS_STYLE. */
+#define P4_CONFIG_HEADER_STATUS_WORDS        0
+
+/* --- Serial transfer (command) --- */
+/** Reserved: intended TX ring-space wait before a `send` aborts. */
+#define P4_CONFIG_SERIAL_SEND_TIMEOUT_MS     10000
 
 #endif /* P4MINISHELL_CONFIG_H */

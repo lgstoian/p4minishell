@@ -29,7 +29,10 @@ from pathlib import Path
 from typing import List, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
-LOCK = ROOT / "dependencies.lock"
+LOCKS = [
+    ROOT / "dependencies.lock",
+    ROOT / "test" / "dependencies.lock",
+]
 
 # A local source path, e.g. "    path: /mnt/d/Code/.../managed_components/x"
 PATH_RE = re.compile(r"^(\s*)path:\s*(.+?)\s*$")
@@ -88,32 +91,42 @@ def normalise(text: str) -> str:
 
 
 def check(args: argparse.Namespace) -> int:
-    if not LOCK.is_file():
+    files = [path for path in LOCKS if path.is_file()]
+    if not files:
         print("dep_lock_gate: SKIP - no dependencies.lock")
         return 0
-    text = LOCK.read_text(encoding="utf-8")
-    absolute, prefixed = scan(text)
-    total = sum(1 for line in text.splitlines() if PATH_RE.match(line))
-    if absolute:
-        print("dep_lock_gate: %d absolute local source path(s):" % len(absolute))
-        for path in absolute[:8]:
-            print("  %s" % path)
+    failures = 0
+    for lock in files:
+        text = lock.read_text(encoding="utf-8")
+        absolute, _prefixed = scan(text)
+        total = sum(1 for line in text.splitlines() if PATH_RE.match(line))
+        if absolute:
+            print("dep_lock_gate: %s: %d absolute local source path(s):"
+                  % (lock.relative_to(ROOT), len(absolute)))
+            for path in absolute[:8]:
+                print("  %s" % path)
+            failures += 1
+        else:
+            print("dep_lock_gate: %s: %d local source path(s), all "
+                  "project-relative" % (lock.relative_to(ROOT), total))
+    if failures:
         print("dep_lock_gate: FAIL - run 'python tools/dep_lock_gate.py --write'")
         return 1
-    print("dep_lock_gate: OK (%d local source path(s), all project-relative)"
-          % total)
+    print("dep_lock_gate: OK")
     return 0
 
 
 def write(args: argparse.Namespace) -> int:
-    text = LOCK.read_text(encoding="utf-8")
-    updated = normalise(text)
-    if updated == text:
-        print("dep_lock_gate: already normalised")
-        return 0
-    LOCK.write_text(updated, encoding="utf-8")
-    _abs, prefixed = scan(updated)
-    print("dep_lock_gate: normalised %d path(s)" % len(prefixed))
+    changed = 0
+    for lock in LOCKS:
+        if not lock.is_file():
+            continue
+        text = lock.read_text(encoding="utf-8")
+        updated = normalise(text)
+        if updated != text:
+            lock.write_text(updated, encoding="utf-8")
+            changed += 1
+    print("dep_lock_gate: normalised %d lock file(s)" % changed)
     return 0
 
 

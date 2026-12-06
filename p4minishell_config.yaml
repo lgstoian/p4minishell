@@ -370,11 +370,6 @@ buffers:
     type: size_t
     description: "JavaScript engine max stack size (P4_CONFIG_JS_STACK_MAX_BYTES)"
     range: "4096..65536"
-  js_timeout_ms:
-    value: 5000
-    type: uint32_t
-    description: "JavaScript eval wall-clock timeout in milliseconds (P4_CONFIG_JS_TIMEOUT_MS)"
-    range: "1000..30000"
   js_eval_max_bytes:
     value: 16384
     type: size_t
@@ -395,11 +390,6 @@ buffers:
     type: size_t
     description: "Max HTTP response size via JS http.get (P4_CONFIG_JS_HTTP_MAX_BYTES)"
     range: "4096..131072"
-  js_db_max_results:
-    value: 64
-    type: int
-    description: "Max DB query results via JS (P4_CONFIG_JS_DB_MAX_RESULTS)"
-    range: "8..256"
   font_reading_default:
     value: "montserrat_14"
     type: string
@@ -609,14 +599,6 @@ display:
     type: int
     description: "Default backlight brightness on boot (0-100)"
     range: "0..100"
-  panel_driver:
-    value: "JD9165"
-    type: string
-    description: "Display panel driver name for diagnostics"
-  touch_driver:
-    value: "GT911"
-    type: string
-    description: "Touch controller driver name for diagnostics"
 
 # ---- Window Manager ----
 # Managed by: components/windows/windows.c
@@ -827,11 +809,6 @@ workspace:
     type: int
     description: "Scrollback line capacity per pane"
     range: "16..256"
-  pane_line_bytes:
-    value: 128
-    type: int
-    description: "Maximum bytes per scrollback line"
-    range: "64..256"
   widget_max:
     value: 16
     type: int
@@ -949,11 +926,6 @@ modal:
     value: 8
     type: int
     description: "Maximum variables per scope bag"
-    range: "2..16"
-  max_guards:
-    value: 8
-    type: int
-    description: "Maximum number of transition guards"
     range: "2..16"
   max_macros:
     value: 8
@@ -1153,6 +1125,14 @@ ping_dns:
     type: uint32_t
     description: "Payload size in bytes of each ICMP echo request"
     range: "0..1024"
+  ping_task_stack:
+    value: 8192
+    type: int
+    description: >-
+      Stack for the esp-ping session task. The default is too small once the
+      ping callbacks printf() through newlib lock/malloc and the transcript
+      formatting path, so `ping` overflows it.
+    range: "4096..16384"
   dns_result_limit:
     value: 8
     type: size_t
@@ -1187,11 +1167,6 @@ event_service:
     type: int
     description: "Stack bytes for the netsvc task"
     range: "4096..16384"
-  rx_bytes:
-    value: 4096
-    type: size_t
-    description: "Socket receive scratch per read"
-    range: "1024..16384"
   publish_max_bytes:
     value: 16384
     type: size_t
@@ -1411,10 +1386,6 @@ network_diag:
 # notifications. The `rgb` shell command and the CONFIG.SYS `RGB=` directive
 # drive it.
 rgb_led:
-  gpio:
-    value: 26
-    type: gpio_num_t
-    description: "WS2812 data GPIO (LED1 on the JC1060P470 back panel)"
   rmt_resolution_hz:
     value: 10000000
     type: uint32_t
@@ -1538,11 +1509,6 @@ portal:
 
 # ---- Board-to-Board Chat (chat) ----
 chat:
-  enable:
-    value: 1
-    type: int
-    description: "Enable the chat verb family and transport (0 compiles it out)"
-    range: "0..1"
   ap_ssid:
     value: "P4MiniShell-Chat"
     type: string
@@ -1582,21 +1548,11 @@ chat:
     type: int
     description: "Maximum messages retained in the local log (all peers)"
     range: "32..1024"
-  onmsg_bytes:
-    value: 256
-    type: size_t
-    description: "Maximum bytes for the /onmsg hook command line"
-    range: "64..1024"
   timeout_secs:
     value: 0
     type: int
     description: "Maximum inactivity seconds before the chat host auto-stops (0 = no timeout)"
     range: "0..3600"
-  host_defer_peer:
-    value: 1
-    type: int
-    description: "Allow chat host to start without explicit peer IP; peer joins later via chat peer <host-ip>"
-    range: "0..1"
 
 
 # NOTE: the former top-level `host_defer_peer` duplicate and the phantom `epub:`
@@ -1714,11 +1670,6 @@ rss:
     type: int
     description: "Subscription auth user / token capacity (bytes); never echoed to the transcript"
     range: "16..1024"
-  fetch_timeout_ms:
-    value: 15000
-    type: int
-    description: "Per-fetch network timeout in ms"
-    range: "1000..120000"
   poll_overlap_ms:
     value: 2000
     type: int
@@ -2267,11 +2218,6 @@ batch_env:
     type: size_t
     description: "Maximum services= dependency entries a bundle may declare (additive APPINFO metadata, enforced at install) (P4_CONFIG_PKG_MAX_SERVICES)"
     range: "1..32"
-  pkg_backup_name_bytes:
-    value: 96
-    type: size_t
-    description: "Longest backup name inside a staging slot (path separators flattened) (P4_CONFIG_PKG_BACKUP_NAME_BYTES)"
-    range: "16..256"
   store_index_url:
     value: ""
     type: string
@@ -2581,11 +2527,6 @@ gfind:
     type: int
     description: "Maximum iterations one `while` loop runs before it stops with ERRORLEVEL 1"
     range: "64..1000000"
-  forwhile_timeout_max_ms:
-    value: 300000
-    type: uint32_t
-    description: "Maximum for /t or while /t timeout in milliseconds"
-    range: "1000..3600000"
   csv_max_cols:
     value: 32
     type: int
@@ -2711,10 +2652,6 @@ gfind:
 
 # ---- GPIO and Hardware Control ----
 gpio_hardware:
-  c6_host_reset_gpio:
-    value: 54
-    type: gpio_num_t
-    description: "GPIO number for ESP32-C6 hosted reset line"
   battery_atten:
     value: "ADC_ATTEN_DB_12"
     type: adc_atten_t
@@ -3009,14 +2946,6 @@ header_visuals:
     value: "0xF0C36E"
     type: uint32_t
     description: "Header warning color (amber)"
-  bg_color:
-    value: "0x111816"
-    type: uint32_t
-    description: "Header background color (dark green-black)"
-  panel_color:
-    value: "0x050806"
-    type: uint32_t
-    description: "Panel/transcript background color"
   cpu_warn_pct:
     value: 85
     type: int
@@ -3432,11 +3361,6 @@ browser:
     type: int
     description: "Native pixel height cap for PNG/JPEG decode (components/imgdec) (P4_CONFIG_IMGDEC_MAX_H)"
     range: "1..2048"
-  imgdec_max_bytes:
-    value: 1048576
-    type: size_t
-    description: "Largest PNG/JPEG file the image path will ingest (P4_CONFIG_IMGDEC_MAX_BYTES)"
-    range: "1024..4194304"
   js_max_bytes:
     value: 16384
     type: size_t
@@ -3576,11 +3500,6 @@ serial_transfer:
     value: 4000
     type: uint32_t
     description: "Milliseconds of no incoming data before a receive transfer aborts"
-    range: "100..60000"
-  send_timeout_ms:
-    value: 10000
-    type: uint32_t
-    description: "Milliseconds a raw send/screenshot write may wait for TX ring space before aborting, so a host that stops reading never hangs the worker"
     range: "100..60000"
   send_max_bytes:
     value: 16777216
@@ -3806,3 +3725,141 @@ alarm:
     value: 1
     type: bool
     description: "Compile out the /run: batch action entirely for size (0 = keep it)."
+
+# =============================================================================
+# RESERVED / UNIMPLEMENTED CONFIG
+# =============================================================================
+# These tunables are documented but have NO consumer in the firmware today:
+# nothing reads them, so changing them changes no behaviour. They are mirrored
+# in the "RESERVED / UNIMPLEMENTED CONFIG" section of p4minishell_config.h.
+# Either wire one into its owning module (and move it back to that module's
+# section) or leave it here explicitly reserved; do not scatter a second
+# definition.
+reserved_unimplemented:
+  js_timeout_ms:
+    value: 5000
+    type: uint32_t
+    description: "Reserved: JavaScript eval wall-clock timeout in milliseconds (P4_CONFIG_JS_TIMEOUT_MS)"
+    range: "1000..30000"
+  js_db_max_results:
+    value: 64
+    type: int
+    description: "Reserved: max DB query results via JS (P4_CONFIG_JS_DB_MAX_RESULTS)"
+    range: "8..256"
+  display_panel_driver:
+    value: "JD9165"
+    type: string
+    description: "Reserved: display panel driver name for diagnostics (P4_CONFIG_DISPLAY_PANEL_DRIVER)"
+  display_touch_driver:
+    value: "GT911"
+    type: string
+    description: "Reserved: touch controller driver name for diagnostics (P4_CONFIG_DISPLAY_TOUCH_DRIVER)"
+  mcp_max_tools:
+    value: 32
+    type: int
+    description: "Reserved: maximum registered MCP tools (P4_CONFIG_MCP_MAX_TOOLS)"
+  mcp_json_max:
+    value: 4096
+    type: int
+    description: "Reserved: maximum JSON-RPC message size (P4_CONFIG_MCP_JSON_MAX)"
+  mcp_schema_max:
+    value: 512
+    type: int
+    description: "Reserved: maximum JSON schema size per tool (P4_CONFIG_MCP_SCHEMA_MAX)"
+  ws_pane_line_bytes:
+    value: 128
+    type: int
+    description: "Reserved: maximum bytes per workspace scrollback line (P4_CONFIG_WS_PANE_LINE_BYTES)"
+    range: "64..256"
+  modal_max_guards:
+    value: 8
+    type: int
+    description: "Reserved: maximum transition guards (P4_CONFIG_MODAL_MAX_GUARDS)"
+    range: "2..16"
+  imgdec_max_bytes:
+    value: 1048576
+    type: size_t
+    description: "Reserved: largest PNG/JPEG file the image path ingests (P4_CONFIG_IMGDEC_MAX_BYTES)"
+    range: "1024..4194304"
+  chat_enable:
+    value: 1
+    type: int
+    description: "Reserved: compile-time chat switch, 0 would compile it out (P4_CONFIG_CHAT_ENABLE)"
+    range: "0..1"
+  chat_onmsg_bytes:
+    value: 256
+    type: size_t
+    description: "Reserved: maximum bytes for the /onmsg hook command line (P4_CONFIG_CHAT_ONMSG_BYTES)"
+    range: "64..1024"
+  chat_host_defer_peer:
+    value: 1
+    type: int
+    description: "Reserved: chat-host deferred-peer behaviour switch (P4_CONFIG_CHAT_HOST_DEFER_PEER)"
+    range: "0..1"
+  epub_enable:
+    value: 1
+    type: int
+    description: "Reserved: compile-time EPUB switch, 0 would compile it out (P4_CONFIG_EPUB_ENABLE)"
+    range: "0..1"
+  rss_fetch_timeout_ms:
+    value: 15000
+    type: int
+    description: "Reserved: per-fetch network timeout in ms (P4_CONFIG_RSS_FETCH_TIMEOUT_MS)"
+    range: "1000..120000"
+  net_rx_bytes:
+    value: 4096
+    type: size_t
+    description: "Reserved: socket receive scratch per read (P4_CONFIG_NET_RX_BYTES)"
+    range: "1024..16384"
+  env_class_count:
+    value: 4
+    type: int
+    description: "Reserved: per-class usage report buffer rows (P4_CONFIG_ENV_CLASS_COUNT)"
+  env_pool_total:
+    value: 0
+    type: int
+    description: "Reserved: total environment slot pool size (P4_CONFIG_ENV_POOL_TOTAL; composite in the header)"
+  pkg_backup_name_bytes:
+    value: 96
+    type: size_t
+    description: "Reserved: longest backup name inside a staging slot (P4_CONFIG_PKG_BACKUP_NAME_BYTES)"
+    range: "16..256"
+  fora_iter_max:
+    value: 100000
+    type: int
+    description: "Reserved: maximum `for /a NAME` array-loop iterations (P4_CONFIG_FORA_ITER_MAX)"
+    range: "64..1000000"
+  forp_max:
+    value: 4
+    type: int
+    description: "Reserved: maximum `for /p N` parallel window (P4_CONFIG_FORP_MAX)"
+  forwhile_timeout_max_ms:
+    value: 300000
+    type: uint32_t
+    description: "Reserved: maximum `for /t` / `while /t` timeout in ms (P4_CONFIG_FORWHILE_TIMEOUT_MAX_MS)"
+    range: "1000..3600000"
+  c6_host_reset_gpio:
+    value: 54
+    type: gpio_num_t
+    description: "Reserved: ESP32-C6 hosted reset line, a board fact (P4_CONFIG_C6_HOST_RESET_GPIO)"
+  led_gpio:
+    value: 26
+    type: gpio_num_t
+    description: "Reserved: WS2812 data GPIO, a board fact (P4_CONFIG_LED_GPIO)"
+  header_bg_color:
+    value: "0x111816"
+    type: uint32_t
+    description: "Reserved: superseded by the theme header background (P4_CONFIG_HEADER_BG_COLOR)"
+  header_panel_color:
+    value: "0x050806"
+    type: uint32_t
+    description: "Reserved: superseded by the theme panel background (P4_CONFIG_HEADER_PANEL_COLOR)"
+  header_status_words:
+    value: 0
+    type: int
+    description: "Reserved: superseded by P4_CONFIG_HEADER_STATUS_STYLE (P4_CONFIG_HEADER_STATUS_WORDS)"
+  serial_send_timeout_ms:
+    value: 10000
+    type: uint32_t
+    description: "Reserved: TX ring-space wait before a `send` aborts (P4_CONFIG_SERIAL_SEND_TIMEOUT_MS)"
+    range: "100..60000"
