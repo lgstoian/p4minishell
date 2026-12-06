@@ -15,4 +15,5 @@ idf_component_register(
         networking
         p4heap
         strutil
+        storage
 )

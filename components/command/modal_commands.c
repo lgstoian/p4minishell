@@ -28,6 +28,7 @@
 #include "modal_surf.h"
 #include "command.h"
 #include "p4minishell_config.h"
+#include "strutil.h"
 
 /* ========================================================================
  * Callback routing
@@ -279,33 +280,49 @@ bool shell_command_mdialog(int argc, char **argv)
     }
 
     if (shell_text_equals_ignore_case(argv[1], "confirm")) {
-        if (argc < 3) { shell_print_usage("Usage: mdialog /confirm TEXT [/var V]"); batch_set_errorlevel(2); return false; }
         const char *var = NULL;
-        for (int i = 3; i < argc; i++) {
-            if (shell_text_equals_ignore_case(argv[i], "/var") && i + 1 < argc) { var = argv[i + 1]; break; }
+        int rc;
+        int i;
+
+        if (argc < 3) { shell_print_usage("Usage: mdialog /confirm TEXT [/var V]"); batch_set_errorlevel(2); return false; }
+        for (i = 3; i < argc; i++) {
+            if (shell_text_equals_ignore_case(argv[i], "/var") && i + 1 < argc) { var = argv[i + 1]; i++; }
         }
-        /* For now, just log and set result. Full dialog UI is modal-surface. */
-        shell_transcript_appendf("mdialog: %s\n", argv[2]);
-        modal_dialog_push("confirm", argv[2]);
-        modal_dialog_set_result("1");
-        modal_dialog_pop();
-        if (var != NULL) shell_env_set(var, "1");
-        batch_set_errorlevel(0); return true;
+        /* The shared modal runtime (same surface as `dialog`): OK returns 0,
+         * Cancel/Esc/timeout -1/1. The answer reaches the batch script through
+         * the variable (and ERRORLEVEL), so it is no longer a silent no-op. */
+        rc = modal_dialog_run("Confirm", argv[2], "OK", "Cancel", 0);
+        if (var != NULL) {
+            shell_env_set(var, rc == 0 ? "1" : "0");
+        }
+        batch_set_errorlevel(rc == 0 ? 0 : 1);
+        return rc == 0;
     }
 
     if (shell_text_equals_ignore_case(argv[1], "input")) {
-        if (argc < 3) { shell_print_usage("Usage: mdialog /input TEXT [/default D] [/var V]"); batch_set_errorlevel(2); return false; }
         const char *var = NULL;
         const char *def = "";
-        for (int i = 3; i < argc; i++) {
+        char answer[P4_CONFIG_ENV_VALUE_BYTES];
+        int rc;
+        int i;
+
+        if (argc < 3) { shell_print_usage("Usage: mdialog /input TEXT [/default D] [/var V]"); batch_set_errorlevel(2); return false; }
+        for (i = 3; i < argc; i++) {
             if (shell_text_equals_ignore_case(argv[i], "/var") && i + 1 < argc) { var = argv[i + 1]; i++; }
             else if (shell_text_equals_ignore_case(argv[i], "/default") && i + 1 < argc) { def = argv[i + 1]; i++; }
         }
-        modal_dialog_push("input", argv[2]);
-        modal_dialog_set_result(def);
-        modal_dialog_pop();
-        if (var != NULL) shell_env_set(var, def);
-        batch_set_errorlevel(0); return true;
+        /* The shared ask surface (same one `ask` uses): it blocks for a real
+         * answer, prefilled with the default, and clears the buffer on cancel. */
+        rc = modal_ask_run(argv[2], def, false, 0, answer, sizeof(answer));
+        if (rc != 0) {
+            batch_set_errorlevel(1);
+            return false;
+        }
+        if (var != NULL) {
+            shell_env_set(var, answer);
+        }
+        batch_set_errorlevel(0);
+        return true;
     }
 
     if (shell_text_equals_ignore_case(argv[1], "result")) {
@@ -888,7 +905,7 @@ bool shell_command_mformx(int argc, char **argv)
             if (i > 0 && used + 1 < sizeof(joined)) {
                 joined[used++] = '|';
             }
-            used += (size_t)snprintf(joined + used, sizeof(joined) - used, "%s", values[i]);
+            used = strutil_appendf(joined, sizeof(joined), used, "%s", values[i]);
         }
         (void)shell_env_set(var, joined);
     }

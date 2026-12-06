@@ -52,6 +52,7 @@
 #include "browser.h"
 #include "browser_verdict.h"
 #include "clock.h"
+#include "strutil.h"      /* strutil_appendf: the ONE bounded append */
 #include <ctype.h>
 #include <string.h>
 #include <strings.h>
@@ -326,7 +327,7 @@ static void browser_history_save(void) {
     if (text == NULL) return;
     size_t pos = 0;
     for (int i = 0; i < s_history_count && pos < cap; i++) {
-        pos += (size_t)snprintf(text + pos, cap - pos, "%s\n", s_history[i]);
+        pos = strutil_appendf(text, cap, pos, "%s\n", s_history[i]);
     }
     (void)storage_write_text_file(BROWSER_HIST_FILE, text);
     free(text);
@@ -422,8 +423,8 @@ static void browser_bookmarks_save(void) {
     if (text == NULL) return;
     size_t pos = 0;
     for (int i = 0; i < s_bookmark_count && pos < cap; i++) {
-        pos += (size_t)snprintf(text + pos, cap - pos, "%s|%s\n",
-                                s_bookmarks[i].name, s_bookmarks[i].url);
+        pos = strutil_appendf(text, cap, pos, "%s|%s\n",
+                              s_bookmarks[i].name, s_bookmarks[i].url);
     }
     (void)storage_write_text_file(BROWSER_BOOK_FILE, text);
     free(text);
@@ -3053,13 +3054,12 @@ int browser_engine_audio_pcm(unsigned rate, const int *samples, int count)
     if (samples == NULL || count < 0) {
         return 1;
     }
-    pos += (size_t)snprintf(code + pos, sizeof(code) - pos, "audio.pcm(%u,[",
-                            rate);
+    pos = strutil_appendf(code, sizeof(code), pos, "audio.pcm(%u,[", rate);
     for (int i = 0; i < count && pos + 24 < sizeof(code); i++) {
-        pos += (size_t)snprintf(code + pos, sizeof(code) - pos, "%s%d",
-                                i > 0 ? "," : "", samples[i]);
+        pos = strutil_appendf(code, sizeof(code), pos, "%s%d",
+                              i > 0 ? "," : "", samples[i]);
     }
-    snprintf(code + pos, sizeof(code) - pos, "])");
+    (void)strutil_appendf(code, sizeof(code), pos, "])");
     ok = jsengine_eval(code, result, sizeof(result));
     shell_transcript_appendf("browser.audio.pcm=%s rate=%u samples=%d\n",
                              ok ? "ok" : "fail", rate, count);
@@ -3223,7 +3223,10 @@ int browser_engine_tab_close(int index)
         return -1;
     }
     for (int i = index; i < s_tab_count - 1; i++) {
-        snprintf(s_tabs[i], BROWSER_URL_LEN, "%s", s_tabs[i + 1]);
+        /* Shift whole fixed-size cells. snprintf() would be undefined here
+         * (the compiler cannot prove s_tabs[i] and s_tabs[i+1] do not
+         * overlap, and -Werror=restrict makes that fatal). */
+        memmove(s_tabs[i], s_tabs[i + 1], BROWSER_URL_LEN);
     }
     s_tab_count--;
     s_tabs[s_tab_count][0] = '\0';

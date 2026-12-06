@@ -884,17 +884,8 @@ void rss_store_clear_cache(void)
     store_unlock();
 }
 
-const rss_feed_t *rss_store_cached(const char *name)
-{
-    const rss_feed_t *feed = NULL;
-
-    store_lock();
-    if (s_cache_valid && (name == NULL || strcasecmp(s_cache_name, name) == 0)) {
-        feed = &s_cache;
-    }
-    store_unlock();
-    return feed;
-}
+/* Removed: rss_store_cached() had no callers; readers use the deep-copy
+ * rss_store_cached_item() / rss_store_cached_unread() accessors. */
 
 /** Deep-copy one item out of the session cache while holding the store lock.
  *

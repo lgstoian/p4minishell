@@ -10,6 +10,7 @@
 #include "css_color.h"
 
 #include "ansi.h"
+#include "strutil.h" /* strutil_hex_nibble: the ONE hex digit value */
 
 #include <ctype.h>
 #include <stdlib.h>
@@ -17,10 +18,7 @@
 
 static int hex_digit(char c)
 {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
+    return strutil_hex_nibble(c);
 }
 
 static bool colour_component(const char **p, uint32_t *out)

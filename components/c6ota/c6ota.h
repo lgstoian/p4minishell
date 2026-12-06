@@ -29,6 +29,8 @@
  */
 
 #include <stdbool.h>
+#include <stdint.h>
+#include "esp_err.h"
 
 /** Progress callback type. percent is 0-100 for live progress; negative values are reserved for non-progress messages. */
 typedef void (*c6ota_progress_callback_t)(int percent, const char *msg);
@@ -50,5 +52,20 @@ bool c6ota_is_busy(void);
 
 /** Returns true when the module is waiting for YES/NO confirmation. */
 bool c6ota_is_confirmation_pending(void);
+
+/* ========================================================================
+ * HOST OPS (implemented by main/main.c, registered at boot)
+ * ========================================================================
+ * The OTA module runs below main, so it reaches the transcript, error log and
+ * header through these host callbacks. main.c is the ONE implementation; the
+ * prototypes live here so the module never declares them locally.
+ */
+void c6ota_host_transcript_append_text(const char *text);
+void c6ota_host_schedule_transcript_append_text(const char *text);
+void c6ota_host_record_error(esp_err_t error, const char *message);
+void c6ota_host_record_warning(const char *message);
+void c6ota_host_record_info(const char *message);
+void c6ota_host_notify_header(const char *text, uint32_t timeout_ms);
+void c6ota_host_notify_header_level(const char *text, uint32_t timeout_ms, int level);
 
 #endif

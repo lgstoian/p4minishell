@@ -11,6 +11,7 @@ idf_component_register(
         markdown
         filetype
         p4heap
+        ansi
         esp_driver_sdmmc
         strutil
 )

@@ -40,16 +40,12 @@
 #include "header_status.h"
 #include "header_notify_queue.h"
 #include "theme.h"
+#include "font.h" /* font_get(FONT_ROLE_UI): the ONE chrome font accessor */
 #include "p4minishell_config.h"
 
-/* Chained UI font (windows component). Declared extern instead of including
- * windows.h: windows already REQUIRES header, so a CMake edge back would be
- * a dependency cycle (Phase 1 moves fonts into components/font/). */
-extern const lv_font_t *windows_get_ui_font(void);
-
 /* Smaller proportional fallback used only when the auto layout cannot fit the
- * primary UI font (dynamic font sizing). Always compiled (LVGL default). */
-extern const lv_font_t lv_font_montserrat_14;
+ * primary UI font (dynamic font sizing). lv_font_montserrat_14 is declared by
+ * lvgl.h (LV_FONT_MONTSERRAT_14). */
 
 /* ---- Backward-compatibility aliases ---- */
 #define HEADER_NOTIFICATION_BYTES   P4_CONFIG_HEADER_NOTIFICATION_BYTES
@@ -727,7 +723,7 @@ static int header_text_width(const char *text, const lv_font_t *font)
 /** Font for a step: 0 = the UI role font, 1 = the smaller compact fallback. */
 static const lv_font_t *header_font_for_step(int step)
 {
-    return (step <= 0) ? windows_get_ui_font() : &lv_font_montserrat_14;
+    return (step <= 0) ? font_get(FONT_ROLE_UI) : &lv_font_montserrat_14;
 }
 
 /** Apply a font step to every header label (no-op when unchanged). */
@@ -1255,7 +1251,7 @@ void header_init(void)
     lv_obj_t *screen = lv_screen_active();
     /* Chained UI font (terminal + icon fallback): status text and the
      * battery/notify icons share one font. */
-    const lv_font_t *status_font = windows_get_ui_font();
+    const lv_font_t *status_font = font_get(FONT_ROLE_UI);
     lv_coord_t vert_pad;
     lv_coord_t horz_pad;
     lv_coord_t panel_pad_v;

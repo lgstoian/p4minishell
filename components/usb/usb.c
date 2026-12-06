@@ -169,13 +169,6 @@ typedef struct {
     msc_host_vfs_handle_t vfs_handle;
     msc_host_device_info_t info;
 } usb_msc_state_t;
-extern void usb_host_transcript_append_text(const char *text);
-extern void usb_host_schedule_transcript_append_text(const char *text);
-extern void usb_host_scroll_transcript(int32_t pixels);
-extern void usb_host_record_error(esp_err_t error, const char *message);
-extern void usb_host_record_warning(const char *message);
-extern void usb_host_record_info(const char *message);
-extern void usb_host_notify_header(const char *text, uint32_t timeout_ms);
 
 static SemaphoreHandle_t s_usb_lock;
 static QueueHandle_t s_usb_event_queue;
@@ -1805,8 +1798,8 @@ void usb_status(void)
 
         raw[0] = '\0';
         for (size_t i = 0; i < s_consumer_last_len && used + 4 < sizeof(raw); i++) {
-            used += (size_t)snprintf(raw + used, sizeof(raw) - used, "%02X ",
-                                     s_consumer_last_raw[i]);
+            used = strutil_appendf(raw, sizeof(raw), used, "%02X ",
+                                   s_consumer_last_raw[i]);
         }
         usb_emit_syncf("usb.hid.consumer.raw: len=%u %s\n",
                        (unsigned)s_consumer_last_len, raw);
@@ -2364,8 +2357,8 @@ static void usb_mouse_print_descriptor(void)
         size_t used = 0;
 
         for (size_t i = 0; i < 16 && pos + i < s_mouse_desc_len; i++) {
-            used += (size_t)snprintf(line + used, sizeof(line) - used, "%02X ",
-                                     s_mouse_desc[pos + i]);
+            used = strutil_appendf(line, sizeof(line), used, "%02X ",
+                                   s_mouse_desc[pos + i]);
         }
         usb_emit_syncf("  %s\n", line);
     }
@@ -2402,8 +2395,8 @@ static void usb_media_print_descriptor(void)
         size_t used = 0;
 
         for (size_t i = 0; i < 16 && pos + i < s_consumer_desc_len; i++) {
-            used += (size_t)snprintf(line + used, sizeof(line) - used, "%02X ",
-                                     s_consumer_desc[pos + i]);
+            used = strutil_appendf(line, sizeof(line), used, "%02X ",
+                                   s_consumer_desc[pos + i]);
         }
         usb_emit_syncf("  %s\n", line);
     }

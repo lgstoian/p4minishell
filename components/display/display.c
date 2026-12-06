@@ -406,39 +406,10 @@ display_refresh_config_t display_get_refresh_config(void)
     return config;
 }
 
-esp_err_t display_set_refresh_rate(uint32_t target_hz)
-{
-    /* Dynamic refresh rate change via DSI bitrate adjustment is not
-     * supported on the current panels. Panel timing is fixed per board
-     * profile (BOARD_CFG_LCD_PIXEL_CLOCK_MHZ plus the hsync/vsync values).
-     *
-     * Future panels or board revisions may support this through:
-     *   - Reconfiguring the MIPI DSI PHY bitrate
-     *   - Adjusting panel timing registers via MIPI DCS commands
-     *   - Using VRR (Variable Refresh Rate) capable panels
-     *
-     * For now, we validate the target and report the limitation. */
-    if (target_hz == 0) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    display_refresh_config_t current = display_get_refresh_config();
-
-    if (target_hz == current.current_hz) {
-        /* Already at the requested rate */
-        return ESP_OK;
-    }
-
-    /* The active panel runs at a fixed rate derived from its timing
-     * (see display_get_refresh_config()). A lower rate could theoretically
-     * be achieved by doubling vertical blanking but that requires
-     * panel-specific DCS commands not yet implemented. */
-    ESP_LOGW(DISPLAY_TAG, "Dynamic refresh rate change not supported on current panel");
-    ESP_LOGW(DISPLAY_TAG, "Current rate: %" PRIu32 " Hz, requested: %" PRIu32 " Hz",
-             current.current_hz, target_hz);
-
-    return ESP_ERR_NOT_SUPPORTED;
-}
+/* Removed: display_set_refresh_rate() had no caller and returned
+ * ESP_ERR_NOT_SUPPORTED; the panel timing is fixed per board profile
+ * (BOARD_CFG_LCD_PIXEL_CLOCK_MHZ + hsync/vsync, see display_get_refresh_config).
+ * Documented in bugs.md C5. */
 
 /* ========================================================================
  * BACKLIGHT / BRIGHTNESS

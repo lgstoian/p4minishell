@@ -366,6 +366,11 @@ bool gfx_present(bool force_full);
  *  so the shell prompt becomes visible again. Safe to call when none is open. */
 void gfx_force_close(void);
 
+/** Drop the `gfx3d` engine and its PSRAM context (engine3d_commands.c). Called
+ *  by gfx_force_close() so a rotation/abort teardown cannot leave the 3D engine
+ *  alive after its canvas is gone. Idempotent. */
+void gfx3d_force_close(void);
+
 /** Tear down any foreground surface (gfx canvas, TUI cell buffer, app mode)
  *  left open by an aborted batch (Stop / Ctrl+C) or a display-rotation rebuild,
  *  so the shell prompt becomes visible again. Idempotent. */

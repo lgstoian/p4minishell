@@ -12,6 +12,7 @@ idf_component_register(
         emoji
         display
         gfx
+        font
         p4heap
         freertos
         espressif__esp_lvgl_port

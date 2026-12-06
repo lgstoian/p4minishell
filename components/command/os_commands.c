@@ -228,8 +228,12 @@ size_t command_os_format_status(os_area_t area, bool available,
  * ---------------------------------------------------------------------- */
 
 #define OS_FIELD_VALUE_BYTES 96
-#define OS_MAX_FIELDS        16
+#define OS_MAX_FIELDS        26
 #define OS_LINE_BYTES        192
+
+/* `os mem` prints at most this many per-tag rows so the command worker's field
+ * array stays small; the full table is available from p4heap_tag_stats(). */
+#define OS_MEM_TAG_ROWS      8
 
 typedef struct {
     const char *key;
@@ -277,7 +281,7 @@ static void os_usage(void)
         "       os io [list|status] [/b]      USB / SD / serial / input devices\n"
         "       os fs [status|free] [/b]      mounted storage capacity\n"
         "       os net [status] [/b]          networking host ops + Wi-Fi state\n"
-        "       os mem [status] [/b]          heap, DMA pool, himem per slot\n"
+        "       os mem [status] [/b]          heap, DMA pool, himem, tag table\n"
         "       os disk [list|status] [/b]    storage volumes + disk geometry\n"
         "       os sec [status] [/b]          device lock + PKG trust key\n"
         "       os pwr [status] [/b]          power / sleep / battery status (read-only)\n"
@@ -455,13 +459,19 @@ static bool os_net(os_field_t *fields, int *count)
     return true;
 }
 
-/* mem: ONE p4heap report (per-pool free/largest/high-water) + himem per-slot
- * bytes. `os.mem.internal_*` is the internal pool only — never the whole
- * MALLOC_CAP_8BIT heap — and `os.mem.dma_largest` is the DMA pool's largest
- * contiguous block (the F23 health metric). */
+/* mem: ONE p4heap report (per-pool free/largest/high-water, tag table) +
+ * himem per-slot bytes. `os.mem.internal_*` is the internal pool only — never
+ * the whole MALLOC_CAP_8BIT heap — and `os.mem.dma_largest` is the DMA pool's
+ * largest contiguous block (the F23 health metric). `os.mem.tag_overflow` is
+ * nonzero when more distinct subsystems allocated than the tag table's hard
+ * ceiling (P4HEAP_TAG_HARD_MAX); the per-tag rows show live/high-water bytes
+ * for the busiest tags. */
 static bool os_mem(os_field_t *fields, int *count)
 {
     p4heap_report_t report;
+    const p4heap_tag_stat_t *tags;
+    size_t tag_count = 0;
+    size_t row;
     int i = 0;
     int slot;
 
@@ -488,6 +498,10 @@ static bool os_mem(os_field_t *fields, int *count)
                  (unsigned)report.dma_largest);
     os_field_set(&fields[i++], "os.mem.dma_high", true, "%u",
                  (unsigned)report.dma_high_water);
+    os_field_set(&fields[i++], "os.mem.tag_count", true, "%u",
+                 (unsigned)report.tag_count);
+    os_field_set(&fields[i++], "os.mem.tag_overflow", true, "%u",
+                 (unsigned)report.tag_overflow);
     {
         size_t himem_total = 0;
         for (slot = 0; slot <= P4_CONFIG_BG_TASKS; slot++) {
@@ -499,6 +513,14 @@ static bool os_mem(os_field_t *fields, int *count)
     for (slot = 0; slot <= P4_CONFIG_BG_TASKS && i < OS_MAX_FIELDS; slot++) {
         os_field_set(&fields[i++], "os.mem.himem", true, "%d=%u", slot,
                      (unsigned)himem_slot_bytes(slot));
+    }
+    tags = p4heap_tag_stats(&tag_count);
+    for (row = 0; row < tag_count && row < OS_MEM_TAG_ROWS && i < OS_MAX_FIELDS;
+         row++) {
+        os_field_set(&fields[i++], "os.mem.tag", true, "%s=%u/%u",
+                     tags[row].tag != NULL ? tags[row].tag : "(null)",
+                     (unsigned)tags[row].live_bytes,
+                     (unsigned)tags[row].high_water);
     }
     *count = i;
     return true;

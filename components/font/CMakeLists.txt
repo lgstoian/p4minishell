@@ -8,4 +8,5 @@ idf_component_register(
         espressif__esp_lvgl_port
         board_bsp
         ansi
+        strutil
 )

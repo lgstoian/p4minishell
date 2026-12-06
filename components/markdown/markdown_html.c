@@ -30,6 +30,7 @@
  */
 
 #include "markdown.h"
+#include "strutil.h" /* strutil_utf8_decode: the ONE UTF-8 decoder */
 
 #include <ctype.h>
 #include <stdarg.h>
@@ -121,52 +122,7 @@ static size_t html_finish(html_writer_t *w)
 /** Decode one codepoint. Returns bytes consumed (0 on NUL/invalid). */
 static size_t html_utf8_decode(const char *s, size_t avail, unsigned long *cp_out)
 {
-    unsigned char lead;
-    size_t len;
-    unsigned long cp;
-    size_t i;
-
-    if (s == NULL || avail == 0 || s[0] == '\0') {
-        return 0;
-    }
-    lead = (unsigned char)s[0];
-    if (lead < 0x80) {
-        if (cp_out != NULL) {
-            *cp_out = lead;
-        }
-        return 1;
-    }
-    if ((lead & 0xE0) == 0xC0) {
-        len = 2;
-        cp = lead & 0x1F;
-    } else if ((lead & 0xF0) == 0xE0) {
-        len = 3;
-        cp = lead & 0x0F;
-    } else if ((lead & 0xF8) == 0xF0) {
-        len = 4;
-        cp = lead & 0x07;
-    } else {
-        return 0;
-    }
-    if (len > avail) {
-        return 0;
-    }
-    for (i = 1; i < len; i++) {
-        unsigned char cont = (unsigned char)s[i];
-        if ((cont & 0xC0) != 0x80) {
-            return 0;
-        }
-        cp = (cp << 6) | (cont & 0x3F);
-    }
-    if ((len == 2 && cp < 0x80) || (len == 3 && cp < 0x800) ||
-        (len == 4 && cp < 0x10000) || cp > 0x10FFFF ||
-        (cp >= 0xD800 && cp <= 0xDFFF)) {
-        return 0;
-    }
-    if (cp_out != NULL) {
-        *cp_out = cp;
-    }
-    return len;
+    return strutil_utf8_decode(s, avail, cp_out);
 }
 
 static bool html_is_space_cp(unsigned long cp)

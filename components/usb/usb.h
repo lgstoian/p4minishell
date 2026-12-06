@@ -257,4 +257,19 @@ bool usb_key_to_ascii_full(uint8_t key_code, uint8_t modifiers, char *out);
  */
 const char *usb_key_name_full(uint8_t key_code);
 
+/* ========================================================================
+ * HOST OPS (implemented by main/main.c, registered at boot)
+ * ========================================================================
+ * The USB module runs below main, so it reaches the transcript, error log and
+ * header through these host callbacks. main.c is the ONE implementation; the
+ * prototypes live here so the module never declares them locally.
+ */
+void usb_host_transcript_append_text(const char *text);
+void usb_host_schedule_transcript_append_text(const char *text);
+void usb_host_scroll_transcript(int32_t pixels);
+void usb_host_record_error(esp_err_t error, const char *message);
+void usb_host_record_warning(const char *message);
+void usb_host_record_info(const char *message);
+void usb_host_notify_header(const char *text, uint32_t timeout_ms);
+
 #endif

@@ -1930,7 +1930,7 @@ esp_err_t networking_wifi_ping(const char *host, int count)
      * callbacks printf() (which recurses through newlib lock/malloc) and run
      * the transcript/ANSI formatting path. Give it real headroom so `ping`
      * works reliably on this build. */
-    config.task_stack_size = 8192;
+    config.task_stack_size = P4_CONFIG_PING_TASK_STACK;
 
     callbacks.cb_args = &ctx;
     callbacks.on_ping_success = networking_ping_success_cb;

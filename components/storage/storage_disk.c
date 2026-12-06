@@ -16,6 +16,7 @@
 #include "shell.h"
 #include "ansi.h"
 #include "ansi_palette.h"
+#include "strutil.h"
 #include "p4minishell_config.h"
 #include "board_bsp.h"
 #include "esp_err.h"
@@ -424,14 +425,14 @@ int shell_format_execute(const char *operation,
 
         detail[0] = '\0';
         if (fs_type != NULL) {
-            pos += (size_t)snprintf(detail + pos, sizeof(detail) - pos, "Filesystem: %s\n", fs_type);
+            pos = strutil_appendf(detail, sizeof(detail), pos, "Filesystem: %s\n", fs_type);
         }
         if (new_label != NULL) {
-            pos += (size_t)snprintf(detail + pos, sizeof(detail) - pos, "Volume label: %s\n", new_label);
+            pos = strutil_appendf(detail, sizeof(detail), pos, "Volume label: %s\n", new_label);
         }
         if (alloc_set) {
-            pos += (size_t)snprintf(detail + pos, sizeof(detail) - pos, "Allocation unit: %u bytes\n",
-                                    (unsigned)alloc_unit);
+            pos = strutil_appendf(detail, sizeof(detail), pos, "Allocation unit: %u bytes\n",
+                                  (unsigned)alloc_unit);
         }
 
         if (!shell_confirm_destructive(operation,

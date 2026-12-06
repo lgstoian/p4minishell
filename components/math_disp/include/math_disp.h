@@ -361,27 +361,11 @@ bool math_disp_evaluate(const math_disp_expr_t *expr, double *out_result,
 
 char *math_disp_to_string(const math_disp_expr_t *expr, 
                           char *buf, size_t buf_size);
-int math_disp_from_string(math_disp_expr_t *expr, const char *str);
 
-/* --- Utilities --- */
-
-const char *math_disp_node_type_str(int type);
-bool math_disp_node_is_leaf(const math_disp_node_t *node);
-bool math_disp_node_is_binary(const math_disp_node_t *node);
-bool math_disp_node_is_unary(const math_disp_node_t *node);
-int math_disp_node_child_count(const math_disp_node_t *node);
-
-math_disp_node_t *math_disp_find_node_at(math_disp_expr_t *expr, 
-                                         int x, int y);
-math_disp_node_t *math_disp_get_node_at_cursor(const math_disp_expr_t *expr);
-
-/* Value handling */
-void math_disp_value_init_int(void *v, int64_t val);
-void math_disp_value_init_double(void *v, double val);
-void math_disp_value_init_rational(void *v, int64_t num, int64_t den);
-void math_disp_value_init_string(void *v, const char *str);
-void math_disp_value_free(void *v);
-char *math_disp_value_to_string(const void *v, char *buf, size_t buf_size);
+/* Removed: 14 declarations (from_string, node_type_str, node_is_leaf/binary/
+ * unary, node_child_count, find_node_at, get_node_at_cursor and the seven
+ * math_disp_value_* helpers) had no implementation; the value model is the
+ * calc engine's and the node tree is walked internally. */
 
 #ifdef __cplusplus
 }

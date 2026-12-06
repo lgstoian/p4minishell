@@ -27,6 +27,9 @@
 #include "ansi.h"
 #include "selection.h"
 
+/* tui_hide_for_modal()/tui_show_after_modal() are declared in tui.h, but tui
+ * REQUIRES windows, so including that header here would invert the layering;
+ * the prototypes stay local for these two callbacks. */
 extern void tui_hide_for_modal(void);
 extern void tui_show_after_modal(void);
 #include "esp_lvgl_port.h"
@@ -3224,7 +3227,6 @@ void windows_set_fullscreen(bool fullscreen)
     }
     // Keyboard auto-hidden in fullscreen; will be restored on exit if needed
     if (fullscreen) {
-        extern void keyboard_hide(void);
         keyboard_hide();
     }
     if (s_windows.transcript) {

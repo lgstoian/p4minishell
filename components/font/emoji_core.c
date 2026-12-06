@@ -13,6 +13,7 @@
  */
 
 #include "emoji_core.h"
+#include "strutil.h" /* strutil_utf8_decode: the ONE UTF-8 decoder */
 
 /* The fallback codepoints MUST exist in the shipped cell/terminal font
  * (`lv_font_unscii_16`: ASCII, U+2500-257F, U+2600-26FF). Anything outside
@@ -271,39 +272,25 @@ size_t emoji_utf8_encode(uint32_t cp, char out[5])
 
 size_t emoji_utf8_decode(const char *text, uint32_t *cp_out)
 {
-    const unsigned char *p = (const unsigned char *)text;
+    unsigned long cp = 0;
     size_t len;
-    uint32_t cp;
 
-    if (text == NULL || cp_out == NULL || p[0] == '\0') {
-        if (cp_out) *cp_out = 0;
+    if (text == NULL || cp_out == NULL) {
+        if (cp_out != NULL) *cp_out = 0;
         return 0;
     }
-    if (p[0] < 0x80) {
-        *cp_out = p[0];
-        return 1;
+    if (text[0] == '\0') {
+        *cp_out = 0;
+        return 0;
     }
-    if ((p[0] & 0xE0) == 0xC0) {
-        len = 2;
-        cp = p[0] & 0x1F;
-    } else if ((p[0] & 0xF0) == 0xE0) {
-        len = 3;
-        cp = p[0] & 0x0F;
-    } else if ((p[0] & 0xF8) == 0xF0) {
-        len = 4;
-        cp = p[0] & 0x07;
-    } else {
+    /* The ONE decoder; a malformed sequence keeps emoji's replacement-char
+     * semantics (U+FFFD, one byte) rather than the strict caller's 0. */
+    len = strutil_utf8_decode(text, 4, &cp);
+    if (len == 0) {
         *cp_out = 0xFFFD;
         return 1;
     }
-    for (size_t i = 1; i < len; i++) {
-        if ((p[i] & 0xC0) != 0x80) {
-            *cp_out = 0xFFFD;
-            return 1;
-        }
-        cp = (cp << 6) | (p[i] & 0x3F);
-    }
-    *cp_out = cp;
+    *cp_out = (uint32_t)cp;
     return len;
 }
 

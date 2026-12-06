@@ -31,6 +31,7 @@
 #include "config_cmd.h"
 #include "security_commands.h"
 #include "batch.h"
+#include "modal.h"
 #include "modal_surf.h"
 #include "filetype.h"
 #include "calc.h"
@@ -1444,14 +1445,7 @@ static void shell_command_edit(int argc, char **argv)
     }
 }
 
-/* Forward declarations for modal functions */
-extern bool modal_is_active(void);extern bool modal_handle_usb_key(uint8_t key_code, uint8_t modifiers, char ascii);
-extern bool modal_handle_serial_line(const char *line);
-extern int modal_filebrowser_run(const char *title, const char *start_path,
-                                  char *selected_path, size_t path_size,
-                                  uint32_t timeout_ms);
-extern int modal_hexview_run_buf(const char *title, const uint8_t *bytes, size_t len,
-                                  uint32_t base_addr, uint32_t timeout_ms);
+/* Modal functions are declared in modal.h / modal_surf.h (included above). */
 
 /* ========================================================================
  * HISTORY COMMAND: history [list] / /save [file] / /load [file] / /clear
@@ -7430,7 +7424,6 @@ void command_init(void)
     s_initialized = true;
 
     /* Initialize the modal layer with command-layer callbacks. */
-    extern bool modal_layer_init(void);
     modal_layer_init();
 
     ESP_LOGI(COMMAND_TAG, "Command module initialized");

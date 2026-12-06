@@ -405,6 +405,30 @@ static inline char ansi_image_glyph(int level)
     return ANSI_IMAGE_RAMP[level];
 }
 
+/** Map one RGB565 pixel to the ONE image-cell level plus its 24-bit RGB word.
+ *  Unpacks 5/6/5 and normalises luminance by the weighted RGB565 maximum
+ *  (30*248 + 59*252 + 11*248 = 25036) so a white pixel reaches the top ramp
+ *  glyph instead of stopping one level short. Both the live TUI sampler
+ *  (tui_frame.h) and the DOM image sampler (dom_render.c) call this one step;
+ *  there is no second luminance normalisation. */
+static inline int ansi_image_level_rgb565(uint16_t px, uint32_t *rgb_out)
+{
+    int r = ((px >> 11) & 0x1F) << 3;
+    int g = ((px >> 5) & 0x3F) << 2;
+    int b = (px & 0x1F) << 3;
+    int lum;
+    int level;
+
+    if (rgb_out != NULL) {
+        *rgb_out = ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+    }
+    lum = (r * 30 + g * 59 + b * 11) * 255 / 25036;
+    level = lum * ANSI_IMAGE_RAMP_LAST / 255;
+    if (level < 0) level = 0;
+    if (level > ANSI_IMAGE_RAMP_LAST) level = ANSI_IMAGE_RAMP_LAST;
+    return level;
+}
+
 /* ========================================================================
  * ANSI TEXT PROCESSING
  * ======================================================================== */
@@ -496,17 +520,7 @@ typedef void (*ansi_segment_ex_fn_t)(const char *text, const ansi_state_t *state
  */
 void ansi_process_text_ex(const char *text, ansi_segment_ex_fn_t segment_fn, void *user_data);
 
-/**
- * Convert RGB values to 24-bit LVGL color.
- * @param r  Red (0-255)
- * @param g  Green (0-255)
- * @param b  Blue (0-255)
- * @return  24-bit RGB color (0xRRGGBB).
- */
-static inline uint32_t ansi_rgb_to_color(uint8_t r, uint8_t g, uint8_t b)
-{
-    return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
-}
+/* Removed: ansi_rgb_to_color() had no callers; call sites build 0xRRGGBB directly. */
 
 /**
  * Get 256-color palette RGB value.

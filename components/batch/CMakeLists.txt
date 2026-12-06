@@ -14,4 +14,5 @@ idf_component_register(
         clock
         board_bsp
         p4heap
+        ansi
 )

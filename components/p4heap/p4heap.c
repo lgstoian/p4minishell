@@ -36,10 +36,13 @@ static uint32_t s_free_count;
 static uint32_t s_alloc_failures;
 static size_t s_live_bytes;
 
-/* Per-subsystem peak table. Tags are pointers to string literals; the table
- * is small and never grows. */
-static p4heap_tag_stat_t s_tags[P4HEAP_TAG_MAX];
+/* Per-subsystem peak table. Tags are pointers to string literals. The table
+ * starts at P4HEAP_TAG_MAX entries and grows by doubling up to
+ * P4HEAP_TAG_HARD_MAX; past the ceiling a new distinct tag increments
+ * s_tag_overflow and the busiest tags by live bytes are kept. */
+static p4heap_tag_stat_t *s_tags;
 static size_t s_tag_count;
+static size_t s_tag_cap;
 static uint32_t s_tag_overflow;
 
 /* Tagged-block pointer registry. A tagged block carries its bookkeeping in a
@@ -94,31 +97,79 @@ static void p4heap_note_alloc(uint32_t caps, size_t size)
     p4heap_sample_high_water(caps);
 }
 
+/** Grow the tag table toward @p need slots. Capacity doubles from
+ *  P4HEAP_TAG_MAX and never exceeds P4HEAP_TAG_HARD_MAX. */
+static bool p4heap_tag_table_grow(size_t need)
+{
+    p4heap_tag_stat_t *grown;
+    size_t cap;
+
+    if (need <= s_tag_cap) {
+        return true;
+    }
+    cap = s_tag_cap ? s_tag_cap * 2 : P4HEAP_TAG_MAX;
+    if (cap < need) {
+        cap = need;
+    }
+    if (cap > P4HEAP_TAG_HARD_MAX) {
+        return false;
+    }
+    grown = p4heap_alloc_psram(cap * sizeof(*grown));
+    if (grown == NULL) {
+        return false;
+    }
+    if (s_tags != NULL) {
+        memcpy(grown, s_tags, s_tag_count * sizeof(*grown));
+        p4heap_free(s_tags);
+    }
+    s_tags = grown;
+    s_tag_cap = cap;
+    return true;
+}
+
 /** Move @p delta bytes into/out of a subsystem's live/peak accounting. */
 static void p4heap_tag_note(const char *tag, ptrdiff_t delta)
 {
-    int i;
-    int free_slot = -1;
+    size_t i;
 
     if (tag == NULL) {
         return;
     }
-    for (i = 0; i < (int)P4HEAP_TAG_MAX; i++) {
+    for (i = 0; i < s_tag_count; i++) {
         if (s_tags[i].tag == tag) {
             break;
         }
-        if (s_tags[i].tag == NULL && free_slot < 0) {
-            free_slot = i;
-        }
     }
-    if (i == (int)P4HEAP_TAG_MAX) {
-        if (free_slot < 0) {
-            s_tag_overflow++;
+    if (i < s_tag_count) {
+        /* Existing tag: apply the delta below. */
+    } else if (delta < 0) {
+        /* A free for a tag this table never tracked: nothing to reverse. */
+        return;
+    } else if (s_tag_count < s_tag_cap || p4heap_tag_table_grow(s_tag_count + 1)) {
+        i = s_tag_count++;
+        s_tags[i].tag = tag;
+        s_tags[i].live_bytes = 0;
+        s_tags[i].high_water = 0;
+    } else {
+        /* At the hard ceiling (or the growth allocation failed): keep the
+         * busiest tags by live bytes. Evict the smallest-live entry only when
+         * the newcomer would carry more bytes than it. */
+        size_t smallest = 0;
+        size_t incoming = (size_t)delta;
+
+        for (i = 1; i < s_tag_count; i++) {
+            if (s_tags[i].live_bytes < s_tags[smallest].live_bytes) {
+                smallest = i;
+            }
+        }
+        s_tag_overflow++;
+        if (s_tag_count == 0 || incoming <= s_tags[smallest].live_bytes) {
             return;
         }
-        s_tags[free_slot].tag = tag;
-        s_tag_count++;
-        i = free_slot;
+        i = smallest;
+        s_tags[i].tag = tag;
+        s_tags[i].live_bytes = 0;
+        s_tags[i].high_water = 0;
     }
     if (delta >= 0) {
         s_tags[i].live_bytes += (size_t)delta;
@@ -564,16 +615,18 @@ void p4heap_report(p4heap_report_t *out)
     out->alloc_failures = s_alloc_failures;
     out->live_bytes = s_live_bytes;
     out->leaked_estimate = s_live_bytes;
+    out->tag_count = (uint32_t)s_tag_count;
+    out->tag_overflow = s_tag_overflow;
 }
 
 void p4heap_high_water_reset(void)
 {
-    int i;
+    size_t i;
 
     s_psram_high_water = 0;
     s_internal_high_water = 0;
     s_dma_high_water = 0;
-    for (i = 0; i < (int)P4HEAP_TAG_MAX; i++) {
+    for (i = 0; i < s_tag_count; i++) {
         s_tags[i].high_water = 0;
     }
 }
@@ -584,6 +637,17 @@ const p4heap_tag_stat_t *p4heap_tag_stats(size_t *count)
         *count = s_tag_count;
     }
     return s_tags;
+}
+
+void p4heap_tag_reset(void)
+{
+    if (s_tags != NULL) {
+        p4heap_free(s_tags);
+        s_tags = NULL;
+    }
+    s_tag_count = 0;
+    s_tag_cap = 0;
+    s_tag_overflow = 0;
 }
 
 static void *p4heap_alloc_tagged_internal(uint32_t caps, const char *tag,
@@ -608,15 +672,17 @@ static void *p4heap_alloc_tagged_internal(uint32_t caps, const char *tag,
     if (zero) {
         memset((uint8_t *)base + sizeof(*header), 0, size);
     }
-    p4heap_note_alloc(caps, size);
-    p4heap_tag_note(tag, (ptrdiff_t)size);
     user = (uint8_t *)base + sizeof(*header);
     if (!p4heap_tag_register(user)) {
         /* Never publish a tagged block the registry cannot track: it would be
-         * freed as untagged and abort the process. Fail the allocation. */
+         * freed as untagged and abort the process. Fail the allocation. The
+         * accounting below is deliberately after the registry succeeds, so a
+         * failure cannot inflate live_bytes / the tag table. */
         heap_caps_free(base);
         return NULL;
     }
+    p4heap_note_alloc(caps, size);
+    p4heap_tag_note(tag, (ptrdiff_t)size);
     return user;
 }
 

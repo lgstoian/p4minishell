@@ -306,19 +306,8 @@ int epub_get_manifest_count(const epub_handle_t *handle);
 esp_err_t epub_get_manifest_item(const epub_handle_t *handle, int index,
                                  epub_manifest_item_t *out_item);
 
-/**
- * Parse OPF manifest into an array.
- * @param xml  OPF XML text.
- * @param len  Length of xml.
- * @param out_items  Caller-allocated array.
- * @param max_items  Size of out_items.
- * @param out_count  Number of items found.
- * @return true on success.
- */
-bool epub_parse_manifest(const char *xml, size_t len,
-                         epub_manifest_item_t *out_items,
-                         int max_items,
-                         int *out_count);
+/* Removed: epub_parse_manifest() was a always-false stub; OPF parsing lives in
+ * epub.c's Expat callbacks and epub_open(). */
 
 /**
  * Find manifest item by id.

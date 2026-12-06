@@ -232,9 +232,8 @@ int cas_parse_with_calc(cas_expr_t *expr, const char *input);
 /* --- Simplification --- */
 
 cas_node_t *cas_simplify(cas_expr_t *expr, cas_node_t *node);
-cas_node_t *cas_simplify_algebraic(cas_expr_t *expr, cas_node_t *node);
-cas_node_t *cas_simplify_trig(cas_expr_t *expr, cas_node_t *node);
-cas_node_t *cas_simplify_rational(cas_expr_t *expr, cas_node_t *node);
+/* Removed: cas_simplify_algebraic()/_trig()/_rational() were declared but never
+ * implemented; cas_simplify() is the one simplification entry point. */
 cas_node_t *cas_expand(cas_expr_t *expr, cas_node_t *node);
 cas_node_t *cas_factor(cas_expr_t *expr, cas_node_t *node);
 cas_node_t *cas_collect(cas_expr_t *expr, cas_node_t *node, const char *var);

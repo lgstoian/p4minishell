@@ -29,12 +29,9 @@
 #include "p4minishell_config.h"
 #include "portal.h"
 #include "portal_internal.h"
-
-/* The portal needs networking and storage functions.  A direct include would
- * create a circular dependency, so we declare them via extern. */
-extern int networking_wifi_known_count(void);
-extern bool networking_wifi_connect_to(const char *ssid, const char *password);
-extern bool storage_sd_is_mounted(void);
+#include "networking.h"
+#include "wifi_known.h"
+#include "storage.h"
 
 #define PORTAL_TAG "portal"
 

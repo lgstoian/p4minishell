@@ -28,12 +28,6 @@
 #include "p4minishell_config.h"
 #include "p4heap.h"
 
-/* Exported by components/command/gfx_commands.c: the ONE canvas accessor and
- * the ONE colour-argument parser. No private surface copy here. */
-extern gfx_surface_t *gfx_canvas_surface(void);
-extern bool gfx_canvas_is_open(void);
-extern uint16_t gfx_canvas_parse_color(const char *s, uint16_t fallback);
-
 static gfx3d_ctx_t *s_e3d = NULL;
 /* Opt-in 256-colour mode. Off by default: the RGB565 shade ramp and canvas
  * path are byte-identical to earlier releases until `gfx3d vga on`. */
@@ -83,24 +77,20 @@ static uint32_t e3d_vga_color(uint8_t index)
 
 static uint8_t e3d_vga_nearest(uint32_t rgb)
 {
-    uint32_t best = UINT32_MAX;
-    uint8_t best_idx = 0;
+    /* The default palette is deterministic; cache it once (BSS, not the
+     * command-worker stack) and hand the search to the ONE nearest-colour core
+     * in gfx.c — no second quantiser in the 3D path. */
+    static uint32_t s_vga_palette[P4_CONFIG_VGA_PALETTE_ENTRIES];
+    static bool s_vga_palette_ready = false;
     unsigned i;
 
-    for (i = 0; i < P4_CONFIG_VGA_PALETTE_ENTRIES; i++) {
-        uint32_t p = gfx_vga_default_palette(i);
-        int dr = (int)((rgb >> 16) & 0xFFu) - (int)((p >> 16) & 0xFFu);
-        int dg = (int)((rgb >> 8) & 0xFFu) - (int)((p >> 8) & 0xFFu);
-        int db = (int)(rgb & 0xFFu) - (int)(p & 0xFFu);
-        uint32_t d = (uint32_t)(dr * dr + dg * dg + db * db);
-
-        if (d < best) {
-            best = d;
-            best_idx = (uint8_t)i;
-            if (best == 0) break;
+    if (!s_vga_palette_ready) {
+        for (i = 0; i < P4_CONFIG_VGA_PALETTE_ENTRIES; i++) {
+            s_vga_palette[i] = gfx_vga_default_palette(i);
         }
+        s_vga_palette_ready = true;
     }
-    return best_idx;
+    return gfx_palette_nearest(rgb, s_vga_palette, P4_CONFIG_VGA_PALETTE_ENTRIES);
 }
 
 static const gfx3d_ops_t s_e3d_vga_ops = {

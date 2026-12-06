@@ -142,6 +142,11 @@ bool modal_runtime_handle_usb_key(uint8_t key_code, uint8_t modifiers, char asci
 /** Route a serial line to the active surface. @return true if consumed. */
 bool modal_runtime_handle_serial_line(const char *line);
 
+/** Ops-table aliases: the shell_command_ops_t.modal_* hooks. */
+bool modal_is_active(void);
+bool modal_handle_usb_key(uint8_t key_code, uint8_t modifiers, char ascii);
+bool modal_handle_serial_line(const char *line);
+
 /**
  * @brief On-screen-keyboard routing seam.
  *

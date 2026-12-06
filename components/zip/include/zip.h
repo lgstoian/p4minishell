@@ -162,9 +162,6 @@ bool zip_parse_eocd(const uint8_t *buf, size_t len,
 /** True when @p path is safe to materialize (relative, no `..` escape). */
 bool zip_path_safe(const char *path);
 
-/** Incremental CRC-32 (IEEE 802.3, init 0xFFFFFFFF, invert at end). */
-uint32_t zip_crc32_update(uint32_t crc, const uint8_t *data, size_t len);
-
 #ifdef __cplusplus
 }
 #endif

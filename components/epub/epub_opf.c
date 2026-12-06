@@ -17,12 +17,6 @@
 #include <esp_log.h>
 #include <expat.h>
 
-
-/* Forward declarations from epub.c */
-extern void epub_xml_start(void *user_data, const char *name, const char **atts);
-extern void epub_xml_end(void *user_data, const char *name);
-extern void epub_xml_text(void *user_data, const char *s, int len);
-
 /* ------------------------------------------------------------------------- */
 /* Public OPF parsing function                                               */
 /* ------------------------------------------------------------------------- */
@@ -53,14 +47,9 @@ bool epub_parse_opf(const char *xml, size_t len,
  * populate the epub_t structure directly.
  */
 
-bool epub_parse_manifest(const char *xml, size_t len,
-                         epub_manifest_item_t *out_items,
-                         int max_items,
-                         int *out_count)
-{
-    /* Standalone manifest parsing not implemented - use epub_open() */
-    return false;
-}
+/* Removed: epub_parse_manifest() was an always-false stub. The real OPF parse
+ * is epub.c's Expat callbacks (epub_xml_start/end/text), reached via
+ * epub_open(); use that path instead of a second standalone parser. */
 
 const epub_manifest_item_t *epub_find_manifest_by_id(const epub_manifest_item_t *items,
                                                       int count,

@@ -148,20 +148,8 @@ static inline int epub_toc_link_spine(epub_toc_entry_t *toc, int toc_count,
     return linked;
 }
 
-/** Find a TOC entry by href (case-insensitive, prefix/fragment tolerant). */
-static inline int epub_toc_find_href(const epub_toc_entry_t *toc, int count,
-                                     const char *href)
-{
-    if (toc == NULL || href == NULL || count < 0) {
-        return -1;
-    }
-    for (int i = 0; i < count; i++) {
-        if (epub_href_match(toc[i].href, href)) {
-            return i;
-        }
-    }
-    return -1;
-}
+/* Removed: epub_toc_find_href() had no callers; href matching is done by the
+ * navigation path through epub_toc_target(). */
 
 /** Resolve a TOC entry index to a spine index, or -1 when not navigable. */
 static inline int epub_toc_target(const epub_toc_entry_t *toc, int toc_count,

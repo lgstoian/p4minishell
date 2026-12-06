@@ -31,8 +31,9 @@
 #include <ctype.h>
 
 /* The browser binds the page's DOM here for the duration of <script>
- * execution (jsengine_set_dom_tree). There is no second DOM registry. */
-extern dom_tree_t *g_dom_tree;
+ * execution (jsengine_set_dom_tree); jsengine_dom_tree() is the ONE accessor,
+ * so this file never declares the global itself. There is no second DOM
+ * registry. */
 
 static JSClassID s_dom_node_class_id;
 
@@ -560,10 +561,9 @@ static JSClassDef s_dom_doc_class = {
  *  the page's global tree for the global `document` object. */
 static dom_tree_t *js_doc_tree_of(JSValueConst this_val)
 {
-    extern dom_tree_t *g_dom_tree;
     dom_tree_t *tree = (dom_tree_t *)JS_GetOpaque(this_val, s_dom_doc_class_id);
 
-    return tree != NULL ? tree : g_dom_tree;
+    return tree != NULL ? tree : jsengine_dom_tree();
 }
 
 static JSValue js_doc_get_element(JSContext *ctx, JSValueConst this_val,
@@ -864,7 +864,6 @@ static JSValue js_dom_parser_ctor(JSContext *ctx, JSValueConst new_target,
 static JSValue js_document_getElementById(JSContext *ctx, JSValueConst this_val,
                                           int argc, JSValueConst *argv)
 {
-    extern dom_tree_t *g_dom_tree;
     dom_tree_t *tree = (dom_tree_t *)JS_GetOpaque(this_val, s_dom_doc_class_id);
     const char *id;
     dom_node_t *node;
@@ -872,7 +871,7 @@ static JSValue js_document_getElementById(JSContext *ctx, JSValueConst this_val,
     (void)this_val;
     if (argc < 1) return JS_NULL;
     if (tree == NULL) {
-        tree = g_dom_tree;   /* the page's global `document` object */
+        tree = jsengine_dom_tree();   /* the page's global `document` object */
     }
     id = JS_ToCString(ctx, argv[0]);
     if (id == NULL) return JS_NULL;
@@ -885,23 +884,21 @@ static JSValue js_document_getElementById(JSContext *ctx, JSValueConst this_val,
 static JSValue js_document_body(JSContext *ctx, JSValueConst this_val,
                                 int argc, JSValueConst *argv)
 {
-    extern dom_tree_t *g_dom_tree;
 
     (void)this_val;
     (void)argc;
     (void)argv;
-    if (g_dom_tree == NULL || g_dom_tree->body == NULL) return JS_NULL;
-    return js_dom_node_obj(ctx, g_dom_tree->body);
+    if (jsengine_dom_tree() == NULL || jsengine_dom_tree()->body == NULL) return JS_NULL;
+    return js_dom_node_obj(ctx, jsengine_dom_tree()->body);
 }
 
 static JSValue js_document_write(JSContext *ctx, JSValueConst this_val,
                                  int argc, JSValueConst *argv)
 {
-    extern dom_tree_t *g_dom_tree;
     const char *text;
 
     (void)this_val;
-    if (argc < 1 || g_dom_tree == NULL || g_dom_tree->body == NULL) {
+    if (argc < 1 || jsengine_dom_tree() == NULL || jsengine_dom_tree()->body == NULL) {
         return JS_UNDEFINED;
     }
     text = JS_ToCString(ctx, argv[0]);
@@ -909,7 +906,7 @@ static JSValue js_document_write(JSContext *ctx, JSValueConst this_val,
         dom_node_t *t = dom_node_new(DOM_NODE_TEXT);
         if (t != NULL) {
             snprintf(t->text, sizeof(t->text), "%s", text);
-            dom_node_append_child(g_dom_tree->body, t);
+            dom_node_append_child(jsengine_dom_tree()->body, t);
         }
         JS_FreeCString(ctx, text);
     }
@@ -919,26 +916,24 @@ static JSValue js_document_write(JSContext *ctx, JSValueConst this_val,
 static JSValue js_document_title(JSContext *ctx, JSValueConst this_val,
                                  int argc, JSValueConst *argv)
 {
-    extern dom_tree_t *g_dom_tree;
 
     (void)this_val;
     (void)argc;
     (void)argv;
-    return JS_NewString(ctx, (g_dom_tree != NULL && g_dom_tree->title[0])
-                                 ? g_dom_tree->title : "");
+    return JS_NewString(ctx, (jsengine_dom_tree() != NULL && jsengine_dom_tree()->title[0])
+                                 ? jsengine_dom_tree()->title : "");
 }
 
 static JSValue js_document_set_title(JSContext *ctx, JSValueConst this_val,
                                      int argc, JSValueConst *argv)
 {
-    extern dom_tree_t *g_dom_tree;
     const char *text;
 
     (void)this_val;
-    if (argc < 1 || g_dom_tree == NULL) return JS_UNDEFINED;
+    if (argc < 1 || jsengine_dom_tree() == NULL) return JS_UNDEFINED;
     text = JS_ToCString(ctx, argv[0]);
     if (text != NULL) {
-        snprintf(g_dom_tree->title, sizeof(g_dom_tree->title), "%s", text);
+        snprintf(jsengine_dom_tree()->title, sizeof(jsengine_dom_tree()->title), "%s", text);
         JS_FreeCString(ctx, text);
     }
     return JS_UNDEFINED;
@@ -1114,7 +1109,7 @@ static JSValue js_document_dispatch_event(JSContext *ctx, JSValueConst this_val,
             char event[32];
 
             snprintf(event, sizeof(event), "%s", text);
-            js_doc_dispatch(ctx, event, g_dom_tree != NULL ? g_dom_tree->body : NULL);
+            js_doc_dispatch(ctx, event, jsengine_dom_tree() != NULL ? jsengine_dom_tree()->body : NULL);
             JS_FreeCString(ctx, text);
         }
         JS_FreeValue(ctx, prop);

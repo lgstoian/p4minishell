@@ -590,22 +590,14 @@ static inline void tui_sample_image_cells(int x, int y, int w, int h,
             int sx = (int)((int64_t)cx * img->w / w);
             uint16_t px;
             uint32_t rgb;
-            int r, g, b, lum, level;
+            int level;
 
             if (sx >= img->w) sx = img->w - 1;
             px = img->px[(size_t)sy * (size_t)img->w + (size_t)sx];
-            r = ((px >> 11) & 0x1F) << 3;
-            g = ((px >> 5) & 0x3F) << 2;
-            b = (px & 0x1F) << 3;
-            rgb = ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
-            /* RGB565 white is 248/252/248, not 255/255/255. Normalise by the
-             * weighted maximum a 5/6/5 pixel can hold so white reaches the top
-             * ramp glyph instead of stopping one level short. */
-            lum = (r * 30 + g * 59 + b * 11) * 255 / 25036;
-            level = lum * ANSI_IMAGE_RAMP_LAST / 255;
-            if (level < 0) level = 0;
-            if (level > ANSI_IMAGE_RAMP_LAST) level = ANSI_IMAGE_RAMP_LAST;
-            sink(ctx, x + cx, y + cy, ansi_image_glyph((char)level),
+            /* The ONE RGB565 -> level/RGB step (ansi.h): the live TUI and DOM
+             * samplers share it, so a page can never render darker than live. */
+            level = ansi_image_level_rgb565(px, &rgb);
+            sink(ctx, x + cx, y + cy, ansi_image_glyph(level),
                  tui_rgb_to_dos(rgb));
         }
     }

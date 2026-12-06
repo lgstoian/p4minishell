@@ -26,9 +26,8 @@
 #define WEBAPP_MAX_ARGV 16
 
 /* The browser owns the last rendered page's image outcomes; this facade only
- * prints them, exactly as `webapp dump` prints the browser's cell grid. */
-/* Explicit form submit, never auto-submitted on page load. */
-extern int browser_engine_submit_form(const char *id);
+ * prints them, exactly as `webapp dump` prints the browser's cell grid.
+ * Explicit form submit, never auto-submitted on page load. */
 
 static int webapp_call_html(int argc, char **argv, int from)
 {

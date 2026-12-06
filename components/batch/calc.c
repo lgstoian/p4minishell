@@ -40,6 +40,7 @@
 #include "batch.h"
 #include "shell.h"
 #include "ansi_palette.h"
+#include "strutil.h" /* strutil_hex_nibble: the ONE hex digit value */
 #include "esp_random.h"
 #include <ctype.h>
 #include <errno.h>
@@ -257,13 +258,10 @@ static bool calc_arg_string(calc_parser_t *parser, const calc_value_t *value,
 /** Numeric value of one hex digit. */
 static unsigned calc_hex_digit(char c)
 {
-    if (c >= '0' && c <= '9') {
-        return (unsigned)(c - '0');
-    }
-    if (c >= 'a' && c <= 'f') {
-        return (unsigned)(c - 'a' + 10);
-    }
-    return (unsigned)(c - 'A' + 10);
+    int nibble = strutil_hex_nibble(c);
+
+    /* Callers gate this with isxdigit(); treat anything else as 0. */
+    return (unsigned)(nibble < 0 ? 0 : nibble);
 }
 
 /**

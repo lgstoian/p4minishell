@@ -18,6 +18,7 @@
 
 #include "ansi.h"
 #include "p4minishell_config.h"
+#include "strutil.h" /* strutil_parse_hex32: the ONE hex field parser */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -833,11 +834,10 @@ static int ansi_parse_int(const char **p)
 
 static bool ansi_parse_hex_color(const char **p, uint8_t *r, uint8_t *g, uint8_t *b)
 {
+    uint32_t rgb;
+
     if (strlen(*p) < 6) return false;
-    for (int i = 0; i < 6; i++) {
-        if (!isxdigit((unsigned char)(*p)[i])) return false;
-    }
-    uint32_t rgb = strtoul(*p, NULL, 16);
+    if (!strutil_parse_hex32(*p, 6, &rgb)) return false;
     *r = (rgb >> 16) & 0xFF;
     *g = (rgb >> 8) & 0xFF;
     *b = rgb & 0xFF;

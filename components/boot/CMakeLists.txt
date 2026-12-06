@@ -15,4 +15,7 @@ idf_component_register(
         keyboard
         header
         ansi
+        clock
+        shell
+        windows
 )

@@ -20,6 +20,7 @@
 #include "p4minishell_config.h"
 #include "p4heap.h"
 #include "render_stats.h"
+#include "strutil.h" /* strutil_appendf: the ONE bounded append */
 
 #include <ctype.h>
 #include <stdio.h>
@@ -270,22 +271,14 @@ bool dom_image_sample_rgb565(const uint16_t *src, int src_w, int src_h,
             int sx = (int)((int64_t)cx * src_w / dst_w);
             uint16_t px;
             uint32_t rgb;
-            int r, g, b, lum, level;
+            int level;
 
             if (sx >= src_w) sx = src_w - 1;
             px = src[(size_t)sy * (size_t)src_w + (size_t)sx];
-            /* Same RGB565 unpacking, same nearest-neighbour rule and the same
-             * ansi_image_glyph / ansi_cga_nearest mapping as the live TUI
-             * sampler in tui_frame.h. This is its pure DOM equivalent, not a
-             * second ramp or palette. */
-            r = ((px >> 11) & 0x1F) << 3;
-            g = ((px >> 5) & 0x3F) << 2;
-            b = (px & 0x1F) << 3;
-            rgb = ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
-            lum = (r * 30 + g * 59 + b * 11) / 100;
-            level = lum * ANSI_IMAGE_RAMP_LAST / 255;
-            if (level < 0) level = 0;
-            if (level > ANSI_IMAGE_RAMP_LAST) level = ANSI_IMAGE_RAMP_LAST;
+            /* The ONE RGB565 -> level/RGB step (ansi.h), shared with the live
+             * TUI sampler in tui_frame.h: same normalisation, same ramp, same
+             * palette, so a DOM image can never render darker than live. */
+            level = ansi_image_level_rgb565(px, &rgb);
             dst[(size_t)cy * (size_t)dst_w + (size_t)cx] =
                 (uint8_t)((ansi_cga_nearest(rgb) << 4) | level);
         }
@@ -410,14 +403,14 @@ static void ansi_sgr(char *buf, size_t n, const style_t *s)
 {
     size_t pos = 0;
 
-    pos += (size_t)snprintf(buf + pos, n - pos, "\x1b[0m");
-    if (s->bold) pos += (size_t)snprintf(buf + pos, n - pos, "\x1b[1m");
-    if (s->italic) pos += (size_t)snprintf(buf + pos, n - pos, "\x1b[3m");
-    if (s->underline) pos += (size_t)snprintf(buf + pos, n - pos, "\x1b[4m");
-    if (s->fg < 8) pos += (size_t)snprintf(buf + pos, n - pos, "\x1b[3%dm", s->fg);
-    else if (s->fg < 16) pos += (size_t)snprintf(buf + pos, n - pos, "\x1b[9%dm", s->fg - 8);
-    if (s->bg < 8) pos += (size_t)snprintf(buf + pos, n - pos, "\x1b[4%dm", s->bg);
-    else if (s->bg < 16) pos += (size_t)snprintf(buf + pos, n - pos, "\x1b[10%dm", s->bg - 8);
+    pos = strutil_appendf(buf, n, pos, "\x1b[0m");
+    if (s->bold) pos = strutil_appendf(buf, n, pos, "\x1b[1m");
+    if (s->italic) pos = strutil_appendf(buf, n, pos, "\x1b[3m");
+    if (s->underline) pos = strutil_appendf(buf, n, pos, "\x1b[4m");
+    if (s->fg < 8) pos = strutil_appendf(buf, n, pos, "\x1b[3%dm", s->fg);
+    else if (s->fg < 16) pos = strutil_appendf(buf, n, pos, "\x1b[9%dm", s->fg - 8);
+    if (s->bg < 8) pos = strutil_appendf(buf, n, pos, "\x1b[4%dm", s->bg);
+    else if (s->bg < 16) pos = strutil_appendf(buf, n, pos, "\x1b[10%dm", s->bg - 8);
 }
 
 static void newline(render_ctx_t *c)

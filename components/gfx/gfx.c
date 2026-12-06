@@ -945,11 +945,11 @@ const uint8_t gfx_bayer4[16] = {
 
 /** Nearest palette index for an RGB888 word over @p n entries. Strict '<'
  *  keeps ties on the lower index, so a given colour always resolves
- *  identically. This is the ONE nearest-colour core: the 16-entry DOS path
- *  and the 256-entry indexed canvas both call it, so there is no second
- *  quantiser hidden in the VGA path. */
-static uint8_t gfx_dos_nearest(uint32_t rgb, const uint32_t *palette,
-                               unsigned n)
+ *  identically. This is the ONE nearest-colour core: the 16-entry DOS path,
+ *  the 256-entry indexed canvas and the `gfx3d` VGA ops all call it, so there
+ *  is no second quantiser hidden in any path. */
+uint8_t gfx_palette_nearest(uint32_t rgb, const uint32_t *palette,
+                            unsigned n)
 {
     uint8_t best = 0;
     uint32_t best_d = (uint32_t)-1;
@@ -988,7 +988,7 @@ static uint8_t gfx_dither_to_dos_n(uint16_t rgb565, int x, int y,
     if (g < 0) g = 0; else if (g > 255) g = 255;
     if (b < 0) b = 0; else if (b > 255) b = 255;
     rgb = ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
-    return gfx_dos_nearest(rgb, palette, n);
+    return gfx_palette_nearest(rgb, palette, n);
 }
 
 uint8_t gfx_dither_to_dos(uint16_t rgb565, int x, int y,

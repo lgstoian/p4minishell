@@ -68,16 +68,6 @@ typedef struct {
     c6ota_request_t request;
 } c6ota_confirmation_t;
 
-// These host hooks are implemented in main/main.c so the OTA module can keep the
-// exact transcript and debug-history behavior without owning the shell UI.
-extern void c6ota_host_transcript_append_text(const char *text);
-extern void c6ota_host_schedule_transcript_append_text(const char *text);
-extern void c6ota_host_record_error(esp_err_t error, const char *message);
-extern void c6ota_host_record_warning(const char *message);
-extern void c6ota_host_record_info(const char *message);
-extern void c6ota_host_notify_header(const char *text, uint32_t timeout_ms);
-extern void c6ota_host_notify_header_level(const char *text, uint32_t timeout_ms, int level);
-
 /* Severity values passed to c6ota_host_notify_header_level(); they match
  * header_notify_level_t (INFO/WARN/ERR) without pulling that header in here. */
 #define C6OTA_NOTIFY_WARN 1

@@ -128,16 +128,8 @@ typedef struct {
 /** Get the current refresh rate configuration. */
 display_refresh_config_t display_get_refresh_config(void);
 
-/**
- * Set the target refresh rate by adjusting DSI lane bitrate.
- * The actual achievable rate depends on panel timing constraints.
- * Supported values: 30, 60 Hz (others may be achievable depending on panel).
- *
- * @param target_hz  Desired refresh rate in Hz.
- * @return ESP_OK on success, ESP_ERR_INVALID_ARG if unsupported,
- *         ESP_ERR_NOT_SUPPORTED if hardware doesn't support dynamic rate change.
- */
-esp_err_t display_set_refresh_rate(uint32_t target_hz);
+/* Removed: display_set_refresh_rate() had no caller and the panel/BSP exposes
+ * no dynamic-rate path (see bugs.md C5); the rate is fixed per board profile. */
 
 /* ========================================================================
  * BACKLIGHT / BRIGHTNESS

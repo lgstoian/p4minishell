@@ -14,6 +14,7 @@
 #include "strutil.h"
 
 #include <ctype.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -144,4 +145,114 @@ uint32_t strutil_crc32_update(uint32_t crc, const uint8_t *data, size_t len)
         }
     }
     return crc;
+}
+
+size_t strutil_appendf(char *buf, size_t size, size_t used, const char *fmt, ...)
+{
+    va_list args;
+    int written;
+
+    if (buf == NULL || fmt == NULL || size == 0) {
+        return 0;
+    }
+    if (used >= size) {
+        return size;
+    }
+    va_start(args, fmt);
+    written = vsnprintf(buf + used, size - used, fmt, args);
+    va_end(args);
+    if (written < 0) {
+        return used;
+    }
+    if ((size_t)written >= size - used) {
+        /* Truncated: the NUL already sits at buf[size-1]. Report the buffer as
+         * full so the next append is a no-op instead of an out-of-bounds write. */
+        return size;
+    }
+    return used + (size_t)written;
+}
+
+size_t strutil_utf8_decode(const char *s, size_t avail, unsigned long *cp_out)
+{
+    unsigned char lead;
+    size_t len;
+    unsigned long cp;
+    size_t i;
+
+    if (s == NULL || avail == 0 || s[0] == '\0') {
+        return 0;
+    }
+    lead = (unsigned char)s[0];
+    if (lead < 0x80) {
+        if (cp_out != NULL) {
+            *cp_out = lead;
+        }
+        return 1;
+    }
+    if ((lead & 0xE0) == 0xC0) {
+        len = 2;
+        cp = lead & 0x1F;
+    } else if ((lead & 0xF0) == 0xE0) {
+        len = 3;
+        cp = lead & 0x0F;
+    } else if ((lead & 0xF8) == 0xF0) {
+        len = 4;
+        cp = lead & 0x07;
+    } else {
+        return 0;
+    }
+    if (len > avail) {
+        return 0;
+    }
+    for (i = 1; i < len; i++) {
+        unsigned char cont = (unsigned char)s[i];
+
+        if ((cont & 0xC0) != 0x80) {
+            return 0;
+        }
+        cp = (cp << 6) | (cont & 0x3F);
+    }
+    if ((len == 2 && cp < 0x80) || (len == 3 && cp < 0x800) ||
+        (len == 4 && cp < 0x10000) || cp > 0x10FFFF ||
+        (cp >= 0xD800 && cp <= 0xDFFF)) {
+        return 0;
+    }
+    if (cp_out != NULL) {
+        *cp_out = cp;
+    }
+    return len;
+}
+
+int strutil_hex_nibble(char c)
+{
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+bool strutil_parse_hex32(const char *text, size_t digits, uint32_t *out)
+{
+    uint32_t value = 0;
+    size_t i;
+
+    if (text == NULL || out == NULL || digits == 0 || digits > 8) {
+        return false;
+    }
+    for (i = 0; i < digits; i++) {
+        int nibble = strutil_hex_nibble(text[i]);
+
+        if (nibble < 0) {
+            return false;
+        }
+        value = (value << 4) | (uint32_t)nibble;
+    }
+    *out = value;
+    return true;
 }

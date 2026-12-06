@@ -975,28 +975,26 @@ typedef struct {
 static bool archive_manifest_parse(const char *line, uint32_t *crc_out,
                                    uint64_t *size_out, char *path_out, size_t path_size)
 {
-    const char *p = line;
+    const char *p;
     uint32_t crc = 0;
     uint64_t size = 0;
-    int i;
+    size_t line_len;
+    size_t path_len;
 
     if (line == NULL || crc_out == NULL || size_out == NULL ||
         path_out == NULL || path_size == 0) {
         return false;
     }
-    for (i = 0; i < 8; i++) {
-        char c = *p++;
-        crc <<= 4;
-        if (c >= '0' && c <= '9') {
-            crc |= (uint32_t)(c - '0');
-        } else if (c >= 'a' && c <= 'f') {
-            crc |= (uint32_t)(c - 'a' + 10);
-        } else if (c >= 'A' && c <= 'F') {
-            crc |= (uint32_t)(c - 'A' + 10);
-        } else {
-            return false;
-        }
+    /* The CRC field is exactly 8 hex digits; reject a short line instead of
+     * walking past its terminator. */
+    line_len = strlen(line);
+    if (line_len < 8) {
+        return false;
     }
+    if (!strutil_parse_hex32(line, 8, &crc)) {
+        return false;
+    }
+    p = line + 8;
     if (*p++ != ' ') {
         return false;
     }
@@ -1010,14 +1008,14 @@ static bool archive_manifest_parse(const char *line, uint32_t *crc_out,
     if (*p++ != ' ' || *p == '\0') {
         return false;
     }
-    {
-        size_t n = strlen(p);
-        if (n > path_size - 1) {
-            n = path_size - 1;
-        }
-        memcpy(path_out, p, n);
-        path_out[n] = '\0';
+    /* A path that does not fit is a corrupt manifest, not a name to truncate:
+     * silently shortening it would verify the wrong file. */
+    path_len = strlen(p);
+    if (path_len > path_size - 1) {
+        return false;
     }
+    memcpy(path_out, p, path_len);
+    path_out[path_len] = '\0';
     *crc_out = crc;
     *size_out = size;
     return true;

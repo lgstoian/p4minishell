@@ -659,6 +659,13 @@ void gfx_surface_blit_scaled_smooth(gfx_surface_t *dst, const gfx_surface_t *src
  *  gray ramp; 0 for an out-of-range index. Deterministic and pure. */
 uint32_t gfx_vga_default_palette(unsigned idx);
 
+/** Nearest palette index for an RGB888 word over @p n entries (ties keep the
+ *  lower index). The ONE nearest-colour core shared by the DOS dither, the
+ *  256-entry indexed canvas and the `gfx3d` VGA ops; returns 0 for a NULL
+ *  palette or @p n == 0. */
+uint8_t gfx_palette_nearest(uint32_t rgb, const uint32_t *palette,
+                            unsigned n);
+
 /** Allocate a 320x200 RGB565 surface (gfx_surface_alloc) plus PSRAM VRAM,
  *  seed all 256 palette slots and expand VRAM into `px`. Idempotent: any
  *  previous VRAM and surface are freed first. @return false on OOM with the

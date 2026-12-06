@@ -25,6 +25,7 @@
 #include "shell.h"
 #include "ansi.h"
 #include "ansi_palette.h"
+#include "strutil.h"
 
 #define ALARM_POS_MAX           8
 #define SHELL_SD_PATH_BYTES     P4_CONFIG_SD_PATH_BYTES
@@ -202,27 +203,27 @@ static void alarm_fmt_state(const alarm_event_t *e, char *buf, size_t size)
 
     buf[0] = '\0';
     if (e->flags & ALARM_FLAG_ENABLED) {
-        used += (size_t)snprintf(buf + used, size - used, "enabled ");
+        used = strutil_appendf(buf, size, used, "enabled ");
     }
     if (e->flags & ALARM_FLAG_FIRED) {
-        used += (size_t)snprintf(buf + used, size - used, "fired ");
+        used = strutil_appendf(buf, size, used, "fired ");
     }
     if (e->flags & ALARM_FLAG_SILENT) {
-        used += (size_t)snprintf(buf + used, size - used, "silent ");
+        used = strutil_appendf(buf, size, used, "silent ");
     }
     if (e->recur == ALARM_RECUR_DAILY) {
-        used += (size_t)snprintf(buf + used, size - used, "daily ");
+        used = strutil_appendf(buf, size, used, "daily ");
     } else if (e->recur == ALARM_RECUR_MONTHLY) {
-        used += (size_t)snprintf(buf + used, size - used, "monthly ");
+        used = strutil_appendf(buf, size, used, "monthly ");
     } else if (e->recur == ALARM_RECUR_YEARLY) {
-        used += (size_t)snprintf(buf + used, size - used, "yearly ");
+        used = strutil_appendf(buf, size, used, "yearly ");
     } else if ((e->recur & ALARM_RECUR_WEEKLY) != 0) {
-        used += (size_t)snprintf(buf + used, size - used, "weekly ");
+        used = strutil_appendf(buf, size, used, "weekly ");
     }
-    if (e->action & ALARM_ACTION_NOTIFY) used += (size_t)snprintf(buf + used, size - used, "notify ");
-    if (e->action & ALARM_ACTION_BEEP)   used += (size_t)snprintf(buf + used, size - used, "beep ");
-    if (e->action & ALARM_ACTION_LED)    used += (size_t)snprintf(buf + used, size - used, "led ");
-    if (e->action & ALARM_ACTION_RUN)    used += (size_t)snprintf(buf + used, size - used, "run ");
+    if (e->action & ALARM_ACTION_NOTIFY) used = strutil_appendf(buf, size, used, "notify ");
+    if (e->action & ALARM_ACTION_BEEP)   used = strutil_appendf(buf, size, used, "beep ");
+    if (e->action & ALARM_ACTION_LED)    used = strutil_appendf(buf, size, used, "led ");
+    if (e->action & ALARM_ACTION_RUN)    used = strutil_appendf(buf, size, used, "run ");
     if (used == 0) {
         snprintf(buf, size, "none");
     }

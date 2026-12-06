@@ -116,13 +116,8 @@ void shell_get_build_identity(char *buf, size_t size)
              date, time, git);
 }
 
-/** Full (multi-line) build identity for `version` / `about`. */
-void shell_get_build_details(const esp_app_desc_t **desc_out)
-{
-    if (desc_out != NULL) {
-        *desc_out = esp_app_get_description();
-    }
-}
+/* Removed: shell_get_build_details() had no callers; `version`/`about` use the
+ * one-line shell_get_build_identity(). */
 
 /* ========================================================================
  * INTERNAL STATE
@@ -2588,48 +2583,14 @@ bool shell_key_wait_is_active(void)
 
 bool shell_utf8_decode(const char *s, size_t avail, uint32_t *cp_out, size_t *len_out)
 {
-    unsigned char lead;
-    size_t len;
-    uint32_t cp;
-    size_t i;
+    unsigned long cp = 0;
+    size_t len = strutil_utf8_decode(s, avail, &cp);
 
-    if (s == NULL || avail == 0 || s[0] == '\0') {
-        return false;
-    }
-    lead = (unsigned char)s[0];
-    if (lead < 0x80) {
-        len = 1;
-        cp = lead;
-    } else if ((lead & 0xE0) == 0xC0) {
-        len = 2;
-        cp = lead & 0x1F;
-    } else if ((lead & 0xF0) == 0xE0) {
-        len = 3;
-        cp = lead & 0x0F;
-    } else if ((lead & 0xF8) == 0xF0) {
-        len = 4;
-        cp = lead & 0x07;
-    } else {
-        return false;
-    }
-    if (len > avail) {
-        return false;
-    }
-    for (i = 1; i < len; i++) {
-        unsigned char cont = (unsigned char)s[i];
-        if ((cont & 0xC0) != 0x80) {
-            return false;
-        }
-        cp = (cp << 6) | (cont & 0x3F);
-    }
-    /* Reject overlongs and out-of-range values. */
-    if ((len == 2 && cp < 0x80) || (len == 3 && cp < 0x800) ||
-        (len == 4 && cp < 0x10000) || cp > 0x10FFFF ||
-        (cp >= 0xD800 && cp <= 0xDFFF)) {
+    if (len == 0) {
         return false;
     }
     if (cp_out != NULL) {
-        *cp_out = cp;
+        *cp_out = (uint32_t)cp;
     }
     if (len_out != NULL) {
         *len_out = len;

@@ -17,6 +17,7 @@ idf_component_register(
         modal
         video
         p4heap
+        strutil
         espressif__esp_lvgl_port
         lvgl__lvgl
 )

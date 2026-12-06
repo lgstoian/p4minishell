@@ -29,6 +29,7 @@
 #include "storage.h"
 #include "command.h"
 #include "p4minishell_config.h"
+#include "strutil.h" /* strutil_parse_hex32: the ONE hex field parser */
 #include "board_config.h"
 #include "board_caps.h"
 #include "bsp/esp-bsp.h"
@@ -1572,8 +1573,7 @@ void shell_execute_spi_command(int argc, char **argv)
 static bool shell_rgb_parse_hex(const char *text, uint32_t *rgb_out)
 {
     const char *cursor = text;
-    uint32_t value = 0;
-    size_t digits = 0;
+    uint32_t value;
 
     if (text == NULL || rgb_out == NULL) {
         return false;
@@ -1581,22 +1581,10 @@ static bool shell_rgb_parse_hex(const char *text, uint32_t *rgb_out)
     if (*cursor == '#') {
         cursor++;
     }
-    while (digits < 6 && cursor[digits] != '\0') {
-        char c = cursor[digits];
-        int nibble;
-        if (c >= '0' && c <= '9') {
-            nibble = c - '0';
-        } else if (c >= 'a' && c <= 'f') {
-            nibble = c - 'a' + 10;
-        } else if (c >= 'A' && c <= 'F') {
-            nibble = c - 'A' + 10;
-        } else {
-            return false;
-        }
-        value = (value << 4) | (uint32_t)nibble;
-        digits++;
+    if (!strutil_parse_hex32(cursor, 6, &value)) {
+        return false;
     }
-    if (digits != 6 || cursor[digits] != '\0') {
+    if (cursor[6] != '\0') {
         return false;
     }
     *rgb_out = value;

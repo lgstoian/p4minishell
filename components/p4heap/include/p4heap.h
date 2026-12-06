@@ -41,11 +41,12 @@
  *   needs.
  *
  * Every allocation made through this header is counted: `p4heap_report()`
- * exposes per-pool free/largest/high-water, alloc/free counts and an
- * outstanding-bytes estimate. `p4heap_alloc_tagged()` additionally feeds a
- * per-subsystem peak table (DOM arena, browser caches, editor, gfx, himem,
- * ...) without copying the tag string. `p4heap_free()` recognises a tagged
- * block and updates the matching subsystem peak automatically.
+ * exposes per-pool free/largest/high-water, alloc/free counts, an
+ * outstanding-bytes estimate and the tag-table state. `p4heap_alloc_tagged()`
+ * additionally feeds a per-subsystem peak table (the tags in use today are
+ * `editor`, `gfx` and `himem`) without copying the tag string. `p4heap_free()`
+ * recognises a tagged block and updates the matching subsystem peak
+ * automatically.
  *
  * All `p4heap_free()` calls route to `heap_caps_free()` (NULL-safe).
  */
@@ -157,6 +158,11 @@ typedef struct {
     uint32_t alloc_failures;
     size_t live_bytes;
     size_t leaked_estimate;
+    /** Distinct subsystem tags currently held in the tag table. */
+    uint32_t tag_count;
+    /** Distinct tags dropped because the table reached
+     *  `P4HEAP_TAG_HARD_MAX` (or its growth allocation failed). */
+    uint32_t tag_overflow;
 } p4heap_report_t;
 
 /** Fill @p out with the live allocator report (NULL-safe: zeroes @p out). */
@@ -166,8 +172,17 @@ void p4heap_report(p4heap_report_t *out);
  *  the alloc/free counters are current state, not peaks, and are kept. */
 void p4heap_high_water_reset(void);
 
-/** Maximum number of distinct subsystem tags tracked. */
+/** Starting capacity of the per-subsystem tag table. The table grows by
+ *  doubling up to `P4HEAP_TAG_HARD_MAX`; the first `P4HEAP_TAG_MAX` distinct
+ *  tags always fit. */
 #define P4HEAP_TAG_MAX 8
+
+/** Hard ceiling for the per-subsystem tag table. Once the table holds this
+ *  many distinct tags, a further distinct tag increments
+ *  `p4heap_report_t::tag_overflow`; the table then keeps the busiest tags by
+ *  live bytes (the smallest-live entry is evicted when the newcomer would
+ *  carry more). */
+#define P4HEAP_TAG_HARD_MAX 16
 
 /** One subsystem's peak allocation state. `tag` points at the caller's
  *  string literal (never copied, never freed). */
@@ -178,9 +193,16 @@ typedef struct {
 } p4heap_tag_stat_t;
 
 /** Read the per-subsystem peak table. @p count receives the number of used
- *  slots (0..`P4HEAP_TAG_MAX`). The returned pointer is valid until the
- *  next `p4heap_*_tagged()` call and must not be freed. */
+ *  slots (0..`P4HEAP_TAG_HARD_MAX`). The returned pointer is valid until the
+ *  next `p4heap_*_tagged()` call or `p4heap_tag_reset()` and must not be freed;
+ *  it is NULL when no tag has been registered yet. */
 const p4heap_tag_stat_t *p4heap_tag_stats(size_t *count);
+
+/** Forget every per-subsystem tag entry and clear the overflow counter.
+ *  Intended for diagnostics and tests. Do not call it while tagged blocks are
+ *  live: their per-tag live-byte accounting is forgotten (the global
+ *  `live_bytes` accounting is unaffected). */
+void p4heap_tag_reset(void);
 
 /** Allocate @p size bytes from the pool selected by @p caps
  *  (`MALLOC_CAP_SPIRAM` / `MALLOC_CAP_INTERNAL` / `MALLOC_CAP_DMA`, always

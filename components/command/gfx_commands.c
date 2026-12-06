@@ -955,6 +955,10 @@ bool gfx_present(bool force_full)
 
 void gfx_force_close(void)
 {
+    /* Drop the 3D engine first: it allocates its context in PSRAM and binds to
+     * this canvas, so it must never survive a rotation/abort teardown (the next
+     * `gfx3d init` would report "already open" with no live canvas). */
+    gfx3d_force_close();
     if (s_gfx.px == NULL && s_gfx_canvas == NULL) {
         return;
     }

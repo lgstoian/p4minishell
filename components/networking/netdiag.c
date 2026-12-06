@@ -29,6 +29,7 @@
 #include "lwip/udp.h"
 #include "lwip/dns.h"
 #include "lwip/inet.h"
+#include "lwip/priv/tcp_priv.h"   /* the TCP PCB list globals: tcp_active_pcbs etc. */
 
 #include "ansi.h"
 #include "ansi_palette.h"
@@ -38,12 +39,6 @@
 
 #define NETDIAG_ROW_MAX         P4_CONFIG_NETSTAT_ROW_MAX
 #define NETDIAG_TAG             P4_CONFIG_SHELL_TAG
-
-/* The TCP PCB lists live in the lwIP private core; declare them here so the
- * module does not depend on the private header. */
-extern struct tcp_pcb *tcp_active_pcbs;
-extern struct tcp_pcb *tcp_tw_pcbs;
-extern struct tcp_pcb_listen *tcp_listen_pcbs;
 
 /* ---- TCP/IP core lock (no-op when core locking is disabled) ---- */
 #if LWIP_TCPIP_CORE_LOCKING
@@ -201,7 +196,7 @@ void networking_netstat(void)
                         local, remote, netdiag_tcp_state_string(pcb->state));
         rows++;
     }
-    for (lpcb = tcp_listen_pcbs; lpcb != NULL && rows < NETDIAG_ROW_MAX; lpcb = lpcb->next) {
+    for (lpcb = tcp_listen_pcbs.listen_pcbs; lpcb != NULL && rows < NETDIAG_ROW_MAX; lpcb = lpcb->next) {
         snprintf(local, sizeof(local), "*:%u", (unsigned int)lpcb->local_port);
         netdiag_appendf("  " SH_NUM "%-25s" SH_RST " " SH_MUTE "%-25s" SH_RST " " SH_VAL "%-10s" SH_RST "\n",
                         local, "-", "LISTEN");

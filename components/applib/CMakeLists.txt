@@ -9,6 +9,7 @@ idf_component_register(
         storage
         db
         tui
+        ansi
         heap
         p4heap
         esp_timer
