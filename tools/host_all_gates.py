@@ -290,6 +290,13 @@ GATES: Tuple[Gate, ...] = (
     Gate("apps", "reference apps fixtures", ("host_apps_gate.py", "--check"), "host"),
     Gate("apps_canary", "reference apps canary",
          ("host_apps_gate.py", "--self-test"), "selftest"),
+    Gate("app_coverage", "every shipped app is exercised",
+         ("host_app_coverage_gate.py", "--check"), "host",
+         "each gated app appears in a p4test suite driver, dogfood discovers "
+         "apps via launch /list, a screenshot proof or NON_HEADLESS reason "
+         "exists, and docs/apps.md names it"),
+    Gate("app_coverage_canary", "app coverage gate canary",
+         ("host_app_coverage_gate.py", "--self-test"), "selftest"),
 
     # Deterministic host proofs and the native payload checker.
     Gate("gfx_proof", "gfx proof image", ("make_gfx_proof.py", "--check"), "proof"),

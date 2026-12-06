@@ -71,6 +71,17 @@ FOOTER_Y = wp.FOOTER_Y
 #   * GFXTOOL - a gfx canvas workbench, no draw verbs in the fixture;
 #   * SNAKE   - an interactive TUI arena whose fixture is a transcript extract;
 #   * WRITER / PKGTEST / UITEST - headless one-shot transcript emitters.
+# The coverage gate reads this table so a shipped app is never silently without
+# a proof: an app is either in APPS (rendered) or here (honest reason).
+NON_HEADLESS: Dict[str, str] = {
+    "BROWSER": "modal `browser app` surface; the fixture has no draw verbs",
+    "GFXTOOL": "gfx canvas workbench; the fixture has no draw verbs",
+    "SNAKE": "interactive TUI arena; the fixture is a transcript extract",
+    "WRITER": "headless one-shot transcript emitter",
+    "PKGTEST": "headless one-shot transcript emitter",
+    "UITEST": "headless one-shot transcript emitter",
+    "APPLIB": "shared library, no screen of its own",
+}
 APPS: Tuple[str, ...] = (
     "ADVENT", "CALC", "CHAT", "COMPANION", "DIAG", "ELITE", "MOOD", "NOTES",
     "PICS", "PIM", "SHEET", "SHOWCASE", "TASKMGR", "TCMD",
