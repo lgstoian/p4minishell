@@ -47,6 +47,7 @@ BUILD = ROOT / "test" / "host" / "build-wsl"
 SOURCES = [
     HARNESS,
     ROOT / "components" / "ansi" / "ansi.c",
+    ROOT / "components" / "strutil" / "strutil.c",
     ROOT / "components" / "markdown" / "css_color.c",
 ]
 INCLUDES = [
@@ -55,6 +56,7 @@ INCLUDES = [
     ROOT / "components" / "ansi",
     ROOT / "components" / "markdown",
     ROOT / "components" / "gfx",
+    ROOT / "components" / "strutil" / "include",
     ROOT,
 ]
 
@@ -151,7 +153,7 @@ def build(compiler: Compiler, out: Path) -> None:
     for src in SOURCES:
         if not src.is_file():
             raise GateError("production source is missing: %s" % src)
-    args = ["-std=c11", "-Wall", "-Wextra"]
+    args = ["-std=c11", "-Wall", "-Wextra", "-D_GNU_SOURCE"]
     args += ["-I" + compiler.arg(p) for p in INCLUDES]
     args += ["-o", compiler.arg(out)]
     args += [compiler.arg(p) for p in SOURCES]

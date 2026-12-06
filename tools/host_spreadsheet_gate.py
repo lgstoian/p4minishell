@@ -43,6 +43,7 @@ SOURCES: Tuple[Path, ...] = (
     COMPONENTS / "command" / "csv_commands.c",
     COMPONENTS / "storage" / "storage_csv.c",
     COMPONENTS / "batch" / "calc.c",
+    COMPONENTS / "strutil" / "strutil.c",
 )
 INCLUDES: Tuple[Path, ...] = (
     STUBS,
@@ -52,6 +53,7 @@ INCLUDES: Tuple[Path, ...] = (
     COMPONENTS / "shell",
     COMPONENTS / "header",
     COMPONENTS / "ansi",
+    COMPONENTS / "strutil" / "include",
     ROOT,
 )
 
@@ -156,7 +158,8 @@ def build(compiler: Compiler, exe: Path) -> None:
             raise GateError("production/harness source is missing: %s" % source)
     if not STUBS.is_dir():
         raise GateError("host stub directory is missing: %s" % STUBS)
-    args = ["-std=c11", "-Wall", "-Wextra", "-DP4_CSV_PURE_CORE=1"]
+    args = ["-std=c11", "-Wall", "-Wextra", "-DP4_CSV_PURE_CORE=1",
+            "-D_GNU_SOURCE"]
     args += ["-I" + compiler.arg(p) for p in INCLUDES]
     args += ["-o", compiler.arg(exe)]
     args += [compiler.arg(p) for p in SOURCES]

@@ -210,13 +210,15 @@ def compile_harness(build: Path) -> Tuple[Path, bool]:
         return wsl_path(path) if wsl else str(path)
 
     cmd = list(cc) + [
-        "-std=c11", "-O0", "-Wall",
+        "-std=c11", "-O0", "-Wall", "-D_GNU_SOURCE",
         "-I" + p(STUBS),
         "-I" + p(ROOT / "components" / "gfx"),
         "-I" + p(ROOT / "components" / "ansi"),
+        "-I" + p(ROOT / "components" / "strutil" / "include"),
         "-I" + p(ROOT),
         p(HARNESS),
         p(ROOT / "components" / "ansi" / "ansi.c"),
+        p(ROOT / "components" / "strutil" / "strutil.c"),
         "-lm", "-o", p(exe),
     ]
     try:

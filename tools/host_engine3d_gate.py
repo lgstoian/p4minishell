@@ -82,6 +82,7 @@ SOURCES = (
     "components/gfx/gfx.c",
     "components/gfx/gfx_font.c",
     "components/ansi/ansi.c",
+    "components/strutil/strutil.c",
 )
 
 
@@ -303,11 +304,12 @@ def compile_harness(build: Path) -> Path:
         return wsl_path(path) if wsl else str(path)
 
     cmd = list(cc) + [
-        "-std=c11", "-O0", "-Wall",
+        "-std=c11", "-O0", "-Wall", "-D_GNU_SOURCE",
         "-I" + p(inc),
         "-I" + p(ROOT / "components" / "gfx3d"),
         "-I" + p(ROOT / "components" / "gfx"),
         "-I" + p(ROOT / "components" / "ansi"),
+        "-I" + p(ROOT / "components" / "strutil" / "include"),
         "-I" + p(ROOT),
         p(FIXTURES / "harness.c"),
     ] + [p(ROOT / src) for src in SOURCES] + [
@@ -644,6 +646,23 @@ def self_test() -> int:
         drift["baseline"] = ENGINE3D_VGA_BASELINE + "extra default line\n"
         checks.append(("default-path drift rejected",
                        bool(check_engine3d_vga(drift))))
+
+        # Long absolute path: the harness must take the basename rather than
+        # truncate the path into a STEM_MAX buffer (a 68-character /mnt/...
+        # path turned "overflow" into "overfl" and failed the fixture match).
+        deep = frames
+        for part in ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                     "cccccccccccccccccccccccccccccccccccccccc"):
+            deep = deep / part
+        deep.mkdir(parents=True, exist_ok=True)
+        long_fixture = deep / "overflow.e3d"
+        long_fixture.write_bytes((FIXTURES / "overflow.e3d").read_bytes())
+        exe = compile_harness(frames / "build")
+        _, use_wsl = host_compiler()
+        raw = run_harness(exe, long_fixture, frames / "deep_frames", use_wsl)
+        checks.append(("long fixture path keeps the stem",
+                       "fixture=overflow" in raw))
 
     for name, ok in checks:
         print("  [%s] %s" % ("PASS" if ok else "FAIL", name))

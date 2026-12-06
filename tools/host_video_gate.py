@@ -353,7 +353,7 @@ def compile_harness() -> Path:
                ROOT / "components" / "strutil" / "strutil.c",
                ROOT / "components" / "epub" / "epub_ncx.c",
                ROOT / "components" / "epub" / "epub_nav.c"]
-    args = ["-std=c11", "-O0", "-Wall"]
+    args = ["-std=c11", "-O0", "-Wall", "-D_GNU_SOURCE"]
     args += ["-I" + str(path) for path in includes]
     args += ["-include", str(STUBS / "strlcpy.h")]
     args += [str(path) for path in sources]

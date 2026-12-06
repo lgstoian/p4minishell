@@ -119,15 +119,29 @@ int main(int argc, char **argv)
         fprintf(stderr, "cannot open fixture %s\n", argv[1]);
         return 2;
     }
-    strncpy(s_stem, argv[1], STEM_MAX - 1);
+    /* Take the basename first: copying the whole path into a STEM_MAX buffer
+     * truncates long absolute paths and corrupts the stem (a 68-character
+     * /mnt/... path turned "overflow" into "overfl"). */
     {
-        char *slash = strrchr(s_stem, '/');
-        char *bslash = strrchr(s_stem, '\\');
-        char *base = slash > bslash ? slash : bslash;
-        char *dot;
-        if (base != NULL) memmove(s_stem, base + 1, strlen(base + 1) + 1);
-        dot = strrchr(s_stem, '.');
-        if (dot != NULL) *dot = '\0';
+        const char *slash = strrchr(argv[1], '/');
+        const char *bslash = strrchr(argv[1], '\\');
+        const char *base = slash;
+        const char *name;
+        size_t n;
+        if (bslash != NULL && (base == NULL || bslash > base)) {
+            base = bslash;
+        }
+        name = (base != NULL) ? base + 1 : argv[1];
+        n = strlen(name);
+        if (n > STEM_MAX - 1) {
+            n = STEM_MAX - 1;
+        }
+        memcpy(s_stem, name, n);
+        s_stem[n] = '\0';
+        {
+            char *dot = strrchr(s_stem, '.');
+            if (dot != NULL) *dot = '\0';
+        }
     }
 
     ctx = (gfx3d_ctx_t *)ealloc(sizeof(*ctx));

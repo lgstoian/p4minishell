@@ -243,30 +243,35 @@ def render_mix(case: dict, data: Dict[str, Any], rate: int) -> List[str]:
         "        eng.master_gain_q16 = 131072;  /* leaked gain canary */",
         "#endif",
     ]
+    # The engine keeps the PCM pointer, so the sample arrays and the per-channel
+    # envelopes must outlive the render. Declaring them inside the per-channel
+    # block left the engine reading freed stack (environment-dependent garbage).
     for idx, channel in enumerate(case["channels"]):
         values = channel.get("values")
         if not isinstance(values, list) or not values:
             raise GateError("mix %s channel %d has no PCM" % (name, idx))
-        bus = channel.get("bus")
-        if bus not in BUSES:
-            raise GateError("mix %s channel %d has unknown bus %r"
-                            % (name, idx, bus))
         envn = channel.get("env")
         if envn not in data["envs"]:
             raise GateError("mix %s channel %d has unknown env %r"
                             % (name, idx, envn))
-        env_lit = render_env_literal(data["envs"][envn])
+        out.append(
+            "        const int16_t pcm_%d[%d] = {%s};"
+            % (idx, len(values), ",".join(str(int(v)) for v in values)))
+        out.append("        audio_engine_env_t env_%d = %s;"
+                   % (idx, render_env_literal(data["envs"][envn])))
+    for idx, channel in enumerate(case["channels"]):
+        values = channel.get("values")
+        bus = channel.get("bus")
+        if bus not in BUSES:
+            raise GateError("mix %s channel %d has unknown bus %r"
+                            % (name, idx, bus))
         out.extend([
-            "        {",
-            "            const int16_t pcm_%d[%d] = {%s};"
-            % (idx, len(values), ",".join(str(int(v)) for v in values)),
-            "            audio_engine_env_t env_%d = %s;" % (idx, env_lit),
-            "            added = audio_engine_add_pcm(&eng, %du, pcm_%d, %du, %du, %d, %s, &env_%d);"
+            "        added = audio_engine_add_pcm(&eng, %du, pcm_%d, %du, %du, "
+            "%d, %s, &env_%d);"
             % (int(channel.get("start", 0)), idx, len(values),
                int(channel.get("repeat", 1)), int(channel.get("gain", 100)),
                BUSES[bus], idx),
             check(tag + ".add%d" % idx, "added == %d" % idx),
-            "        }",
         ])
     out.extend([
         "        audio_engine_render(&eng, out, %du, 0u);" % frames,
@@ -921,7 +926,7 @@ def compile_miniaudio_decoder(cc: str, work: Path) -> Path:
                      else "ma_audio_host")
     cmd = [cc, "-std=gnu99", "-Wall", "-Wextra", "-Werror",
            "-I" + str(THIRDPARTY_DIR), str(MINIAUDIO_SRC),
-           "-o", str(binary)]
+           "-lm", "-o", str(binary)]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True,
                               cwd=str(ROOT),
@@ -1082,7 +1087,7 @@ def run_gate(fixture: Path, cc: str, verbose: bool = False,
             cmd.append(str(override))
         if not extra_sources:
             cmd.append(str(CLOCK_SRC))
-        cmd += [str(harness), "-o", str(binary)]
+        cmd += [str(harness), "-lm", "-o", str(binary)]
         proc = subprocess.run(cmd, capture_output=True, text=True,
                               cwd=str(ROOT), timeout=RUN_TIMEOUT)
         if proc.returncode != 0 or not binary.is_file():
@@ -1105,6 +1110,26 @@ def run_gate(fixture: Path, cc: str, verbose: bool = False,
             verify_miniaudio_wav(data, work, cc, decoder=decoder)
             verify_audio_asset_preparation(work, cc, decoder)
         return checks, failures
+
+
+def pcm_lifetime_ok(harness: str) -> bool:
+    """True when every ``pcm_N`` array is declared in the render's own block.
+
+    The engine stores the PCM pointer, so a declaration inside a nested block
+    leaves it dangling once that block ends (the samples then come from freed
+    stack, which is environment-dependent).
+    """
+    decl_indent = None
+    render_indent = None
+    for line in harness.splitlines():
+        stripped = line.strip()
+        if decl_indent is None and stripped.startswith("const int16_t pcm_"):
+            decl_indent = len(line) - len(line.lstrip())
+        if render_indent is None and stripped.startswith("audio_engine_render("):
+            render_indent = len(line) - len(line.lstrip())
+    if decl_indent is None or render_indent is None:
+        return False
+    return decl_indent <= render_indent
 
 
 def self_test(cc: str) -> int:
@@ -1135,6 +1160,25 @@ def self_test(cc: str) -> int:
     except GateError as exc:
         print("  clean report unexpectedly failed: %s" % exc)
         checks.append(("clean report accepted", False))
+
+    good = ("static void f(void) {\n"
+            "    int16_t out[8];\n"
+            "    const int16_t pcm_0[4] = {1,2,3,4};\n"
+            "    audio_engine_render(&eng, out, 4, 0u);\n"
+            "}\n")
+    bad = ("static void f(void) {\n"
+           "    int16_t out[8];\n"
+           "    {\n"
+           "        const int16_t pcm_0[4] = {1,2,3,4};\n"
+           "    }\n"
+           "    audio_engine_render(&eng, out, 4, 0u);\n"
+           "}\n")
+    checks.append(("PCM lifetime accepts a same-block declaration",
+                   pcm_lifetime_ok(good)))
+    checks.append(("PCM lifetime rejects a nested declaration",
+                   not pcm_lifetime_ok(bad)))
+    checks.append(("generated harness keeps the PCM alive",
+                   pcm_lifetime_ok(render_harness(data))))
     must_fail("missing begin marker rejected",
               "\n".join(report(MIN_CHECKS).splitlines()[1:]) + "\n")
     must_fail("summary count mismatch rejected",
