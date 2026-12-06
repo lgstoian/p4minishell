@@ -12,14 +12,13 @@
   (`P4_CONFIG_BATCH_FILE_MAX_BYTES`); larger files stream from SD with
   identical semantics.
 
-**Marker contract (v1.6 + DOS redesign).** The 37 reference `.bat`
-apps (the enriched set, the flagship showcase, and the v1.7
-SHEET/CALC/CONTACTS/TASKS/TODAY/RICH apps) emit an additive `[M-RICH-*]` block that exercises `str /rev|/count|/pad`, `map
+**Marker contract (v1.6 + DOS redesign).** The consolidated 21 reference `.bat`
+apps (40 → 21; the deprecated apps were migrated) emit an additive `[M-RICH-*]` block that exercises `str /rev|/count|/pad`, `map
 /values|/incr`, `for /K`, `func`/`return <expr>`/`%RESULT%`, `trap /on` and the
 new surface verbs. These markers are **additive**: every pre-existing `[M-*]`
 marker is preserved, so older suite assertions still match. The host proof is
-`python tools/host_apps_gate.py --check` (37 apps incl. the flagship showcase,
-1060 host assertions, 58 honest hardware SKIPs);
+`python tools/host_apps_gate.py --check` (21 apps, 680 host assertions,
+47 honest hardware SKIPs);
 hardware-only surfaces are honestly SKIPped. The new marker lines change app
 transcripts, so the `tools/appdiff/baseline/*.transcript.txt` goldens await a
 board rebaseline.

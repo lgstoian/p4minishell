@@ -200,17 +200,17 @@ GUI details and the full contrast evidence are in
 
 ```powershell
 python tools/p4sync_gate.py --check       # 51 checks
-python tools/p4sync_gate.py --self-test   # 18 canaries (bad proto, corrupt CRC,
+python tools/p4sync_gate.py --self-test   # 22 canaries (bad proto, corrupt CRC,
                                           #  missing marker, second-serial regression)
 python tools/p4sync_gate.py --parity      # 65 checks: firmware caps/features vs the host registry
 python tools/p4sync_release_gate.py --check     # release bundle consistency (needs the release/ zip)
 python tools/host_all_gates.py --only p4sync,p4sync_canary
-dotnet run --project apps/p4sync_gui/tests/P4SyncBridge.Tests   # 20 assertions
+dotnet run --project apps/p4sync_gui/tests/P4SyncBridge.Tests   # 22 assertions
 ```
 
 The canaries deliberately make a bad handshake, a corrupt CRC, a missing
 marker and a duplicate serial implementation go red. They are part of the
-**77-gate / 36-canary** host pre-gate set in [`harness.md`](harness.md).
+**87-gate / 41-canary** host pre-gate set in [`harness.md`](harness.md).
 
 **Hard tie to the firmware.** P4Sync is hard-tied to the firmware contract:
 every new `sync.*` capability key or `sync.features` entry must be added to

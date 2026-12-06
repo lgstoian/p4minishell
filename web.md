@@ -384,7 +384,7 @@ Linux/WSL2 with ESP-IDF v5.5.6 sourced. These commands open no serial port and
 are **pre-gates only**:
 
 ```powershell
-python tools/host_browser_gate.py --check      # real DOM renderer, 15 fixtures
+python tools/host_browser_gate.py --check      # real DOM renderer, 18 fixtures
 python tools/host_browser_gate.py --self-test  # red canaries; proves the gate can fail
 python tools/host_webapp_gate.py --check       # text/colour-run baselines
 python tools/make_webapp_proof.py --update     # DOS feature + form proofs (--check / --self-test too)

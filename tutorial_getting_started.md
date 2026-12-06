@@ -147,8 +147,8 @@ launch TCMD                   (translucent-by-default demo: APPINFO alpha=96%)
 focus/layout/scroll, modal `mpick`/`mprog`/`mformx`/`mstack`, and `webapp
 event`/`tick`). Every updated reference app prints an `[M-RICH-*]` marker block;
 the pre-existing `[M-*]` markers are unchanged. Without a board you can prove
-all 37 apps (including the flagship `SHOWCASE`) with
-`python tools/host_apps_gate.py --check` (1060 host assertions, 58 hardware
+all 21 apps (the consolidated suite, including the flagship `SHOWCASE`) with
+`python tools/host_apps_gate.py --check` (680 host assertions, 47 hardware
 surfaces honestly SKIP). The marker lines change app
 transcripts, so `tools/appdiff/baseline/*.transcript.txt` awaits a board
 rebaseline. See `readme.md` for the shipped HTML examples and screenshot proofs.

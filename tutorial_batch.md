@@ -219,10 +219,11 @@ webapp event btn click
 webapp tick
 ```
 
-All 37 apps (including flagship `SHOWCASE`) emit `[M-RICH-*]`/`[M-DOS-*]`
+All 21 apps (the consolidated suite, including flagship `SHOWCASE`) emit
+`[M-RICH-*]`/`[M-DOS-*]`
 markers exercising these surfaces; pre-existing `[M-*]` markers are preserved.
-`python tools/host_apps_gate.py --check` proves them on the host (1060
-assertions, 58 honest hardware SKIPs). The new transcript lines require a board rebaseline of
+`python tools/host_apps_gate.py --check` proves them on the host (680
+assertions, 47 honest hardware SKIPs). The new transcript lines require a board rebaseline of
 `tools/appdiff/baseline/*.transcript.txt`.
 
 **Emoji.** Text renders emoji with a retro MS-DOS/CP437 look by default - no

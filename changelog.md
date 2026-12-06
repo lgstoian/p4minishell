@@ -45,8 +45,8 @@ open bugs see [`bugs.md`](bugs.md).
   and cap counters replace silent truncation. All new state is host-testable.
 - **Ten synthetic common-webpage fixtures** (docs, news, search, product,
   login, dashboard, blog, responsive gallery, picture card, canvas) in all four
-  independent proof layers: 19 webapp fixtures / 1040 assertions, 15 real-render
-  browser fixtures / 836 assertions, 12 proof PNGs, 14 visual proofs and 105
+  independent proof layers: 19 webapp fixtures / 1040 assertions, 18 real-render
+  browser fixtures / 1003 assertions, 12 proof PNGs, 14 visual proofs and 111
   browser red canaries. Eight transport
   failure emission cases prove an honest rejection is never a false green.
 - **Richer graphics without a second renderer.** 4x4 ordered dithering into
@@ -70,8 +70,13 @@ open bugs see [`bugs.md`](bugs.md).
   attach is an explicit SKIP, never a fake PASS.
 - **Spreadsheet/calculator.** A1 refs and bounded recalculation through the ONE
   calc evaluator, `#CYCLE!`/`#VALUE!` cells, SHEET and CALC DOS apps, and a host
-  gate with 70 assertions and 15 canaries. Apps gate is now 37 apps / 1060
-  assertions / 58 honest SKIPs.
+  gate with 70 assertions and 15 canaries. Apps gate is now 21 apps / 680
+  assertions / 47 honest SKIPs.
+- **App suite consolidation.** The reference app suite was consolidated from 40
+  to 21 apps (deprecated apps migrated); `tools/host_app_coverage_gate.py
+  --check` asserts every gated app has a suite driver, a dynamic dogfood path, a
+  rendered proof or an explicit `NON_HEADLESS` reason, and a `docs/apps.md` entry
+  (21 apps / 14 rendered proofs / 7 documented non-headless, 7 canaries).
 - **Stub cleanup.** `cas_from_string`/`cas_find_node_at`/bounded Taylor series
   and small linear-system solving, a real ZIP writer through the ONE zip core,
   all missing ANSI math render node kinds, and an honest "not implemented"
@@ -115,19 +120,19 @@ open bugs see [`bugs.md`](bugs.md).
 
 ### Verified (host/static only)
 - `python tools/config_yaml_gate.py --check` and `--self-test`: PASS.
-- `python tools/green_guard.py --strict`: 851 tests, 0 errors, 0 warnings;
+- `python tools/green_guard.py --strict`: 861 tests, 0 errors, 0 warnings;
   `--self-test`: PASS (17 canaries).
 - `python -m compileall tools apps`: clean.
 - CI now runs config/guard canaries, browser gate and visual proof gates.
 - Host Unity lane rebuilt from the v1.7 sources under IDF 5.5.5 (the local
-  install; CI uses the 5.5.6 container): **383 tests, 0 failures, 0 ignored**,
+  install; CI uses the 5.5.6 container): **393 tests, 0 failures, 0 ignored**,
   zero compiler warnings. `test_dom_event_dispatch_hook` was updated to the
   corrected single-dispatch contract.
-- \host_all_gates.py\: **77 gates, 0 failures, 36 canaries**; host proofs only.
-- Full ESP-IDF 5.5.6 migration verified locally: firmware and test images for both boards build clean (only three benign Kconfig warnings from vendored esp_hosted); host Unity 383/0/0; all 77 host gates green.
+- \host_all_gates.py\: **87 gates, 0 failures, 41 canaries**; host proofs only.
+- Full ESP-IDF 5.5.6 migration verified locally: firmware and test images for both boards build clean (only three benign Kconfig warnings from vendored esp_hosted); host Unity 393/0/0; all 87 host gates green.
 - The committed web baselines were re-checked against a freshly rebuilt
-  `host_webapp_render.elf` (19 fixtures / 1040 assertions, 15 browser fixtures /
-  836 assertions): no rebaseline was needed.
+  `host_webapp_render.elf` (19 fixtures / 1040 assertions, 18 browser fixtures /
+  1003 assertions): no rebaseline was needed.
 
 ## [v1.6.0] - 2026-11-28
 

@@ -343,7 +343,7 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 |----|---------|--------|
 | V1 | `screenshot_gate` determinism: code fix landed, one 11-frame run observed, but `--update` rebaseline plus two plain verification passes were not completed | OPEN - needs COM3/COM6 |
 | V2 | `apps_gallery` MOOD timing: the 180 s/420 s budget was calibrated after the last full-tier run and has not been re-proven by a clean strict-green sweep | OPEN - needs both boards |
-| V3 | App transcript rebaseline for `[M-RICH-*]` lines (37 apps) and the new `browser.open.*` verdict lines | OPEN - needs a board rebaseline |
+| V3 | App transcript rebaseline for `[M-RICH-*]` lines (21 apps) and the new `browser.open.*` verdict lines | OPEN - needs a board rebaseline |
 | V4 | Gallery/live-Wikipedia DOS-redesign recapture, P4Sync `full-image` board baseline | OPEN - needs both boards |
 | V5 | F45 USB MSC attach hang: fix applied but never confirmed with a physical stick; keep `usb msc` labelled experimental | OPEN - hardware repro required |
 | V6 | s24 stale-surface quirk (alpha reads black after long sessions until power-cycle) | OPEN - unroot-caused |

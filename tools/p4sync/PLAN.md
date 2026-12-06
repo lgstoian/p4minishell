@@ -31,7 +31,7 @@ detection, SDFX push/pull, BMPX screenshot).
 | PIM engine | `tools/pim_sync.py` | Mirror-dir vCard/iCal merge over `pim` verbs (PIMX). Reused by `full-image`. |
 | Wire contract | `tools/p4sync/protocol.py` | `PROTO_TAG=p4sync-1`, canonical + firmware `sync.*` capability keys, `image.json` schema, stable error codes, pure parsers. |
 | GUI bridge | `tools/p4sync/bridge.py` | JSON-lines stdin/stdout; `devices/status/push/pull/screenshot/full-image/verify/plan/shell/pkg`; progress/log events; `--mock` fixtures. All I/O via `P4SyncClient`. Screenshot returns path + `png_base64`/`sha256`/`size`; full-image detects and rebuilds stale manifests. |
-| Board-free gate | `tools/p4sync_gate.py` | `--check` (51 checks) / `--self-test` (18 red canaries), real bridge subprocess, fake Device sessions, CLI smokes. |
+| Board-free gate | `tools/p4sync_gate.py` | `--check` (51 checks) / `--self-test` (22 red canaries) / `--parity` (65), real bridge subprocess, fake Device sessions, CLI smokes. |
 
 Run: `python tools/p4sync --port COM3 status` (or `full-image --mirror DIR --db NAME`).
 Agent form: `python tools/p4sync --mock --json status` (same data object as the
@@ -121,7 +121,7 @@ Define the contract once, versioned, and share it between CLI and desktop:
    firmware verbs (no new dispatcher).
 6. DONE — device discovery reuses `tools/board_ports.py` (no new port scanner).
 7. DONE on the host — `tools/p4sync_gate.py` is the board-free ladder
-   (`--check` 51 checks, `--self-test` 18 red canaries, including CLI smokes and
+   (`--check` 51 checks, `--self-test` 22 red canaries, `--parity` 65, including CLI smokes and
    stale-manifest recovery). Board parity still requires the existing hardware
    suites (`tools/p4test_run.py --boards COM3,COM6`) and a board-run
    `full-image` rebaseline; the GUI agent owns the app-side tests.

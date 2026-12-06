@@ -10,11 +10,11 @@ Complete reference for all shell commands available in P4MiniShell.
 > `tools/host_tui_gate.py` for TUI frames, `tools/host_modal_gate.py` for modal
 > transitions and `tools/gfx_toolkit_test.py --host` for gfx wiring) check the
 > host build only; the on-device suites remain authoritative (`harness.md` §2.2).
-> **Marker contract (v1.6 + DOS redesign):** the 37 reference apps and
-> the flagship showcase app emit additive `[M-RICH-*]` markers for the new
-> batch/GFX/TUI/modal/webapp surfaces; every pre-existing `[M-*]` marker is
-> preserved. `tools/host_apps_gate.py --check` proves 37 apps on the host (1060
-> assertions, 58 honest hardware SKIPs).
+> **Marker contract (v1.6 + DOS redesign):** the consolidated 21 reference apps
+> (40 → 21; the deprecated apps were migrated) emit additive `[M-RICH-*]` markers
+> for the new batch/GFX/TUI/modal/webapp surfaces; every pre-existing `[M-*]` marker is
+> preserved. `tools/host_apps_gate.py --check` proves 21 apps on the host (680
+> assertions, 47 honest hardware SKIPs).
 > The new transcript lines require a board rebaseline of
 > `tools/appdiff/baseline/*.transcript.txt`.
 > Related docs: [`readme.md`](readme.md) (overview),

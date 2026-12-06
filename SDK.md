@@ -1350,7 +1350,7 @@ needs it, and expose it through the bridge's shared `data` schema.
   missing capability; `limit.screenshot` is optional but strictly parsed when
   advertised. Transport and merge rules stay in the shared harness.
 - Board-free verification: `python tools/p4sync_gate.py --check` (51 checks),
-  `--self-test` (18 red canaries), plus `dotnet build apps/p4sync_gui/P4SyncGui.sln
+  `--self-test` (22 red canaries), `--parity` (65), plus `dotnet build apps/p4sync_gui/P4SyncGui.sln
   -c Release` and `dotnet run --project apps/p4sync_gui/tests/P4SyncBridge.Tests`
   on Windows. These are CI pre-gates, not hardware sign-off (`harness.md` §0/§2.2).
 - Full contract: [`tools/p4sync/README.md`](tools/p4sync/README.md) and

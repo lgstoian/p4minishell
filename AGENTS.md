@@ -98,17 +98,18 @@ committing test changes; `release.md` gates on it.
 For v1.7.0, the hardware-free pre-gate set also includes the real-code host
 gates — `tools/config_yaml_gate.py --check/--self-test`,
 `tools/host_batch_run.py --check`, `tools/host_webapp_gate.py --check`,
-`tools/host_browser_gate.py --check` (real renderer, 15 fixtures),
+`tools/host_browser_gate.py --check` (real renderer, 18 fixtures),
+`tools/host_browser_app_gate.py --check` (15 wiring checks),
 `tools/host_browser_verdict_gate.py --check/--self-test` (12-line contract),
 `tools/host_tui_gate.py --check`, `tools/host_modal_gate.py --check`,
 `tools/gfx_toolkit_test.py --host`, `tools/indexed_proof_gate.py --check/--self-test`
 (320x200x256 canvas proofs), `tools/host_apps_gate.py --check`,
+`tools/host_app_coverage_gate.py --check` (21 apps / 14 rendered proofs / 7 documented non-headless),
 `tools/host_js_gate.py --check` (real QuickJS), `tools/host_mcp_gate.py --check`,
 `tools/host_power_ext_gate.py --check`, `tools/host_usb_gate.py --check`,
 `tools/host_pim_gate.py --check`, `tools/host_spreadsheet_gate.py --check`
 and `tools/host_stubs_gate.py --check`
-(37 apps including the flagship showcase and spreadsheet/calculator,
-1060 host assertions, 58 honest hardware SKIPs, 22 app-gate canaries).
+(21 apps, 680 host assertions, 47 honest hardware SKIPs, 35 app-gate canaries).
 The visual proof gates — `tools/make_web_screenshots.py --check` and
 `tools/visual_proof_gate.py --check` / `--self-test` — check the DOS-presentation
 proof PNGs (box borders, palette, ink bands, distinct signatures, red canaries).

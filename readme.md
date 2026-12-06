@@ -130,8 +130,8 @@ python tools/make_web_screenshots.py --check  # verify the committed DOS proofs
 python tools/make_webapp_proof.py --update    # DOS feature + form proofs (--check / --self-test too)
 python tools/visual_proof_gate.py --check     # DOS palette, box borders, ink bands, distinct signatures
 python tools/visual_proof_gate.py --self-test # 9 canaries: blank/blue/palette/border/tofu/duplicate + clean control
-python tools/host_browser_gate.py --check     # real renderer on wiki + 4 DOS + 10 common (836 assertions)
-python tools/host_browser_gate.py --self-test # 105 red canaries, no board
+python tools/host_browser_gate.py --check     # real renderer on wiki + 4 DOS + 10 common (1003 assertions)
+python tools/host_browser_gate.py --self-test # 111 red canaries, no board
 ```
 
 These gates open no serial port and are **pre-gates only** — never hardware
@@ -226,9 +226,9 @@ host gates are wired into CI for this candidate. See
 - **TUI:** one double-buffered cell frame with dirty-rect diff, plus
   focus/layout/scroll/route and `draw run`/`draw sprite`; modal picker,
   progress, extended form and a suspendable session stack.
-- **Verification:** host gates for batch, webapp, gfx, tui, modal **and all 37
-  reference apps** (`tools/host_apps_gate.py --check`: 37 apps,
-  1060 host assertions, 58 hardware surfaces honestly SKIP, 22 red canaries),
+- **Verification:** host gates for batch, webapp, gfx, tui, modal **and the
+  consolidated 21 reference apps** (`tools/host_apps_gate.py --check`: 21 apps,
+  680 host assertions, 47 hardware surfaces honestly SKIP, 35 red canaries),
   plus false-green hardening and labelled screenshot proofs. The new
   `[M-RICH-*]` transcript lines require a **board rebaseline of
   `tools/appdiff/baseline/*.transcript.txt`**; no hardware parity is claimed
@@ -254,16 +254,20 @@ host gates are wired into CI for this candidate. See
   today panel, and the CONTACTS/TASKS/TODAY apps.
 - **Spreadsheet and calculator.** A1 references and bounded recalculation
   through the one `calc` evaluator, plus the SHEET and CALC apps.
+- **App suite consolidation.** The reference app suite was consolidated from 40
+  to 21 apps (deprecated apps migrated); `tools/host_app_coverage_gate.py
+  --check` asserts every gated app has a suite driver, a dogfood path, a
+  rendered proof or an explicit non-headless reason, and a `docs/apps.md` entry.
 - **QuickJS on the host.** A pure engine tier runs real scripts, click handlers,
   repeating timers and canvas rasterization in CI.
 - **Platform hardening.** MCP sends one Bearer header through the existing
   networking seam; extended power-wake and USB MSC host checks are board-free,
   with physical USB attach an explicit SKIP. CAS/ZIP/math stubs are implemented
   or report an honest "not implemented".
-- **Verification.** `tools/host_all_gates.py` runs **77 gates / 36 canaries**;
-  `green_guard.py --strict` reports **851 tests, 0 errors, 0 warnings**; the host
-  Unity lane has **383 cases**; the app proof gate covers **37 apps / 1060 host
-  assertions / 58 honest SKIPs**. All are board-free pre-gates; no hardware
+- **Verification.** `tools/host_all_gates.py` runs **87 gates / 41 canaries**;
+  `green_guard.py --strict` reports **861 tests, 0 errors, 0 warnings**; the host
+  Unity lane has **393 cases**; the app proof gate covers **21 apps / 680 host
+  assertions / 47 honest SKIPs**. All are board-free pre-gates; no hardware
   sign-off is claimed.
 
 **Visual redesign (in progress, board-free).** Alongside v1.6.0, the reference
@@ -643,9 +647,9 @@ dashboard, files, screenshot, PIM, apps, shell, plan, settings), SDFX
 push/pull, a screenshot preview verified by PNG SHA-256/size, stale
 `image.json` recovery and credentials in Windows Credential Manager. Run the
 board-free gate with `python tools/p4sync_gate.py --check` (51 checks;
-`--self-test` runs 18 red canaries); `--mock` needs no board and no pyserial.
-The dedicated guide with capabilities, CLI examples and **screenshots of all
-nine GUI pages** is [`p4sync.md`](p4sync.md). The downloadable Windows binary
+`--self-test` runs 22 red canaries); `--mock` needs no board and no pyserial.
+The dedicated guide with capabilities, CLI examples and **screenshots of the
+GUI pages** is [`p4sync.md`](p4sync.md). The downloadable Windows binary
 is built by `python tools/make_release.py p4sync`. Lower-level details are in
 [`tools/p4sync/README.md`](tools/p4sync/README.md) and
 [`apps/p4sync_gui/README.md`](apps/p4sync_gui/README.md). A mock pass is a
@@ -878,11 +882,13 @@ of truth is `sdkconfig.defaults`). Adding a board is documented in
 - **Host pre-gates (no board, CI-enforced):** `python tools/host_gen_runner.py
   --check`, `python tools/host_unit_run.py --static/--build`,
   `python tools/host_batch_run.py --check`, `python tools/host_webapp_gate.py
-  --check`, `python tools/host_browser_gate.py --check` (real renderer, 15
-  fixtures), `python tools/host_tui_gate.py --check`,
+  --check`, `python tools/host_browser_gate.py --check` (real renderer, 18
+  fixtures), `python tools/host_browser_app_gate.py --check` (15 wiring checks),
+  `python tools/host_tui_gate.py --check`,
   `python tools/host_modal_gate.py --check`, `python tools/gfx_toolkit_test.py
-  --host`, `python tools/host_apps_gate.py --check` (37 apps incl. the flagship and spreadsheet/calculator),
-  `python tools/p4sync_gate.py --check` / `--self-test` (51 checks, 18 canaries;
+  --host`, `python tools/host_apps_gate.py --check` (21 apps, consolidated),
+  `python tools/host_app_coverage_gate.py --check` (21 apps / 14 rendered proofs),
+  `python tools/p4sync_gate.py --check` / `--self-test` (51 checks, 22 canaries;
   the Windows GUI build/tests run on a `windows-latest` job),
   the new v1.6.0 subsystem gates `python tools/host_os_gate.py --check`,
   `host_power_gate.py --check`, `host_audio_gate.py --check`,
@@ -891,7 +897,7 @@ of truth is `sdkconfig.defaults`). Adding a board is documented in
   `gallery_audit.py`, `gallery_audit_selftest.py`) and the visual proof gates
   (`python tools/make_web_screenshots.py --check`,
   `python tools/visual_proof_gate.py --check` / `--self-test`).
-  `python tools/host_all_gates.py` runs 77 gates / 36 canaries; a pass is never
+  `python tools/host_all_gates.py` runs 87 gates / 41 canaries; a pass is never
   hardware sign-off (`harness.md` §0/§2.2); the app transcript goldens await a
   board rebaseline.
 

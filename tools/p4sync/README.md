@@ -205,7 +205,7 @@ CI-friendly (PowerShell; explicit file list because `*.py` is not expanded by
 ```powershell
 python -m py_compile tools/p4sync/__init__.py tools/p4sync/__main__.py tools/p4sync/bridge.py tools/p4sync/client.py tools/p4sync/protocol.py tools/p4sync_gate.py
 python tools/p4sync_gate.py --check       # 51 checks: real bridge subprocess, fakes, CLI smokes
-python tools/p4sync_gate.py --self-test   # 18 red canaries, no bridge subprocess
+python tools/p4sync_gate.py --self-test   # 22 red canaries, no bridge subprocess
 python tools/p4sync_gate.py --parity      # 65 checks: firmware caps/features vs the host registry
 python tools/p4sync_release_gate.py --check     # release bundle consistency (needs the release/ zip)
 python tools/p4sync_release_gate.py --self-test # red canaries for the release manifest

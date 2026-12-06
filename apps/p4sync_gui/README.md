@@ -57,7 +57,7 @@ clear error rather than inventing data.
 
 ```powershell
 dotnet run --project apps/p4sync_gui/tests/P4SyncBridge.Tests
-# 20 assertions: response/error/progress/log frames, request serialisation,
+# 22 assertions: response/error/progress/log frames, request serialisation,
 # devices/status/plan/screenshot/shell/verify/pkg/full-image projections,
 # strict limit.screenshot, screenshot sha256/size/malformed-base64 metadata,
 # stale/rejected full-image flags, proto-mismatch refusal, invalid JSON,

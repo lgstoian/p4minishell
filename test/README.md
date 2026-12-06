@@ -5,17 +5,17 @@ the Unity framework (included in ESP-IDF) and run in two places:
 
 - **On the P4 target** - the authoritative run (`tools/unit_run.py COM3 COM6`).
 - **On the host** - a hardware-free pre-gate that compiles the real interpreter
-  (`test/host/`, ESP-IDF `linux` target, 383 cases). See `harness.md` 2.2 and
+  (`test/host/`, ESP-IDF `linux` target, 393 cases). See `harness.md` 2.2 and
   section "Host suite" below.
 
 Last recorded hardware baseline (v1.4.3): **699 tests, 0 failures, 2 ignored**
 on COM3 and COM6 (before the new trap/native-payload cases). The host lane has
-**383 generated cases** awaiting its next green run; the previously recorded
+**393 generated cases** awaiting its next green run; the previously recorded
 285/285 run predates the interpreter-in-host expansion. The current static
-case count is **851** (what `tools/green_guard.py` sees in
+case count is **861** (what `tools/green_guard.py` sees in
 `test/main/test_*.c`: `RUN_TEST` registrations + self-registering `TEST_CASE`s,
 including the v1.6 native-payload/loader, gfx toolkit, TUI frame/widget, modal
-and HTML/JS cases), and the generated host runner expects **383** cases
+and HTML/JS cases), and the generated host runner expects **393** cases
 (`tools/host_test_manifest.json`, up from 345). Refresh the hardware and host
 run counts with `tools/unit_run.py` and `tools/host_unit_run.py` before quoting
 them as verified; the difference between the static target count and a
@@ -143,7 +143,7 @@ python ..\tools\unit_run.py COM3 COM6
 
 The same sources also build natively with ESP-IDF's preview `linux` target
 (`test/host/`), so the pure-logic cases run on the host and in CI without a
-board. Coverage today is **383 generated cases** (manifest count; refresh with
+board. Coverage today is **393 generated cases** (manifest count; refresh with
 `tools/host_unit_run.py`) - the leaf components with no
 board dependency (`ansi`, `json`, `markdown`/`html`, `gfx`, `filetype`), the
 hardware-free halves of the shell (`shell_core.c` for text/scanning/history/
@@ -193,23 +193,27 @@ serial port:
   `components/modal/modal_args.c` for focus/progress/session transitions.
 - `tools/gfx_toolkit_test.py --host` checks the exact RGB565 constants shared
   with `test/main/test_gfx.c` and the verb coverage of `GFXAA.BAT`.
-- `tools/host_apps_gate.py --check` drives all **37 reference apps** (the
-  enriched set plus the flagship showcase and the v1.7 SHEET/CALC/CONTACTS/
-  TASKS/TODAY/RICH apps) through the same real interpreter ELF as the
-  batch gate: **1060 host assertions PASS, 58 hardware surfaces honestly SKIP
-  (gfx/TUI/modal/webapp/native, reason named) and 22 red-canary checks**. The `[M-RICH-*]` markers are additive;
+- `tools/host_apps_gate.py --check` drives all **21 reference apps** (the
+  consolidated suite, 40 → 21 with the deprecated apps migrated) through the
+  same real interpreter ELF as the
+  batch gate: **680 host assertions PASS, 47 hardware surfaces honestly SKIP
+  (gfx/TUI/modal/webapp/native, reason named) and 35 red-canary checks**. The `[M-RICH-*]` markers are additive;
   pre-existing `[M-*]` markers are unchanged. The new transcript lines mean
   `tools/appdiff/baseline/*.transcript.txt` goldens need a board rebaseline.
+- `tools/host_app_coverage_gate.py --check` is the coverage gate: for every
+  gated app it asserts a `tools/suites/*.py` driver, a dynamic dogfood path, a
+  rendered proof or an explicit `NON_HEADLESS` reason, and a `docs/apps.md`
+  entry (21 apps / 14 rendered proofs / 7 documented non-headless, 7 canaries).
 - `tools/make_native_payload.py check|selftest` verifies the signed test
   envelope in `tools/host/fixtures/native/` with a throwaway key; no bytes are
   mapped or executed, and the key is never installed on a board.
-- `tools/p4sync_gate.py --check` / `--self-test` — P4Sync's **board-free**
-  CLI/bridge gate (51 checks, 18 red canaries). It runs the real
+- `tools/p4sync_gate.py --check` / `--self-test` / `--parity` — P4Sync's **board-free**
+  CLI/bridge gate (51 checks, 22 red canaries, 65 parity checks). It runs the real
   `bridge.py --mock` subprocess and the shipped CLI composition over the
   **existing** `p4test`/`sdbridge`/`pim_sync` harness (JSON contract, marker
   and CRC framing, incremental plan, screenshot PNG proof and stale-manifest
   recovery). No serial port, no firmware build and no board. The companion
-  WPF GUI in `apps/p4sync_gui/` builds and runs 20 console assertions on a
+  WPF GUI in `apps/p4sync_gui/` builds and runs 22 console assertions on a
   `windows-latest` CI job with no NuGet packages. It is a pre-gate, never
   hardware sign-off (`harness.md` §0/§2.2). See
   [`tools/p4sync/README.md`](../tools/p4sync/README.md) and
@@ -227,14 +231,15 @@ serial port:
   and a duplicate page, with a clean frame that must be accepted. The
   `host_webapp_gate.py` and `host_apps_gate.py` suites above also gained DOS
   visual-structure assertions over their parsed rows.
-- `tools/host_browser_gate.py --check` executes the real renderer on 15 HTML
+- `tools/host_browser_gate.py --check` executes the real renderer on 18 HTML
   fixtures (the ESP32 wiki first-screen proof, the four DOS pages and the ten
-  common-webpage pages): 836 assertions and 20 labelled STATIC wiring checks;
-  `--self-test` runs 105 red canaries. The wiki PNG is the first 25 rows of a
+  common-webpage pages): 1003 assertions and 27 labelled STATIC wiring checks;
+  `--self-test` runs 111 red canaries. The wiki PNG is the first 25 rows of a
   saved fixture, not live HTTPS or the 2000-row device page. Live input and
-  glass taps remain DEVICE-ONLY.
-  `python tools/host_all_gates.py` now reports **77 gates, 36 canaries**
-  (`browser`/`browser_canary`, `visual`/`visual_canary`,
+  glass taps remain DEVICE-ONLY. `tools/host_browser_app_gate.py --check` adds
+  the browser app scene + 15 wiring checks (9 canaries).
+  `python tools/host_all_gates.py` now reports **87 gates, 41 canaries**
+  (`browser`/`browser_canary`, `browser_app`, `visual`/`visual_canary`,
   `p4sync`/`p4sync_canary` and the new `os`/`power`/`audio`/`video`/
   `engine3d` gates plus their canaries included).
 

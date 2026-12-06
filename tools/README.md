@@ -135,7 +135,8 @@ These are the host-side systems behind [`AGENTS.md`](../AGENTS.md),
 - `p4sync_gate.py` — P4Sync bridge/CLI **board-free gate, never hardware
   sign-off**: `--check` drives the real `bridge.py --mock` subprocess (51
   checks over the JSON contract, marker/framing, incremental plan and the
-  shipped CLI composition) and `--self-test` runs 18 red canaries. It opens no
+  shipped CLI composition), `--self-test` runs 22 red canaries and `--parity`
+  runs 65 firmware/host parity checks. It opens no
   serial port and adds no firmware; gate ids `p4sync`/`p4sync_canary` in
   `host_all_gates.py`. See [`p4sync/README.md`](p4sync/README.md) §4.
 - `host_os_gate.py` — v1.6 board-free **`os` facade pre-gate, never hardware
@@ -166,7 +167,7 @@ These are the host-side systems behind [`AGENTS.md`](../AGENTS.md),
   58 assertions over the Q16 math and one `gfx_surface` raster path;
   `--self-test` runs 16 red canaries. Gate ids `engine3d`/`engine3d_canary`.
 
-`python tools/host_all_gates.py` now runs **77 gates / 36 canaries**; a pass is
+`python tools/host_all_gates.py` now runs **87 gates / 41 canaries**; a pass is
 a board-free pre-gate only, never hardware sign-off (`harness.md` §0/§2.2).
 
 The p4test runner also treats a zero-assertion `Checklist`/`SuiteResult` as a
@@ -356,7 +357,7 @@ holder per port.
   host subset of the same Unity sources on ESP-IDF's `linux` target, parses the
   same summaries, and (with `--static`) enforces `host_test_manifest.json`:
   every `test_*.c` included or excluded-with-reason, and the case count
-  regenerated (383 cases in the v1.7 tree). The lane compiles the **real**
+  regenerated (393 cases in the v1.7 tree). The lane compiles the **real**
   batch interpreter (`batch.c`, `batch_trap.c`, `batch_dim.c`, `batch_str.c`,
   `batch_map.c`, `error_strings.c`), not a second implementation;
   `test/host/main/host_batch_bridge.c` supplies the firmware/board symbols it
@@ -387,8 +388,8 @@ holder per port.
   fixtures — `wiki_esp32.html` (H1, infobox, bright-cyan `Espressif Systems`
   anchor, `240 MHz`, both image outcomes), the four DOS showcase pages and the
   ten common-webpage pages.
-  `--check` asserts 836 exact renderer baselines plus 20 labelled STATIC
-  wiring checks; `--self-test` runs 105 red canaries; `--renderer PATH` overrides
+  `--check` asserts 1003 exact renderer baselines plus 27 labelled STATIC
+  wiring checks; `--self-test` runs 111 red canaries; `--renderer PATH` overrides
   the ELF. The wiki PNG is a first-25-rows host proof, not live HTTPS or the
   full 2000-row device page; live input and glass taps are DEVICE-ONLY. Gate ids
   `browser`/`browser_canary` in `host_all_gates.py`. See `harness.md` §2.2 and
@@ -438,7 +439,7 @@ holder per port.
   exact baselines in `baseline/`). Every app carries an additive `[M-RICH-*]`
   block; all pre-existing `[M-*]` markers are preserved. Current result:
   **21 apps, 680 host assertions PASS, 47 hardware-dependent surfaces SKIP
-  with a named reason (gfx/TUI/modal/webapp/native — never faked), 22 canaries**.
+  with a named reason (gfx/TUI/modal/webapp/native — never faked), 35 canaries**.
   The DOS-redesign pass adds per-app screen-structure assertions (panel/header
   counts, box-border rows and colour runs where available) and distinctness
   across apps; hardware surfaces still SKIP honestly. `--check` (default),
@@ -446,6 +447,14 @@ holder per port.
   hardware sign-off. Because the new markers intentionally change app
   transcripts, `tools/appdiff/baseline/*.transcript.txt` goldens **must be
   regenerated on a board** before hardware transcript parity can pass.
+- `host_app_coverage_gate.py` — the coverage gate for the consolidated app
+  suite: for every app in `host_apps_gate.py` it asserts a `tools/suites/*.py`
+  driver, a dynamic dogfood path (`launch /list`), a rendered proof or an
+  explicit `NON_HEADLESS` reason, and a `docs/apps.md` entry (21 apps / 14
+  rendered proofs / 7 documented non-headless, 7 canaries). Board-free
+  pre-gate only.
+- `host_browser_app_gate.py` — the browser app scene plus 15 static wiring
+  checks (9 canaries); board-free pre-gate only.
 - **App identity proofs** — `gallery_audit.py` plus `gallery_audit_selftest.py`
   (red canary) reject a shell screenshot published as an app image, and
   `appdiff.py` gates app transcript parity (pending the v1.7 board rebaseline

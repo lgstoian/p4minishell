@@ -87,12 +87,13 @@ signed native payload now has ONE loader path (`components/nativeexec`, launched
 only by a `.bat` shim through `natrun`); the gfx toolkit gained AA/gradient/
 atlas/composite; batch gained `func`/`return <expr>`/`%RESULT%`, `for /K`,
 `trap /on`, `str /rev|count|pad` and `map /values|incr`; HTML5/CSS/JS, the TUI
-cell frame and the modal runtime gained additive surfaces; all 37 reference
-apps emit additive `[M-RICH-*]` markers (pre-existing `[M-*]` preserved); and
+cell frame and the modal runtime gained additive surfaces; all 21 reference
+apps (the consolidated suite, 40 → 21 with the deprecated apps migrated) emit
+additive `[M-RICH-*]` markers (pre-existing `[M-*]` preserved); and
 the host gate set now covers batch, webapp, gfx, tui, modal and apps. An
 in-progress visual redesign gives those apps distinct DOS dashboards and
 renders the HTML fixtures to labelled DOS-style host proof screenshots
-(`changelog.md` `[Unreleased]`). Everything is host/static
+(`changelog.md` `[v1.7.0]`). Everything is host/static
 verified only — the on-board suites remain the authority (`harness.md` §0/§2.2).
 See [`changelog.md`](changelog.md) §v1.7.0 and [`architecture.md`](architecture.md)
 ADR-15..17.

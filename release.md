@@ -78,21 +78,24 @@ last campaign:
    python tools/gallery_audit_selftest.py  # red canary for that identity gate
    python tools/host_batch_run.py --check
    python tools/host_webapp_gate.py --check
+   python tools/host_browser_gate.py --check     # real renderer: 18 fixtures / 1003 assertions / 27 wiring
+   python tools/host_browser_app_gate.py --check # browser app scene + 15 wiring checks
    python tools/host_tui_gate.py --check
    python tools/host_modal_gate.py --check
    python tools/gfx_toolkit_test.py --host
-   python tools/host_apps_gate.py --check  # 37 apps (incl. flagship), 1060 host assertions, 58 SKIPs, 22 canaries
+   python tools/host_apps_gate.py --check  # 21 apps, 680 host assertions, 47 SKIPs, 35 canaries
+   python tools/host_app_coverage_gate.py --check # 21 apps / 14 rendered proofs / 7 non-headless
    python tools/make_web_screenshots.py --check  # DOS web proof PNGs
    python tools/visual_proof_gate.py --check     # palette/box borders/ink/signatures
    python tools/visual_proof_gate.py --self-test # red canaries
    python tools/p4sync_gate.py --check           # P4Sync CLI/bridge: 51 checks, no board
-   python tools/p4sync_gate.py --self-test       # 18 P4Sync red canaries
+   python tools/p4sync_gate.py --self-test       # 22 P4Sync red canaries
    python tools/host_os_gate.py --check          # os facade: 14 cases / 144 checks, +4 canaries
    python tools/host_power_gate.py --check       # power/sleep: 300 checks, 4 profiles, +10 canaries
    python tools/host_audio_gate.py --check       # audio engine: 179 checks, +23 canaries
    python tools/host_video_gate.py --check       # video/EPUB/archive: 18 assertions, +15 canaries
    python tools/host_engine3d_gate.py --check    # 3D engine: 4 fixtures / 58 assertions, +16 canaries
-   python tools/host_all_gates.py                # 77 gates / 36 canaries, board-free
+   python tools/host_all_gates.py                # 87 gates / 41 canaries, board-free
    ```
 
    These v1.6 host gates and the visual proof gates compile or drive shipped
@@ -159,9 +162,9 @@ a raw serial port.
 |---|------|---------|----------------|
 | 0 | Static gates | `python tools/p4test_run.py --static` | green guard + comment index + breadcrumbs all OK |
 | 0b | Host unit lane (pre-gate) | `python3 tools/host_gen_runner.py --check && python3 tools/host_unit_run.py --static && python3 tools/host_unit_run.py --build` | up to date, manifest OK, 0 failures. Needs Linux/WSL2; **never** a substitute for step 2 |
-| 0c | v1.7 host gates + app/browser/visual pre-gates | `python tools/host_batch_run.py --check`, `host_webapp_gate.py --check`, `host_browser_gate.py --check`, `host_tui_gate.py --check`, `host_modal_gate.py --check`, `gfx_toolkit_test.py --host`, `host_apps_gate.py --check`, `host_all_gates.py` (incl. `browser`/`browser_canary`, `visual`/`visual_canary`) | 37 apps (incl. flagship), 1060 host assertions PASS, 58 honest SKIPs; `host_all_gates.py` 77 gates (36 canaries, incl. `p4sync`, `os`, `power`, `audio`, `video`, `engine3d`, `lufa` and their canaries); webapp gate 19 fixtures / 1040 assertions, browser gate 15 fixtures / 836 assertions; no serial port, no hardware sign-off |
+| 0c | v1.7 host gates + app/browser/visual pre-gates | `python tools/host_batch_run.py --check`, `host_webapp_gate.py --check`, `host_browser_gate.py --check`, `host_browser_app_gate.py --check`, `host_tui_gate.py --check`, `host_modal_gate.py --check`, `gfx_toolkit_test.py --host`, `host_apps_gate.py --check`, `host_app_coverage_gate.py --check`, `host_all_gates.py` (incl. `browser`/`browser_canary`, `visual`/`visual_canary`) | 21 apps, 680 host assertions PASS, 47 honest SKIPs; `host_all_gates.py` 87 gates (41 canaries, incl. `p4sync`, `os`, `power`, `audio`, `video`, `engine3d`, `lufa` and their canaries); webapp gate 19 fixtures / 1040 assertions, browser gate 18 fixtures / 1003 assertions; no serial port, no hardware sign-off |
 | 0d | Visual proof gates (pre-gate) | `python tools/make_web_screenshots.py --check`, `python tools/visual_proof_gate.py --check`, `python tools/visual_proof_gate.py --self-test` | DOS palette, CP437 box borders, ink bands, distinct screen signatures, red canaries all pass; host proofs only, no device capture or hardware sign-off |
-| 0e | P4Sync CLI/bridge + GUI (pre-gate) | `python tools/p4sync_gate.py --check`, `python tools/p4sync_gate.py --self-test`; on Windows `dotnet build apps/p4sync_gui/P4SyncGui.sln -c Release` and `dotnet run --project apps/p4sync_gui/tests/P4SyncBridge.Tests` | 51 bridge/CLI checks + 18 red canaries; GUI build 0 warnings/0 errors, 20 console assertions; no serial port, no board, no firmware change |
+| 0e | P4Sync CLI/bridge + GUI (pre-gate) | `python tools/p4sync_gate.py --check`, `python tools/p4sync_gate.py --self-test`, `python tools/p4sync_gate.py --parity`; on Windows `dotnet build apps/p4sync_gui/P4SyncGui.sln -c Release` and `dotnet run --project apps/p4sync_gui/tests/P4SyncBridge.Tests` | 51 bridge/CLI checks + 22 red canaries + 65 parity checks; GUI build 0 warnings/0 errors, 22 console assertions; no serial port, no board, no firmware change |
 | 1 | Static checks | `python -m compileall tools apps` | no errors |
 | 2 | On-target unit tests | `python tools/unit_run.py COM3 COM6` | `=== All tests completed ===`, 0 failures on both; **refresh `test/README.md` count** |
 | 3 | Hardware suites | `python tools/p4test_run.py --boards COM3,COM6 --tier full --fail-fast --retry 1` | merged PASS table (both boards) + no board differential |
@@ -389,11 +392,11 @@ Release is ready when **all** boxes below are true:
       section updated; `bugs.md` header current.
 - [ ] Zero build warnings on both boards (firmware + `test/`).
 - [ ] Unit suite green on both boards; `test/README.md` count refreshed.
-- [ ] v1.7 host gates green: `host_all_gates.py` **77 gates, 36 canaries**
-      (batch/webapp/browser/tui/modal/gfx/apps/p4sync **plus** `os`, `power`,
-      `audio`, `video`, `engine3d` and their canaries; 37 apps incl. the
-      flagship; GUI build + 20 console assertions on Windows).
-      `green_guard.py --strict` **851 tests, 0 errors, 0 warnings**;
+- [ ] v1.7 host gates green: `host_all_gates.py` **87 gates, 41 canaries**
+      (batch/webapp/browser/browser-app/tui/modal/gfx/apps/app-coverage/p4sync **plus** `os`, `power`,
+      `audio`, `video`, `engine3d` and their canaries; 21 apps incl. the
+      flagship; GUI build + 22 console assertions on Windows).
+      `green_guard.py --strict` **861 tests, 0 errors, 0 warnings**;
       `comment_index.py` / `breadcrumbs.py` 0 errors. All are board-free
       pre-gates, not hardware sign-off.
 - [x] **v1.6.0 historical hardware record (not v1.7 sign-off):** on-board Unity green on both

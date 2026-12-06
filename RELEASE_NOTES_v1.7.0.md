@@ -57,14 +57,16 @@ session.
 ## Verification so far (board-free)
 
 - `python tools/config_yaml_gate.py --check` / `--self-test`: PASS.
-- `python tools/green_guard.py --strict`: 851 tests, 0 errors, 0 warnings;
+- `python tools/green_guard.py --strict`: 861 tests, 0 errors, 0 warnings;
   `--self-test`: PASS (17 canaries).
 - `python tools/gfx_toolkit_test.py --host` / `--self-test`: PASS
-  (rich-gfx compiled real-code harness, 48 canaries).
+  (rich-gfx compiled real-code harness, 59 canaries).
 - `python tools/host_webapp_gate.py --check`: 19 fixtures / 1040 assertions;
   `--self-test`: 37 canaries.
-- `python tools/host_browser_gate.py --check`: 15 real-render fixtures /
-  836 assertions / 20 static wiring checks; `--self-test`: 105 canaries.
+- `python tools/host_browser_gate.py --check`: 18 real-render fixtures /
+  1003 assertions / 27 static wiring checks; `--self-test`: 111 canaries.
+- `python tools/host_browser_app_gate.py --check`: browser app scene + 15
+  wiring checks; `--self-test`: 9 canaries.
 - `python tools/host_browser_verdict_gate.py --check` / `--self-test`: PASS
   (12 lines x 2 opens, 6 canaries; compiles the real header with `-Werror`).
 - `python tools/make_web_screenshots.py --check`: 12/12 PNGs;
@@ -76,11 +78,12 @@ session.
   `host_spreadsheet_gate`: 70 assertions / 15 canaries.
 - `python tools/host_stubs_gate.py --check` / `--self-test`: 156 checks /
   5 canaries.
-- `python tools/host_apps_gate.py --check`: 37 apps / 1060 assertions /
-  58 honest SKIPs.
-- \python tools/host_all_gates.py\: **77 gates, 0 failures, 36 canaries**.
-- ESP-IDF 5.5.6: clean firmware/test builds for jc1060p470c and m5stack_tab5, host Unity 383/0/0, managed patches verified present after component-manager refresh. Three benign Kconfig warnings remain in vendored esp_hosted (choice without prompt); no project-code warnings.
-- Host Unity lane rebuilt under IDF 5.5.5 (CI uses 5.5.6): **383 tests,
+- `python tools/host_apps_gate.py --check`: 21 apps / 680 assertions /
+  47 honest SKIPs; `host_app_coverage_gate.py --check`: 21 apps / 14 rendered
+  proofs / 7 documented non-headless.
+- \python tools/host_all_gates.py\: **87 gates, 0 failures, 41 canaries**.
+- ESP-IDF 5.5.6: clean firmware/test builds for jc1060p470c and m5stack_tab5, host Unity 393/0/0, managed patches verified present after component-manager refresh. Three benign Kconfig warnings remain in vendored esp_hosted (choice without prompt); no project-code warnings.
+- Host Unity lane rebuilt under IDF 5.5.5 (CI uses 5.5.6): **393 tests,
   0 failures, 0 ignored**, zero compiler warnings.
 - `python tools/gallery_audit.py` + selftest, `harness/verify.py`: PASS.
 - Host gates added to CI: config YAML, green-guard, browser, browser verdict,
