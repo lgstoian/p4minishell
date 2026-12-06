@@ -19,6 +19,10 @@ Exit code is non-zero on a failed case, a missing completion marker, a case
 count that disagrees with tools/host_test_manifest.json, or a static-gate
 finding.
 
+``--static`` fails closed: the case-count check is a real assertion, so a
+missing or non-executable host ELF is reported as a failure instead of being
+silently skipped (a fresh checkout must build first, or the gate is red).
+
 The build needs a POSIX host (Linux, macOS or WSL2) with ESP-IDF v5.5.6
 sourced, because the "linux" target is a preview host target.
 """
@@ -136,17 +140,30 @@ def static_checks() -> int:
         if not str(reason).strip():
             problems.append("exclusion has no reason: %s" % f)
 
-    if os.path.isfile(ELF) and man.get("expected_cases"):
-        got = run_elf(False)
-        if got:
-            m = [x for x in (SUMMARY.search(l) for l in got[1].splitlines())
-                 if x]
-            total = sum(int(x.group(1)) for x in m)
-            want = int(man["expected_cases"])
-            if total != want:
-                problems.append("case count drifted: manifest %d, run %d "
-                                "(update test/host/main/CMakeLists.txt and "
-                                "host_main.c together)" % (want, total))
+    if man.get("expected_cases"):
+        # Fail closed: a skipped case-count check is a false green. If the ELF
+        # is absent (fresh checkout) or cannot be executed here (POSIX binary
+        # on a non-POSIX host), say so and fail rather than printing OK.
+        if not os.path.isfile(ELF):
+            problems.append(
+                "case count not checked: %s is missing; build it first with "
+                "'python tools/host_unit_run.py --build'" % ELF)
+        else:
+            got = run_elf(False)
+            if got is None:
+                problems.append(
+                    "case count not checked: %s could not be executed here; "
+                    "the host lane builds a POSIX binary - run from Linux, "
+                    "macOS or WSL2" % ELF)
+            else:
+                m = [x for x in (SUMMARY.search(l)
+                                 for l in got[1].splitlines()) if x]
+                total = sum(int(x.group(1)) for x in m)
+                want = int(man["expected_cases"])
+                if total != want:
+                    problems.append("case count drifted: manifest %d, run %d "
+                                    "(update test/host/main/CMakeLists.txt and "
+                                    "host_main.c together)" % (want, total))
 
     for p in problems:
         print("HOST STATIC FAIL: " + p)

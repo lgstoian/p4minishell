@@ -58,12 +58,37 @@ jobs:
           path: release/esp32c6_hosted_slave-*.bin
           if-no-files-found: error
 
+  # Board-free pre-gate: the merged host gate ladder plus the strict false-green
+  # guard, run before any release artifact is packaged. It builds the host ELF
+  # and one firmware image (the latter only to give fw_tu_syntax its compile
+  # database). A pass is never hardware sign-off (harness.md §0/§2.2).
+  host-gates:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host gate dependencies
+        run: |
+          . $IDF_PATH/export.sh
+          python3 -m pip install -q Pillow numpy pyserial PyYAML
+      - name: Build host unit suite + one firmware image
+        run: |
+          . $IDF_PATH/export.sh
+          apt-get update -qq && apt-get install -y -qq libbsd-dev
+          python3 tools/host_unit_run.py --build
+          idf.py -DP4_BOARD=jc1060p470c build
+      - name: Run the merged board-free gate ladder
+        run: |
+          . $IDF_PATH/export.sh
+          python3 tools/host_all_gates.py --jobs 4
+          python3 tools/green_guard.py --strict
+
   # Package the standalone P4Sync bundle, re-run the contract gates, and upload
   # every release artifact. The release gate opens the bundle and verifies the
   # embedded bridge/GUI hashes against the shipped sources.
   package:
     runs-on: windows-latest
-    needs: [firmware, c6]
+    needs: [firmware, c6, host-gates]
     steps:
       - uses: actions/checkout@v4
       - name: Download firmware artifacts

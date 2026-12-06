@@ -20,24 +20,6 @@
       "comment": "batch_init() allocates the variable pool on the board; the host runner needs the same table for set/get/setlocal"
     }
   ],
-  "components": [
-    "strutil",
-    "json",
-    "ansi",
-    "gfx",
-    "p4heap",
-    "filetype",
-    "markdown",
-    "shell",
-    "header",
-    "font",
-    "clock",
-    "editor",
-    "storage",
-    "batch",
-    "nativepay",
-    "nativeexec"
-  ],
   "tests": [
     "test_ansi_format.c",
     "test_batch_expr.c",

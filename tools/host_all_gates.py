@@ -41,7 +41,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 PY = sys.executable
-RUN_TIMEOUT = 300
+RUN_TIMEOUT = 1800
 
 
 # ---------------------------------------------------------------------------
@@ -175,6 +175,13 @@ GATES: Tuple[Gate, ...] = (
     Gate("config_yaml_canary", "config YAML gate canary",
          ("config_yaml_gate.py", "--self-test"), "selftest",
          "broken indentation, duplicate keys, version mismatch and stale UA must fail"),
+    Gate("dep_lock", "dependencies.lock is portable",
+         ("dep_lock_gate.py", "--check"), "static",
+         "no absolute source.path for a vendored managed component; CI and a "
+         "fresh checkout must resolve the same components"),
+    Gate("dep_lock_canary", "dependency lock gate canary",
+         ("dep_lock_gate.py", "--self-test"), "selftest",
+         "absolute path detection, project-prefix detection, normalise"),
     Gate("verify", "harness/verify", ("harness", "verify.py"), "static",
          "aggregate static gates + harness marker self-check"),
     Gate("gallery", "gallery identity", ("gallery_audit.py",), "static"),

@@ -60,20 +60,22 @@ jobs:
           idf.py -DP4_BOARD=${{ matrix.board }} build
 
   # Hardware-free pre-gate: the pure-logic Unity cases on ESP-IDF's "linux"
-  # target. It compiles the same test/main sources as the on-target app and
-  # runs them natively, so a logic regression is caught on every PR without a
-  # board. This is NOT hardware sign-off: harness.md §0 still governs, and the
-  # suites below remain the release gate.
+  # target, plus the ONE merged runner for every board-free gate
+  # (tools/host_all_gates.py). It compiles the same test/main sources as the
+  # on-target app and runs them natively, so a logic regression is caught on
+  # every PR without a board. This is NOT hardware sign-off: harness.md §0
+  # still governs, and the on-target suites remain the release gate.
   host-unit:
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.6
     steps:
       - uses: actions/checkout@v4
-      - name: Static gates for the host lane
+      - name: Install host gate dependencies
         run: |
           . $IDF_PATH/export.sh
-          python3 tools/host_gen_runner.py --check
-          python3 tools/host_unit_run.py --static
+          # The merged ladder includes the image-proof gates (Pillow/numpy),
+          # the YAML gates (PyYAML) and the P4Sync bridge (pyserial).
+          python3 -m pip install -q Pillow numpy pyserial PyYAML
       - name: Build host unit suite (native POSIX ELF)
         run: |
           . $IDF_PATH/export.sh
@@ -84,58 +86,22 @@ jobs:
       - name: Run host ELF (POSIX, no board)
         run: |
           . $IDF_PATH/export.sh
+          # The merged ladder's unity_static only checks the case count; this
+          # step is the one that fails on an actual test failure.
           python3 tools/host_unit_run.py --no-build
-      - name: Host batch and webapp pre-gates (no board)
+      - name: Build one firmware image (compile DB for the TU syntax gate)
         run: |
           . $IDF_PATH/export.sh
-          # The build above produces test/host/build/*.elf; point each gate
-          # at it explicitly (some gates auto-discover only build-* dirs).
-          python3 tools/host_batch_run.py --elf test/host/build/host_batch_run.elf --check
-          python3 tools/host_webapp_gate.py --renderer test/host/build/host_webapp_render.elf --check
-          python3 tools/host_browser_gate.py --renderer test/host/build/host_webapp_render.elf --check
-          python3 tools/host_browser_gate.py --self-test
-          python3 tools/host_browser_verdict_gate.py --check
-          python3 tools/host_browser_verdict_gate.py --self-test
-      - name: Host surface and app pre-gates (no board, v1.7)
+          # host_all_gates.py's fw_tu_syntax canary needs a compile_commands.json;
+          # build/ is its first default location. This builds, never flashes.
+          idf.py -DP4_BOARD=jc1060p470c build
+      - name: Run the merged board-free gate ladder
         run: |
           . $IDF_PATH/export.sh
-          # These compile/drive the shipped cores with a plain C compiler or
-          # the same real interpreter ELF. They open no serial port and are
-          # never hardware sign-off (harness.md 0 / 2.2).
-          python3 tools/host_tui_gate.py --check
-          python3 tools/host_modal_gate.py --check
-          python3 tools/gfx_toolkit_test.py --host
-          python3 tools/indexed_proof_gate.py --check
-          python3 tools/indexed_proof_gate.py --self-test
-          python3 tools/host_apps_gate.py --check
-          # v1.7 extended host gates (no board, no serial port).
-          python3 tools/host_js_gate.py --check
-          python3 tools/host_js_gate.py --self-test
-          python3 tools/host_mcp_gate.py --check
-          python3 tools/host_mcp_gate.py --self-test
-          python3 tools/host_power_ext_gate.py --check
-          python3 tools/host_power_ext_gate.py --self-test
-          python3 tools/host_usb_gate.py --check
-          python3 tools/host_usb_gate.py --self-test
-          python3 tools/host_pim_gate.py --check
-          python3 tools/host_pim_gate.py --self-test
-          python3 tools/host_spreadsheet_gate.py --check
-          python3 tools/host_spreadsheet_gate.py --self-test
-          python3 tools/host_stubs_gate.py --check
-          python3 tools/host_stubs_gate.py --self-test
-          python3 tools/host_native_api_gate.py --check
-          python3 tools/host_native_api_gate.py --self-test
-          python3 tools/host_storage_gate.py --check
-          python3 tools/host_storage_gate.py --self-test
-          python3 tools/host_gamepad_gate.py --check
-          python3 tools/host_gamepad_gate.py --self-test
-      - name: P4Sync bridge/CLI pre-gate (no board, no firmware)
-        run: |
-          . $IDF_PATH/export.sh
-          # P4Sync wraps the existing USB harness; --mock opens no serial
-          # port and needs no board or firmware build. 51 checks + 18 canaries.
-          python3 tools/p4sync_gate.py --check
-          python3 tools/p4sync_gate.py --self-test
+          # One runner for every registered board-free gate (--list), so CI can
+          # never lag behind a newly added gate. Board-free only: never hardware
+          # sign-off (harness.md §0/§2.2).
+          python3 tools/host_all_gates.py --jobs 4
 
   # Host-only desktop companion: the WPF GUI talks JSON lines to the P4Sync
   # bridge and never opens a port itself. No NuGet PackageReference (BCL + the

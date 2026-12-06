@@ -9,19 +9,28 @@ current run against it and exits non-zero on any difference, so an app rewrite
 cannot silently change behaviour.
 
 Only the batch-app *control flow* is under test here, so the transcript is the
-signal of record; screenshots are captured for review but not diffed.
+signal of record. The optional per-app golden frames (ADVENT/PICS/COMPANION)
+are local-only review artifacts: ``--update`` writes them under
+``tools/screenshots/appdiff/`` (git-ignored), never into the tracked
+``tools/appdiff/baseline/`` directory. A fresh checkout has no golden, so
+frame parity is an intentional no-op there; the ``ui targets`` geometry
+baseline still applies.
 
 ``ALL_APPS`` is the survivor launch-app set from ``apps/app_manifest.py`` (the
 shared APPLIB library is not a launch app). The drivers for the apps added by
 the 21-app consolidation are derived from each ``.BAT``'s own markers and have
 NOT been rebaselined on a board; a missing baseline is reported as MISSING, and
-the pre-v1.7 transcripts remain honestly STALE.
+the pre-v1.7 transcripts remain honestly STALE. ``--list`` exits non-zero on
+any stale/missing baseline, because a green report over an un-rebaselined
+transcript is a false green; the board-rebaseline workflow passes
+``--allow-stale`` to report without failing.
 
 Usage:
     python tools/appdiff.py COM3 --update     # capture baseline (current fw)
     python tools/appdiff.py COM3              # compare
     python tools/appdiff.py COM3 --only MOOD,PICS
     python tools/appdiff.py --list            # coverage + baseline state (no board)
+    python tools/appdiff.py --list --allow-stale   # report only; exit 0
 """
 from __future__ import annotations
 
@@ -39,7 +48,12 @@ from p4test.device import Device  # noqa: E402
 from p4test.screenshot import TOL_FRAME, diff_ratio, parse_bmp  # noqa: E402
 from p4test.session import P4Error  # noqa: E402
 
-BASE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "appdiff", "baseline")
+TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = os.path.join(TOOLS_DIR, "appdiff", "baseline")
+# Device frame captures are local-only. tools/screenshots/ is git-ignored, so
+# `--update` can never drop a board capture into the tracked baseline dir; the
+# committed baselines stay transcripts/targets/colour-runs only.
+LOCAL_FRAME_DIR = os.path.join(TOOLS_DIR, "screenshots", "appdiff")
 
 # The survivor reference apps (the launch apps in apps/app_manifest.py). APPLIB
 # is the shared gosub library, not a launch app, so it is deliberately absent.
@@ -130,8 +144,13 @@ def baseline_is_stale(text: str) -> bool:
     return BASELINE_V17_MARKER not in text
 
 
-def list_coverage() -> int:
-    """Print the app coverage and the state of every committed baseline."""
+def list_coverage(allow_stale: bool = False) -> int:
+    """Print the app coverage and the state of every committed baseline.
+
+    Exits non-zero when any baseline is stale or missing: a green ``--list``
+    over an un-rebaselined v1.7 transcript is a false green. The board
+    rebaseline workflow passes ``allow_stale=True`` to report without failing.
+    """
     gaps = driver_gaps()
     if gaps:
         print("appdiff: DRIVER COVERAGE GAP: %s" % ", ".join(gaps))
@@ -155,6 +174,15 @@ def list_coverage() -> int:
           "%d missing" % (len(ALL_APPS), stale, missing))
     print("note: a host run is never hardware sign-off (harness.md 0/2.2); a "
           "stale baseline must be rebaselined on a board.")
+    if stale or missing:
+        if allow_stale:
+            print("appdiff: --allow-stale: %d stale and %d missing baseline(s) "
+                  "reported but not fatal" % (stale, missing))
+            return 0
+        print("appdiff: FAIL - %d stale and %d missing baseline(s); rebaseline "
+              "on a board with 'python tools/appdiff.py <PORT> --update' "
+              "(or pass --allow-stale to report only)" % (stale, missing))
+        return 1
     return 0
 
 # Per-app dynamic lines: live game loops emit a variable number of frame/variable
@@ -343,21 +371,24 @@ def check_tui_structure(name: str, dev: Device, update: bool) -> None:
 
 
 def check_golden_frame(name: str, dev: Device, update: bool) -> None:
-    """Optional pixel parity against `<APP>.frame.bmp` via the shared Bmp model.
+    """Optional pixel parity against a local-only `<APP>.frame.bmp` golden.
 
+    The golden lives under `tools/screenshots/appdiff/` (git-ignored), so
+    `--update` never writes a device capture into the tracked baseline dir.
     With no golden file this is an intentional no-op: geometry parity stays
     with the `ui targets` baseline, which the transcript gate never drops.
     """
-    golden = os.path.join(BASE_DIR, name + ".frame.bmp")
+    golden = os.path.join(LOCAL_FRAME_DIR, name + ".frame.bmp")
     if not os.path.isfile(golden):
         return
     with open(golden, "rb") as fh:
         want = parse_bmp(fh.read())
     if update:
-        dev.screenshot(out_dir=BASE_DIR, name=name + ".frame", unwind=False)
+        dev.screenshot(out_dir=LOCAL_FRAME_DIR, name=name + ".frame", unwind=False)
         return
     try:
-        got = dev.screenshot(out_dir=BASE_DIR, name=name + ".frame", unwind=False)
+        got = dev.screenshot(out_dir=LOCAL_FRAME_DIR, name=name + ".frame",
+                             unwind=False)
     except P4Error as exc:
         STRUCT_ERRORS.append("%s: golden frame capture failed: %s" % (name, exc))
         return
@@ -550,16 +581,22 @@ def main() -> int:
             pass
     ap = argparse.ArgumentParser()
     ap.add_argument("port", nargs="?", default="COM3")
-    ap.add_argument("--update", action="store_true")
+    ap.add_argument("--update", action="store_true",
+                    help="capture baselines from a board; golden frames go to "
+                         "the git-ignored tools/screenshots/appdiff/")
     ap.add_argument("--only", default=None)
     ap.add_argument("--list", action="store_true",
-                    help="show app coverage + baseline state (no board needed)")
+                    help="show app coverage + baseline state (no board needed); "
+                         "exits non-zero on stale/missing baselines")
+    ap.add_argument("--allow-stale", action="store_true",
+                    help="with --list, report stale/missing baselines but exit 0 "
+                         "(board-rebaseline workflow)")
     ap.add_argument("--self-test", action="store_true",
                     help="host-only colour-run structure canary (no board)")
     args = ap.parse_args()
 
     if args.list:
-        return list_coverage()
+        return list_coverage(args.allow_stale)
     if args.self_test:
         return appdiff_self_test()
 
