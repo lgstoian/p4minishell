@@ -254,3 +254,32 @@ class Device:
         if b"format: complete" not in out:
             raise P4Error("format did not report completion after %.0fs" % timeout)
         return out.decode("utf-8", "replace")
+
+    # -- debugger verbs (the firmware's integrated debugger) ----------
+    # Thin wrappers over the existing marker-synced run(); no second serial
+    # path, no parser. The schema is owned by components/shell/shell_debug.c.
+    def debug_log(self, bare=False, clear=False, timeout=30.0):
+        if clear:
+            return self.run("debug log /clear", timeout=timeout)
+        return self.run("debug log" + (" /b" if bare else ""), timeout=timeout)
+
+    def debug_mem(self, addr, length=128, bare=True, timeout=30.0):
+        return self.run("debug mem %s %d%s" % (addr, length, " /b" if bare else ""),
+                        timeout=timeout)
+
+    def debug_peek(self, addr, bare=True, timeout=20.0):
+        return self.run("debug peek %s%s" % (addr, " /b" if bare else ""), timeout=timeout)
+
+    def debug_disk(self, lba, count=1, bare=True, timeout=30.0):
+        return self.run("debug disk %s %d%s" % (lba, count, " /b" if bare else ""),
+                        timeout=timeout)
+
+    def debug_tasks(self, selector=None, bare=True, timeout=30.0):
+        return self.run("debug task%s%s" % ((" " + selector) if selector else "",
+                                            " /b" if bare else ""), timeout=timeout)
+
+    def debug_snapshot(self, bare=True, timeout=30.0):
+        return self.run("debug snapshot" + (" /b" if bare else ""), timeout=timeout)
+
+    def debug_trace(self, verb="/status", timeout=20.0):
+        return self.run("trace " + verb, timeout=timeout)

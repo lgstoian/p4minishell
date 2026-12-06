@@ -60,6 +60,7 @@ TIER_FAST = [
     "s06_batch",
     "s12_power_audio",
     "s11_connectivity",
+    "s30_debug",
 ]
 
 # Committed per-suite duration baseline. Empty until a board run records one
