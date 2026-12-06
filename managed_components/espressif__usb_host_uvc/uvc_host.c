@@ -9,7 +9,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/queue.h>
+#include <sys/param.h>
 
+#include "sdkconfig.h"
 #include "esp_log.h"
 #include "esp_check.h"
 #include "esp_system.h"
@@ -32,6 +34,12 @@
 #include "freertos/queue.h"
 #include "freertos/event_groups.h"
 
+#if CONFIG_USB_HOST_CLIENT_EVENT_HANDLING_ALL_CLIENTS
+#define UVC_HOST_COMMON_CLIENT_HANDLING_ENABLED 1
+#else
+#define UVC_HOST_COMMON_CLIENT_HANDLING_ENABLED 0
+#endif
+
 static const char *TAG = "uvc";
 
 /* Retries for a control transfer whose pipe a transaction error left halted. The USB host
@@ -40,8 +48,8 @@ static const char *TAG = "uvc";
 #define UVC_CTRL_MAX_ATTEMPTS    3
 #define UVC_CTRL_RETRY_DELAY_MS  10
 
-// UVC spinlock
-portMUX_TYPE uvc_lock = portMUX_INITIALIZER_UNLOCKED;
+// UVC spinlock (extern linkage, shared among all UVC driver files, declared in uvc_critical_priv.h)
+DEFINE_CRIT_SECTION_LOCK(uvc_lock);
 
 // UVC driver status
 #define UVC_STARTED           BIT0 // UVC driver events handling started
@@ -297,6 +305,10 @@ esp_err_t uvc_host_handle_events(unsigned long timeout)
 {
     uvc_host_driver_t *uvc_obj = UVC_ATOMIC_LOAD(p_uvc_host_driver); // Make local copy of the driver's handle
     UVC_CHECK(uvc_obj, ESP_ERR_INVALID_STATE);
+    ESP_RETURN_ON_FALSE(!UVC_HOST_COMMON_CLIENT_HANDLING_ENABLED,
+                        ESP_ERR_INVALID_STATE,
+                        TAG,
+                        "All-clients handling enabled");
 
     ESP_LOGV(TAG, "USB UVC handling");
     // Get driver status
@@ -380,6 +392,8 @@ static esp_err_t uvc_transfers_allocate(uvc_stream_t *uvc_stream, unsigned num_o
     if (is_isoc) {
         // Multiply MPS by number of transactions in microframe: This is the minimum size we can request in IN transfer
         max_packet_size *= (USB_EP_DESC_GET_MULT(ep_desc) + 1);
+    } else {
+        uvc_stream->constant.bulk_mps = max_packet_size;
     }
 
     if (transfer_size == 0) {
@@ -567,6 +581,70 @@ static inline esp_err_t uvc_set_interface(uvc_host_stream_hdl_t stream_hdl, bool
 }
 
 /**
+ * @brief Select and claim the alternate setting that fits a given payload size
+ *
+ * @param[in]  uvc_stream      Stream whose bInterfaceNumber is already resolved
+ * @param[in]  max_payload     Largest payload the chosen endpoint may have to carry
+ * @param[in]  already_claimed Release the currently claimed alternate setting first
+ * @param[out] ep_desc_ret     Endpoint descriptor of the selected alternate setting
+ * @return
+ *     - ESP_OK:              Alternate setting selected and claimed
+ *     - ESP_ERR_INVALID_ARG: Input parameter is NULL
+ *     - ESP_ERR_NOT_FOUND:   No alternate setting fits max_payload
+ *     - Other:               Error during interface claim
+ */
+static esp_err_t uvc_select_alt_setting(uvc_stream_t *uvc_stream, uint32_t max_payload,
+                                        bool already_claimed, const usb_ep_desc_t **ep_desc_ret)
+{
+    UVC_CHECK(uvc_stream && ep_desc_ret, ESP_ERR_INVALID_ARG);
+
+    const usb_config_desc_t *cfg_desc;
+    const usb_intf_desc_t *intf_desc;
+    const usb_ep_desc_t *ep_desc;
+
+    ESP_RETURN_ON_ERROR(
+        usb_host_get_active_config_descriptor(uvc_stream->constant.dev_hdl, &cfg_desc),
+        TAG, "Could not read the active configuration descriptor");
+    /* The host IN FIFO is the hard ceiling whatever the camera asks for. */
+    const uint32_t capped_payload = MIN(max_payload, (uint32_t)MAX_MPS_IN);
+    if (capped_payload != max_payload) {
+        ESP_LOGW(TAG, "Negotiated payload %"PRIu32" B exceeds the host IN FIFO, capping at %d B",
+                 max_payload, MAX_MPS_IN);
+    }
+
+    ESP_RETURN_ON_ERROR(
+        uvc_desc_get_streaming_intf_and_ep(cfg_desc, uvc_stream->constant.bInterfaceNumber,
+                                           capped_payload, &intf_desc, &ep_desc),
+        TAG, "No alternate setting of interface %d carries %"PRIu32" B",
+        uvc_stream->constant.bInterfaceNumber, capped_payload);
+
+    *ep_desc_ret = ep_desc;
+
+    if (already_claimed) {
+        if (intf_desc->bAlternateSetting == uvc_stream->constant.bAlternateSetting) {
+            return ESP_OK;   // Already on the right one
+        }
+        ESP_LOGI(TAG, "Alternate setting %d -> %d to match negotiated payload %"PRIu32" B",
+                 uvc_stream->constant.bAlternateSetting, intf_desc->bAlternateSetting, capped_payload);
+        usb_host_interface_release(p_uvc_host_driver->usb_client_hdl,
+                                   uvc_stream->constant.dev_hdl,
+                                   uvc_stream->constant.bInterfaceNumber);
+    }
+
+    ESP_RETURN_ON_ERROR(
+        usb_host_interface_claim(p_uvc_host_driver->usb_client_hdl,
+                                 uvc_stream->constant.dev_hdl,
+                                 intf_desc->bInterfaceNumber,
+                                 intf_desc->bAlternateSetting),
+        TAG, "Could not claim streaming interface %d-%d",
+        intf_desc->bInterfaceNumber, intf_desc->bAlternateSetting);
+
+    uvc_stream->constant.bAlternateSetting = intf_desc->bAlternateSetting;
+    uvc_stream->constant.bEndpointAddress  = ep_desc->bEndpointAddress;
+    return ESP_OK;
+}
+
+/**
  * @brief Find and claim interface for selected frame format
  *
  * @param[in]  uvc_stream  Pointer to UVC stream
@@ -584,8 +662,6 @@ static esp_err_t uvc_claim_interface(uvc_stream_t *uvc_stream, uint8_t uvc_index
     UVC_CHECK(uvc_stream && vs_format && ep_desc_ret, ESP_ERR_INVALID_ARG);
 
     const usb_config_desc_t *cfg_desc;
-    const usb_intf_desc_t *intf_desc;
-    const usb_ep_desc_t *ep_desc;
     ESP_ERROR_CHECK(usb_host_get_active_config_descriptor(uvc_stream->constant.dev_hdl, &cfg_desc));
 
     // Find UVC USB function with desired index
@@ -597,18 +673,6 @@ static esp_err_t uvc_claim_interface(uvc_stream_t *uvc_stream, uint8_t uvc_index
         TAG, "Could not find frame format %dx%d@%2.1fFPS",
         vs_format->h_res, vs_format->v_res, vs_format->fps);
 
-    ESP_RETURN_ON_ERROR(
-        uvc_desc_get_streaming_intf_and_ep(cfg_desc, bInterfaceNumber, MAX_MPS_IN, &intf_desc, &ep_desc),
-        TAG, "Could not find Streaming interface %d", bInterfaceNumber);
-
-    // Save all constant information about the UVC stream
-    uvc_stream->constant.bInterfaceNumber  = bInterfaceNumber;
-    uvc_stream->constant.bcdUVC            = bcdUVC;
-    uvc_stream->constant.uvc_index         = uvc_index;
-    uvc_stream->constant.bAlternateSetting = intf_desc->bAlternateSetting;
-    uvc_stream->constant.bEndpointAddress  = ep_desc->bEndpointAddress;
-    *ep_desc_ret                           = ep_desc;
-
     // Unit and terminal controls are addressed to the VideoControl interface, not to the
     // VideoStreaming interface claimed below. Resolve it once here.
     const uvc_vc_header_desc_t *vc_header = uvc_desc_get_control_interface_header(
@@ -616,24 +680,25 @@ static esp_err_t uvc_claim_interface(uvc_stream_t *uvc_stream, uint8_t uvc_index
     ESP_RETURN_ON_FALSE(vc_header, ESP_ERR_NOT_FOUND, TAG,
                         "Could not find VideoControl interface of UVC function %d", uvc_index);
 
-    // Claim the interface in USB Host Lib
-    return usb_host_interface_claim(
-               p_uvc_host_driver->usb_client_hdl,
-               uvc_stream->constant.dev_hdl,
-               intf_desc->bInterfaceNumber,
-               intf_desc->bAlternateSetting);
+    // Save all constant information about the UVC stream
+    uvc_stream->constant.bInterfaceNumber  = bInterfaceNumber;
+    uvc_stream->constant.bcdUVC            = bcdUVC;
+    uvc_stream->constant.uvc_index         = uvc_index;
+
+    return uvc_select_alt_setting(uvc_stream, MAX_MPS_IN, false, ep_desc_ret);
 }
 
 esp_err_t uvc_host_install(const uvc_host_driver_config_t *driver_config)
 {
     UVC_CHECK(!UVC_ATOMIC_LOAD(p_uvc_host_driver), ESP_ERR_INVALID_STATE);
+    const bool host_uses_common_handling = UVC_HOST_COMMON_CLIENT_HANDLING_ENABLED;
 
     // In case user did not provide driver_config, use default settings
     const uvc_host_driver_config_t default_driver_config = {
         .driver_task_stack_size = 5 * 1024,
         .driver_task_priority = 5,
         .xCoreID = tskNO_AFFINITY,
-        .create_background_task = true,
+        .create_background_task = !host_uses_common_handling,
     };
     if (driver_config == NULL) {
         driver_config = &default_driver_config;
@@ -649,6 +714,13 @@ esp_err_t uvc_host_install(const uvc_host_driver_config_t *driver_config)
     usb_transfer_t *ctrl_xfer = NULL;
     usb_host_transfer_alloc(64, 0, &ctrl_xfer); // Worst case HS MPS
     TaskHandle_t driver_task_h = NULL;
+    usb_host_client_handle_t usb_client = NULL;
+
+    // Common mode cannot also create a private background task
+    if (host_uses_common_handling && driver_config->create_background_task) {
+        ret = ESP_ERR_INVALID_ARG;
+        goto err;
+    }
 
     if (driver_config->create_background_task) {
         xTaskCreatePinnedToCore(
@@ -663,7 +735,6 @@ esp_err_t uvc_host_install(const uvc_host_driver_config_t *driver_config)
     }
 
     // Register USB Host client
-    usb_host_client_handle_t usb_client = NULL;
     const usb_host_client_config_t client_config = {
         .is_synchronous = false,
         .max_num_event_msg = 3,
@@ -676,8 +747,8 @@ esp_err_t uvc_host_install(const uvc_host_driver_config_t *driver_config)
     SLIST_INIT(&(uvc_obj->uvc_stream_list));
     uvc_obj->driver_status = driver_status;
     uvc_obj->open_close_mutex = mutex;
-    uvc_obj->usb_client_hdl = usb_client;
     uvc_obj->ctrl_mutex = ctrl_mutex;
+    uvc_obj->usb_client_hdl = usb_client;
     uvc_obj->ctrl_transfer = ctrl_xfer;
     uvc_obj->ctrl_transfer->context = ctrl_sem;
     uvc_obj->ctrl_transfer->bEndpointAddress = 0;
@@ -685,12 +756,10 @@ esp_err_t uvc_host_install(const uvc_host_driver_config_t *driver_config)
     uvc_obj->ctrl_transfer->callback = ctrl_xfer_cb;
     uvc_obj->user_cb = driver_config->event_cb;
     uvc_obj->user_ctx = driver_config->user_ctx;
-
-    // Between 1st call of this function and following section, another task might try to install this driver:
-    // Make sure that there is only one instance of this driver in the system
+    // Publish the driver only if no parallel install won the race
     if (!UVC_ATOMIC_SET_IF_NULL(p_uvc_host_driver, uvc_obj)) {
         ret = ESP_ERR_INVALID_STATE;
-        goto client_err;
+        goto err;
     }
 
     // Everything OK: Start UVC-Driver task and return
@@ -698,10 +767,11 @@ esp_err_t uvc_host_install(const uvc_host_driver_config_t *driver_config)
         xTaskNotifyGive(driver_task_h);
     }
     return ESP_OK;
-
-client_err:
-    usb_host_client_deregister(usb_client);
 err: // Clean-up
+    // Deregister only if client registration already succeeded
+    if (usb_client != NULL) {
+        usb_host_client_deregister(usb_client);
+    }
     free(uvc_obj);
     if (driver_status) {
         vEventGroupDelete(driver_status);
@@ -743,21 +813,35 @@ esp_err_t uvc_host_uninstall()
     }
     UVC_EXIT_CRITICAL();
 
-    // Signal to UVC task to stop, unblock it and wait for its deletion
-    xEventGroupSetBits(uvc_obj->driver_status, UVC_TEARDOWN);
-    usb_host_client_unblock(uvc_obj->usb_client_hdl);
-    taskYIELD(); // Give the now unblocked UVC handling task a chance to run
+    // Per-client mode must stop and join the private UVC task before uninstall continues
+    if (!UVC_HOST_COMMON_CLIENT_HANDLING_ENABLED) {
+        // Signal to UVC task to stop, unblock it and wait for its deletion
+        xEventGroupSetBits(uvc_obj->driver_status, UVC_TEARDOWN);
+        usb_host_client_unblock(uvc_obj->usb_client_hdl);
+        taskYIELD(); // Give the now unblocked UVC handling task a chance to run
 
-    EventBits_t driver_status = xEventGroupGetBits(uvc_obj->driver_status);
-    if (driver_status & UVC_STARTED) {
-        // Wait for the UVC task to finish
-        ESP_GOTO_ON_FALSE(
-            xEventGroupWaitBits(uvc_obj->driver_status, UVC_TEARDOWN_COMPLETE, pdFALSE, pdFALSE, pdMS_TO_TICKS(100)),
-            ESP_ERR_NOT_FINISHED, unblock, TAG, "Timeout waiting for UVC_TEARDOWN_COMPLETE");
+        EventBits_t driver_status = xEventGroupGetBits(uvc_obj->driver_status);
+        // Wait only if the background task had already started
+        if (driver_status & UVC_STARTED) {
+            // Wait for the UVC task to finish
+            ESP_GOTO_ON_FALSE(
+                xEventGroupWaitBits(uvc_obj->driver_status, UVC_TEARDOWN_COMPLETE, pdFALSE, pdFALSE, pdMS_TO_TICKS(100)),
+                ESP_ERR_NOT_FINISHED, unblock, TAG, "Timeout waiting for UVC_TEARDOWN_COMPLETE");
+        }
     }
 
+    // Common mode deregisters directly; on failure restore the published driver and abort uninstall
     ESP_LOGD(TAG, "Deregistering client");
-    ESP_ERROR_CHECK(usb_host_client_deregister(uvc_obj->usb_client_hdl));
+    if (UVC_HOST_COMMON_CLIENT_HANDLING_ENABLED) {
+        ret = usb_host_client_deregister(uvc_obj->usb_client_hdl);
+        // Restore the published driver if common-mode deregistration fails
+        if (ret != ESP_OK) {
+            __atomic_store_n(&p_uvc_host_driver, uvc_obj, __ATOMIC_SEQ_CST);
+            goto unblock;
+        }
+    } else {
+        ESP_ERROR_CHECK(usb_host_client_deregister(uvc_obj->usb_client_hdl));
+    }
 
     // Free remaining resources and return
     vEventGroupDelete(uvc_obj->driver_status);
@@ -782,8 +866,10 @@ unblock:
  * @param[in] uvc_stream Stream handle
  * @param[in] vs_format  Format to save
  * @param[in] dwMaxVideoFrameSize Maximum video frame size of this format
+ * @param[in] dwMaxPayloadTransferSize Maximum bulk payload size of this format
  */
-static void uvc_format_save(uvc_stream_t *uvc_stream, const uvc_host_stream_format_t *vs_format, uint32_t dwMaxVideoFrameSize)
+static void uvc_format_save(uvc_stream_t *uvc_stream, const uvc_host_stream_format_t *vs_format,
+                            uint32_t dwMaxVideoFrameSize, uint32_t dwMaxPayloadTransferSize)
 {
     assert(uvc_stream && vs_format);
 
@@ -791,6 +877,7 @@ static void uvc_format_save(uvc_stream_t *uvc_stream, const uvc_host_stream_form
     // Save to video format to this stream
     memcpy((uvc_host_stream_format_t *)&uvc_stream->dynamic.vs_format, vs_format, sizeof(uvc_host_stream_format_t));
     uvc_stream->dynamic.dwMaxVideoFrameSize = dwMaxVideoFrameSize;
+    uvc_stream->dynamic.dwMaxPayloadTransferSize = dwMaxPayloadTransferSize;
     UVC_EXIT_CRITICAL();
 
     // Save to all frame buffers
@@ -858,6 +945,19 @@ esp_err_t uvc_host_stream_open(const uvc_host_stream_config_t *stream_config, in
         uvc_host_stream_control_probe(uvc_stream, &real_format, &vs_result),
         err, TAG, "Failed to negotiate requested Video Stream format");
 
+    /* Now that the camera has said how much it will actually send per microframe, re-select
+     * the alternate setting to match. uvc_claim_interface() could only cap on MAX_MPS_IN and
+     * takes the largest endpoint the target supports.
+     *
+     * Isochronous only. bAlternateSetting == 0 is how this driver spells "bulk stream"
+     * throughout, and a bulk streaming interface has no alternate settings to choose
+     * between, so re-selecting there could only re-derive what open already claimed. */
+    if (uvc_stream->constant.bAlternateSetting != 0 && vs_result.dwMaxPayloadTransferSize > 0) {
+        ESP_GOTO_ON_ERROR(
+            uvc_select_alt_setting(uvc_stream, vs_result.dwMaxPayloadTransferSize, true, &ep_desc),
+            err, TAG, "Could not match the alternate setting to the negotiated payload");
+    }
+
     // Allocate USB transfers
     ESP_GOTO_ON_ERROR(
         uvc_transfers_allocate(uvc_stream, stream_config->advanced.number_of_urbs, stream_config->advanced.urb_size, ep_desc),
@@ -873,7 +973,7 @@ esp_err_t uvc_host_stream_open(const uvc_host_stream_config_t *stream_config, in
         err, TAG,);
 
     // Save info
-    uvc_format_save(uvc_stream, &real_format, vs_result.dwMaxVideoFrameSize);
+    uvc_format_save(uvc_stream, &real_format, vs_result.dwMaxVideoFrameSize, vs_result.dwMaxPayloadTransferSize);
     uvc_stream->constant.stream_cb = stream_config->event_cb;
     uvc_stream->constant.frame_cb = stream_config->frame_cb;
     uvc_stream->constant.cb_arg = stream_config->user_ctx;
@@ -953,7 +1053,14 @@ static esp_err_t uvc_clear_endpoint_feature(uvc_host_stream_hdl_t stream_hdl)
 {
     usb_host_endpoint_halt(stream_hdl->constant.dev_hdl, stream_hdl->constant.bEndpointAddress);
     usb_host_endpoint_flush(stream_hdl->constant.dev_hdl, stream_hdl->constant.bEndpointAddress);
+
+#ifdef USB_HOST_RESET_ENDPOINT_PID_SUPPORTED
+    // The ClearFeature(ENDPOINT_HALT) request below reinitializes the device endpoint's data toggle
+    // to DATA0 (USB 2.0 §9.4.5): resync the host-side data toggle while the endpoint is still halted
+    usb_host_endpoint_reset_data_toggle(stream_hdl->constant.dev_hdl, stream_hdl->constant.bEndpointAddress);
+#endif // USB_HOST_RESET_ENDPOINT_PID_SUPPORTED
     usb_host_endpoint_clear(stream_hdl->constant.dev_hdl, stream_hdl->constant.bEndpointAddress);
+
     return uvc_host_usb_ctrl(
                stream_hdl,
                USB_BM_REQUEST_TYPE_DIR_OUT | USB_BM_REQUEST_TYPE_TYPE_STANDARD | USB_BM_REQUEST_TYPE_RECIP_ENDPOINT,
@@ -1027,7 +1134,7 @@ esp_err_t uvc_host_stream_format_select(uvc_host_stream_hdl_t stream_hdl, uvc_ho
     ESP_GOTO_ON_ERROR(
         uvc_host_stream_control_probe(stream_hdl, format, &vs_result),
         bailout, TAG, "Failed to negotiate requested Video Stream format");
-    uvc_format_save(stream_hdl, format, vs_result.dwMaxVideoFrameSize);
+    uvc_format_save(stream_hdl, format, vs_result.dwMaxVideoFrameSize, vs_result.dwMaxPayloadTransferSize);
 
 bailout:
     if (restart_required) {
@@ -1103,6 +1210,9 @@ esp_err_t uvc_host_stream_unpause(uvc_host_stream_hdl_t stream_hdl)
     // We set current_frame_id to illegal value (FrameID can be 0 or 1) so we catch SoF of the very first frame
     stream_hdl->single_thread.current_frame_id = 2;
     stream_hdl->single_thread.next_bulk_packet = UVC_STREAM_BULK_PACKET_SOF;
+    stream_hdl->single_thread.bulk_payload_bytes_left = 0;
+    stream_hdl->single_thread.bulk_payload_resync = false;
+    stream_hdl->single_thread.bulk_payload_frame_end = false;
     UVC_EXIT_CRITICAL();
 
     for (int i = 0; i < stream_hdl->constant.num_of_xfers; i++) {

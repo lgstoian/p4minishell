@@ -11,11 +11,13 @@
 #include <string.h>
 #include <sys/queue.h>
 #include <sys/param.h>
+#include "sdkconfig.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "esp_private/critical_section.h"
 #include "usb/usb_host.h"
 #include "msc_common.h"
 #include "usb/msc_host.h"
@@ -23,14 +25,20 @@
 #include "usb/usb_types_ch9.h"
 #include "usb/usb_helpers.h"
 
+#if CONFIG_USB_HOST_CLIENT_EVENT_HANDLING_ALL_CLIENTS
+#define MSC_HOST_COMMON_CLIENT_HANDLING_ENABLED 1
+#else
+#define MSC_HOST_COMMON_CLIENT_HANDLING_ENABLED 0
+#endif
+
 #if !CONFIG_IDF_TARGET_LINUX
 #include "soc/soc_memory_layout.h"
 #endif
 
 // MSC driver spin lock
-static portMUX_TYPE msc_lock = portMUX_INITIALIZER_UNLOCKED;
-#define MSC_ENTER_CRITICAL()    portENTER_CRITICAL(&msc_lock)
-#define MSC_EXIT_CRITICAL()     portEXIT_CRITICAL(&msc_lock)
+DEFINE_CRIT_SECTION_LOCK_STATIC(msc_lock);
+#define MSC_ENTER_CRITICAL()           esp_os_enter_critical(&msc_lock)
+#define MSC_EXIT_CRITICAL()            esp_os_exit_critical(&msc_lock)
 
 #define MSC_GOTO_ON_FALSE_CRITICAL(exp, err)    \
     do {                                        \
@@ -153,6 +161,11 @@ esp_err_t clear_feature(msc_device_t *device, uint8_t endpoint)
         // Return without ESP_LOGE
         return err;
     }
+#ifdef USB_HOST_RESET_ENDPOINT_PID_SUPPORTED
+    // The ClearFeature(ENDPOINT_HALT) request below reinitializes the device endpoint's data toggle
+    // to DATA0 (USB 2.0 §9.4.5): resync the host-side data toggle while the endpoint is still halted
+    MSC_RETURN_ON_ERROR( usb_host_endpoint_reset_data_toggle(dev, endpoint) );
+#endif // USB_HOST_RESET_ENDPOINT_PID_SUPPORTED
     MSC_RETURN_ON_ERROR( usb_host_endpoint_clear(dev, endpoint) );
 
     USB_SETUP_PACKET_INIT_CLEAR_FEATURE_EP((usb_setup_packet_t *)xfer->data_buffer, endpoint);
@@ -339,6 +352,10 @@ static bool is_mass_storage_device(uint8_t dev_addr)
 esp_err_t msc_host_handle_events(TickType_t timeout)
 {
     MSC_RETURN_ON_FALSE(s_msc_driver != NULL, ESP_ERR_INVALID_STATE);
+    ESP_RETURN_ON_FALSE(!MSC_HOST_COMMON_CLIENT_HANDLING_ENABLED,
+                        ESP_ERR_INVALID_STATE,
+                        TAG,
+                        "All-clients handling enabled");
 
     ESP_LOGV(TAG, "USB MSC handling");
     s_msc_driver->event_handling_started = true;
@@ -445,11 +462,13 @@ esp_err_t msc_host_install(const msc_host_driver_config_t *config)
 
     MSC_RETURN_ON_INVALID_ARG(config);
     MSC_RETURN_ON_INVALID_ARG(config->callback);
+    const bool host_uses_common_handling = MSC_HOST_COMMON_CLIENT_HANDLING_ENABLED;
     if ( config->create_backround_task ) {
         MSC_RETURN_ON_FALSE(config->stack_size != 0, ESP_ERR_INVALID_ARG);
         MSC_RETURN_ON_FALSE(config->task_priority != 0, ESP_ERR_INVALID_ARG);
     }
     MSC_RETURN_ON_FALSE(!s_msc_driver, ESP_ERR_INVALID_STATE);
+    MSC_RETURN_ON_FALSE(!(host_uses_common_handling && config->create_backround_task), ESP_ERR_INVALID_ARG);
 
     msc_driver_t *driver = calloc(1, sizeof(msc_driver_t));
     MSC_RETURN_ON_FALSE(driver, ESP_ERR_NO_MEM);
@@ -510,13 +529,29 @@ esp_err_t msc_host_uninstall(void)
     s_msc_driver->end_client_event_handling = true;
     MSC_EXIT_CRITICAL();
 
-    if (s_msc_driver->event_handling_started) {
-        ESP_ERROR_CHECK( usb_host_client_unblock(s_msc_driver->client_handle) );
-        // In case the event handling started, we must wait until it finishes
-        xSemaphoreTake(s_msc_driver->all_events_handled, portMAX_DELAY);
+    // Common mode deregisters directly; per-client mode syncs with the event task only if it was started
+    if (MSC_HOST_COMMON_CLIENT_HANDLING_ENABLED) {
+        esp_err_t ret = usb_host_client_deregister(s_msc_driver->client_handle);
+        // Roll back the uninstall gate if deregistration fails
+        if (ret != ESP_OK) {
+            MSC_ENTER_CRITICAL();
+            s_msc_driver->end_client_event_handling = false;
+            MSC_EXIT_CRITICAL();
+            return ret;
+        }
+    } else {
+        // Wait only if the background event task was started
+        if (s_msc_driver->event_handling_started) {
+            ESP_ERROR_CHECK( usb_host_client_unblock(s_msc_driver->client_handle) );
+            // In case the event handling started, we must wait until it finishes
+            xSemaphoreTake(s_msc_driver->all_events_handled, portMAX_DELAY);
+        }
     }
     vSemaphoreDelete(s_msc_driver->all_events_handled);
-    ESP_ERROR_CHECK( usb_host_client_deregister(s_msc_driver->client_handle) );
+    // Per-client mode still owns deregistration at this point
+    if (!MSC_HOST_COMMON_CLIENT_HANDLING_ENABLED) {
+        ESP_ERROR_CHECK( usb_host_client_deregister(s_msc_driver->client_handle) );
+    }
     free(s_msc_driver);
     s_msc_driver = NULL;
     return ESP_OK;

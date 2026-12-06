@@ -3,7 +3,7 @@ dependencies:
 description: Expat - XML Parsing C Library
 repository: git://github.com/espressif/idf-extra-components.git
 repository_info:
-  commit_sha: d2919258a0e9709e7c2a6f13dba32da1a17743a3
+  commit_sha: 05ba688ad108379d53b9417d25b76c6a6f762cb0
   path: expat
 url: https://github.com/espressif/idf-extra-components/tree/master/expat
-version: 2.9.0
+version: 2.11.0
