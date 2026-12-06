@@ -1,0 +1,4 @@
+index,severity,task,tag,message
+0,info,worker,debug,hello
+1,warning,worker,debug,"a,b""c d"
+2,error,idle,boot,"quote""and,comma"

@@ -203,6 +203,16 @@ extern void test_debug_log_info_does_not_increment_warning(void);
 extern void test_debug_log_ring_overflow(void);
 extern void test_debug_log_push_null(void);
 extern void test_debug_get_entry_order_and_range(void);
+extern void test_debug_event_push_and_get(void);
+extern void test_debug_ring_overflow(void);
+extern void test_debug_reset_clears_sequence(void);
+extern void test_debug_format_bare_and_txt(void);
+extern void test_debug_format_csv_escapes(void);
+extern void test_debug_format_json(void);
+extern void test_debug_format_null_safety(void);
+extern void test_debug_severity_labels(void);
+extern void test_debug_trace_switch(void);
+extern void test_debug_hex_parsers(void);
 extern void test_wifi_state_transitions(void);
 extern void test_wifi_mutex(void);
 
@@ -1116,6 +1126,20 @@ void app_main(void)
     RUN_TEST(test_debug_log_ring_overflow);
     RUN_TEST(test_debug_log_push_null);
     RUN_TEST(test_debug_get_entry_order_and_range);
+    UNITY_END();
+
+    /* Debug event ring + formatter tests */
+    UNITY_BEGIN();
+    RUN_TEST(test_debug_event_push_and_get);
+    RUN_TEST(test_debug_ring_overflow);
+    RUN_TEST(test_debug_reset_clears_sequence);
+    RUN_TEST(test_debug_format_bare_and_txt);
+    RUN_TEST(test_debug_format_csv_escapes);
+    RUN_TEST(test_debug_format_json);
+    RUN_TEST(test_debug_format_null_safety);
+    RUN_TEST(test_debug_severity_labels);
+    RUN_TEST(test_debug_trace_switch);
+    RUN_TEST(test_debug_hex_parsers);
     UNITY_END();
 
     /* Wi-Fi state machine tests */

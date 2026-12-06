@@ -493,6 +493,18 @@ extern void test_js_canvas_parse_color(void);
 extern void test_js_canvas_linear_gradient_rect(void);
 extern void test_js_canvas_rounded_rect_shadow(void);
 
+/* --- test_shell_debug_proto.c -------------------------------- */
+extern void test_debug_event_push_and_get(void);
+extern void test_debug_ring_overflow(void);
+extern void test_debug_reset_clears_sequence(void);
+extern void test_debug_format_bare_and_txt(void);
+extern void test_debug_format_csv_escapes(void);
+extern void test_debug_format_json(void);
+extern void test_debug_format_null_safety(void);
+extern void test_debug_severity_labels(void);
+extern void test_debug_trace_switch(void);
+extern void test_debug_hex_parsers(void);
+
 void app_main(void)
 {
     int failures;
@@ -958,6 +970,18 @@ void app_main(void)
     RUN_TEST(test_js_canvas_parse_color);
     RUN_TEST(test_js_canvas_linear_gradient_rect);
     RUN_TEST(test_js_canvas_rounded_rect_shadow);
+
+    /* test_shell_debug_proto.c */
+    RUN_TEST(test_debug_event_push_and_get);
+    RUN_TEST(test_debug_ring_overflow);
+    RUN_TEST(test_debug_reset_clears_sequence);
+    RUN_TEST(test_debug_format_bare_and_txt);
+    RUN_TEST(test_debug_format_csv_escapes);
+    RUN_TEST(test_debug_format_json);
+    RUN_TEST(test_debug_format_null_safety);
+    RUN_TEST(test_debug_severity_labels);
+    RUN_TEST(test_debug_trace_switch);
+    RUN_TEST(test_debug_hex_parsers);
 
     failures = UNITY_END();
 

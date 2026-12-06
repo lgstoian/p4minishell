@@ -1,0 +1,4 @@
+# P4MiniShell debug log: 3 entries, 1 warnings
+[0] debug: hello
+[1] debug: a,b"c d
+[2] boot: quote"and,comma

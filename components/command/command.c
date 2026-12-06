@@ -38,6 +38,7 @@
 #include "storage.h"
 #include "storage_commands.h"
 #include "shell.h"
+#include "shell_debug.h"
 #include "editor.h"
 #include "editor_view.h"
 #include "editor_spell.h"
@@ -1606,65 +1607,10 @@ static void shell_command_history(int argc, char **argv)
  * Entries are stored plain ("tag: message"), so no ANSI stripping is needed.
  */
 
-/** CSV-escape @p text into @p out (quotes when it contains , " or newline). */
-static void shell_debug_csv_field(const char *text, char *out, size_t out_size)
-{
-    size_t pos = 0;
-    bool quote = false;
-    const char *p;
-
-    if (out == NULL || out_size == 0) return;
-    for (p = text; *p != '\0'; p++) {
-        if (*p == ',' || *p == '"' || *p == '\n' || *p == '\r') {
-            quote = true;
-            break;
-        }
-    }
-    if (quote && pos + 1 < out_size) out[pos++] = '"';
-    for (p = text; *p != '\0' && pos + 2 < out_size; p++) {
-        if (*p == '"') {
-            if (pos + 2 >= out_size) break;
-            out[pos++] = '"';
-            out[pos++] = '"';
-        } else if (*p == '\n' || *p == '\r') {
-            out[pos++] = ' ';
-        } else {
-            out[pos++] = *p;
-        }
-    }
-    if (quote && pos + 1 < out_size) out[pos++] = '"';
-    out[pos] = '\0';
-}
-
-/** JSON-escape @p text into @p out (quotes, backslash, control chars). */
-static void shell_debug_json_string(const char *text, char *out, size_t out_size)
-{
-    size_t pos = 0;
-    const char *p;
-
-    if (out == NULL || out_size == 0) return;
-    if (pos + 1 < out_size) out[pos++] = '"';
-    for (p = text; *p != '\0' && pos + 6 < out_size; p++) {
-        if (*p == '"' || *p == '\\') {
-            out[pos++] = '\\';
-            out[pos++] = *p;
-        } else if (*p == '\n') {
-            out[pos++] = '\\';
-            out[pos++] = 'n';
-        } else if (*p == '\r') {
-            out[pos++] = '\\';
-            out[pos++] = 'r';
-        } else if ((unsigned char)*p < 0x20) {
-            if (pos + 6 >= out_size) break;
-            snprintf(out + pos, out_size - pos, "\\u%04x", (unsigned)*p);
-            pos += 6;
-        } else {
-            out[pos++] = *p;
-        }
-    }
-    if (pos + 1 < out_size) out[pos++] = '"';
-    out[pos] = '\0';
-}
+/** Export the event ring to an SD file. The shell core owns the ring and the
+ *  formatters (shell_debug_format_txt/csv/json); this command only opens the
+ *  file and writes the rendered rows, mirroring the history /save flow
+ *  (guarded session, free-space precheck, partial-file cleanup). */
 
 static void shell_command_debug_save(int argc, char **argv)
 {
@@ -1672,8 +1618,8 @@ static void shell_command_debug_save(int argc, char **argv)
     const char *format = "txt";
     char resolved[P4_CONFIG_SD_PATH_BYTES];
     shell_sd_session_t session;
-    char entry[P4_CONFIG_DEBUG_ENTRY_BYTES + 32];
-    char cell[P4_CONFIG_DEBUG_ENTRY_BYTES * 2 + 8];
+    shell_debug_event_t event;
+    char cell[P4_CONFIG_DEBUG_EVENT_BYTES * 2 + 32];
     size_t count;
     size_t i;
     FILE *fp;
@@ -1689,7 +1635,7 @@ static void shell_command_debug_save(int argc, char **argv)
             file = argv[arg];
             file_given = true;
         } else {
-            shell_print_usage("Usage: debug | debug save [file] [txt|csv|json]");
+            shell_print_usage("Usage: debug save [file] [txt|csv|json] | debug log /save [file] [txt|csv|json]");
             batch_set_errorlevel(2);
             return;
         }
@@ -1724,23 +1670,24 @@ static void shell_command_debug_save(int argc, char **argv)
         fprintf(fp, "{\"entries\":%u,\"warnings\":%u,\"log\":[",
                 (unsigned)count, (unsigned)shell_get_warning_count());
     } else if (shell_text_equals_ignore_case(format, "csv")) {
-        fprintf(fp, "index,entry\n");
+        fprintf(fp, "index,severity,task,tag,message\n");
     } else {
         fprintf(fp, "# P4MiniShell debug log: %u entries, %u warnings\n",
                 (unsigned)count, (unsigned)shell_get_warning_count());
     }
     for (i = 0; i < count; i++) {
-        if (!shell_debug_get_entry(i, entry, sizeof(entry))) {
+        if (!shell_debug_get_event(i, &event)) {
             break;
         }
         if (shell_text_equals_ignore_case(format, "json")) {
-            shell_debug_json_string(entry, cell, sizeof(cell));
+            shell_debug_format_json(&event, cell, sizeof(cell));
             fprintf(fp, "%s%s", i == 0 ? "" : ",", cell);
         } else if (shell_text_equals_ignore_case(format, "csv")) {
-            shell_debug_csv_field(entry, cell, sizeof(cell));
-            fprintf(fp, "%u,%s\n", (unsigned)i, cell);
+            shell_debug_format_csv(&event, i, cell, sizeof(cell));
+            fprintf(fp, "%s\n", cell);
         } else {
-            fprintf(fp, "[%u] %s\n", (unsigned)i, entry);
+            shell_debug_format_txt(&event, i, cell, sizeof(cell));
+            fprintf(fp, "%s\n", cell);
         }
     }
     if (shell_text_equals_ignore_case(format, "json")) {
@@ -4854,6 +4801,21 @@ bool shell_execute_command_core(char *command)
     if (shell_text_equals_ignore_case(argv[0], "debug")) {
         if (argc >= 2 && shell_text_equals_ignore_case(argv[1], "save")) {
             shell_command_debug_save(argc, argv);
+        } else if (argc >= 3 && shell_text_equals_ignore_case(argv[1], "log") &&
+                   shell_text_equals_ignore_case(argv[2], "/save")) {
+            /* `debug log /save [file] [txt|csv|json]` is the same exporter as
+             * `debug save`; shift the argv so the save helper sees its own
+             * verb at [1] and its options from [2] on. */
+            char *save_argv[8];
+            int save_argc = 0;
+            int arg;
+
+            save_argv[save_argc++] = argv[0];
+            save_argv[save_argc++] = argv[2];
+            for (arg = 3; arg < argc && save_argc < 8; arg++) {
+                save_argv[save_argc++] = argv[arg];
+            }
+            shell_command_debug_save(save_argc, save_argv);
         } else {
             batch_set_errorlevel(shell_command_debug(argc, argv));
         }

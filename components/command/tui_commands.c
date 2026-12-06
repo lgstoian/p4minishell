@@ -21,6 +21,7 @@
 #include <strings.h>
 
 #include "shell.h"
+#include "shell_debug.h"
 #include "batch.h"
 #include "editor.h"
 #include "filetype.h"
@@ -3039,7 +3040,9 @@ bool shell_command_event(int argc, char **argv)
     return false;
 }
 
-/** `trace` â€” on-screen diagnostics. */
+/** `trace` — on-screen diagnostics, wired to the one event model.
+ *  The switch and level live in shell_debug.c; the batch and modal seams call
+ *  shell_record_tracef(), so `trace` controls every traced layer. */
 bool shell_command_trace(int argc, char **argv)
 {
     if (argc < 2) {
@@ -3048,18 +3051,15 @@ bool shell_command_trace(int argc, char **argv)
         return false;
     }
 
-    static bool s_trace_on = false;
-    static int s_trace_level = 1; /* 0=none, 1=warn, 2=info, 3=debug */
-
     if (shell_text_equals_ignore_case(argv[1], "on")) {
-        s_trace_on = true;
+        shell_debug_trace_set_enabled(true);
         shell_transcript_appendf("trace: on\n");
         batch_set_errorlevel(0);
         return true;
     }
 
     if (shell_text_equals_ignore_case(argv[1], "off")) {
-        s_trace_on = false;
+        shell_debug_trace_set_enabled(false);
         shell_transcript_appendf("trace: off\n");
         batch_set_errorlevel(0);
         return true;
@@ -3071,23 +3071,23 @@ bool shell_command_trace(int argc, char **argv)
             batch_set_errorlevel(2);
             return false;
         }
-        if (shell_text_equals_ignore_case(argv[2], "none")) s_trace_level = 0;
-        else if (shell_text_equals_ignore_case(argv[2], "warn")) s_trace_level = 1;
-        else if (shell_text_equals_ignore_case(argv[2], "info")) s_trace_level = 2;
-        else if (shell_text_equals_ignore_case(argv[2], "debug")) s_trace_level = 3;
+        if (shell_text_equals_ignore_case(argv[2], "none")) shell_debug_trace_set_level(0);
+        else if (shell_text_equals_ignore_case(argv[2], "warn")) shell_debug_trace_set_level(1);
+        else if (shell_text_equals_ignore_case(argv[2], "info")) shell_debug_trace_set_level(2);
+        else if (shell_text_equals_ignore_case(argv[2], "debug")) shell_debug_trace_set_level(3);
         batch_set_errorlevel(0);
         return true;
     }
 
     if (shell_text_equals_ignore_case(argv[1], "status")) {
-        const char *level_str = "none";
-        switch (s_trace_level) {
-        case 1: level_str = "warn"; break;
-        case 2: level_str = "info"; break;
-        case 3: level_str = "debug"; break;
-        default: break;
-        }
-        shell_transcript_appendf("trace: %s level=%s\n", s_trace_on ? "on" : "off", level_str);
+        static const char *const level_names[] = { "none", "warn", "info", "debug" };
+        int level = shell_debug_trace_get_level();
+
+        if (level < 0) level = 0;
+        if (level > 3) level = 3;
+        shell_transcript_appendf("trace: %s level=%s\n",
+                                 shell_debug_trace_is_enabled() ? "on" : "off",
+                                 level_names[level]);
         batch_set_errorlevel(0);
         return true;
     }
@@ -3096,3 +3096,4 @@ bool shell_command_trace(int argc, char **argv)
     batch_set_errorlevel(2);
     return false;
 }
+

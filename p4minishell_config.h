@@ -414,6 +414,14 @@
 /** Maximum payload bytes accepted by a single `debug poke`. */
 #define P4_CONFIG_DEBUG_POKE_MAX_BYTES       64
 
+/** Compile-time trace ceiling for shell_record_tracef() (0 none .. 3 debug).
+ *  At 0 every trace call compiles to a no-op, so tracing costs nothing until
+ *  it is enabled; the runtime `trace /level` can only lower it. */
+#define P4_CONFIG_DEBUG_TRACE_LEVEL          0
+
+/** Bounded frame count for `debug task` backtraces. */
+#define P4_CONFIG_DEBUG_BACKTRACE_MAX        8
+
 /* ========================================================================
  * UI LAYOUT
  * ======================================================================== */

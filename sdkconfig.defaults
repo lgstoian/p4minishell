@@ -274,3 +274,9 @@ CONFIG_ESP_HOST_WIFI_ENABLED=n
 # default while returning ~4 KB of internal RAM to the C6/SDIO bring-up.
 CONFIG_ESP_TIMER_TASK_STACK_SIZE=4096
 
+# Integrated debugger: the runtime GDB stub (`debug gdb on`) and the flash
+# coredump partition (`debug coredump save`, decoded host-side by p4dbg).
+CONFIG_ESP_SYSTEM_GDBSTUB_RUNTIME=y
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+# CONFIG_ESP_COREDUMP_ENABLE_TO_NONE is not set
+

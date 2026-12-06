@@ -24,6 +24,7 @@
 #include "vga_adapter.h"
 #include "theme.h"
 #include "shell.h"
+#include "shell_debug.h"
 #include "strutil.h"
 #include "keyboard.h"
 #include "storage.h"
@@ -105,6 +106,10 @@ static lv_obj_t *surf_create_container(lv_obj_t *parent)
     lv_obj_t *c;
     lv_coord_t surface_h;
     lv_coord_t surface_w;
+
+    /* One modal seam for the trace model: every ready-made surface passes
+     * through this helper, so a single trace line covers the layer. */
+    shell_record_tracef("modal", "surface container opened");
 
     /* Every ready-made modal opens with the on-screen keyboard back in the
      * letters page, regardless of what page the shell left it on. (The editor

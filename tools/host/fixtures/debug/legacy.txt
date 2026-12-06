@@ -1,0 +1,3 @@
+# P4MiniShell debug log: 2 entries, 1 warnings
+[0] boot: ERROR: boot failed
+[1] net: WARN: retry

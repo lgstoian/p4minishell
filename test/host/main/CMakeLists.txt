@@ -20,6 +20,7 @@ set(HOST_PROD_SRCS
     "${HOST_COMPONENTS}/shell/shell_core.c"
     "${HOST_COMPONENTS}/shell/shell_print.c"
     "${HOST_COMPONENTS}/shell/shell_log.c"
+    "${HOST_COMPONENTS}/shell/shell_debug.c"
     "${HOST_COMPONENTS}/shell/shell_transcript.c"
     "${HOST_COMPONENTS}/storage/storage_path.c"
     "${HOST_COMPONENTS}/batch/batch_env.c"
@@ -124,6 +125,7 @@ set(HOST_TEST_SRCS
     "${HOST_TEST_DIR}/test_emoji.c"
     "${HOST_TEST_DIR}/test_js_canvas.c"
     "${HOST_TEST_DIR}/test_browser_cache.c"
+    "${HOST_TEST_DIR}/test_shell_debug_proto.c"
     ${HOST_PROD_SRCS}
 )
 

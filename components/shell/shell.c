@@ -24,6 +24,7 @@
 
 #include "shell.h"
 #include "shell_core_internal.h"
+#include "shell_debug.h"
 #include "shell_transcript_internal.h"
 #include "locale.h"
 #include "strutil.h"
@@ -43,6 +44,13 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "esp_debug_helpers.h"
+#if CONFIG_ESP_SYSTEM_GDBSTUB_RUNTIME
+#include "esp_gdbstub.h"
+#endif
+#if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH
+#include "esp_core_dump.h"
+#endif
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "p4heap.h"
@@ -1721,127 +1729,86 @@ void shell_transcript_update_anchor_position(const char *text)
     }
 }
 
+/**
+ * Shared task-snapshot core: one heap-allocated TaskStatus_t array (capped
+ * by P4_CONFIG_TASK_SNAPSHOT_MAX) filled by a single uxTaskGetSystemState()
+ * walk. Used by `ps`/`tasks`/`top` and by the task manager's per-slot
+ * runtime lookup — one implementation, never two snapshot walks. Free the
+ * result with shell_snapshot_free(). Never call from the LVGL/render task
+ * (the walk suspends scheduling long enough to underrun the panel) or
+ * during an OTA (PSRAM is unavailable).
+ */
+typedef enum {
+    SHELL_SNAPSHOT_OK = 0,
+    SHELL_SNAPSHOT_NO_MEM,
+    SHELL_SNAPSHOT_EMPTY
+} shell_snapshot_rc_t;
+
+static TaskStatus_t *shell_snapshot_alloc(uint32_t *obtained_out,
+                                           uint32_t *total_out,
+                                           shell_snapshot_rc_t *rc_out)
+{
+    uint32_t task_count = uxTaskGetNumberOfTasks();
+    TaskStatus_t *array;
+    uint32_t obtained = 0;
+    uint32_t total = 0;
+
+    if (rc_out != NULL) {
+        *rc_out = SHELL_SNAPSHOT_OK;
+    }
+    if (task_count == 0) {
+        task_count = 1;
+    }
+    if (task_count > P4_CONFIG_TASK_SNAPSHOT_MAX) {
+        task_count = P4_CONFIG_TASK_SNAPSHOT_MAX;
+    }
+    /* The TaskStatus_t array can exceed the 8 KB worker stack (one entry is
+     * ~40 bytes), so it is always heap-allocated. PSRAM first: `ps` under the
+     * full regression suite ran out of internal RAM on the EV board even
+     * though the snapshot is never touched by a flash write. */
+    array = p4heap_calloc_psram(task_count, sizeof(TaskStatus_t));
+    if (array == NULL) {
+        array = heap_caps_calloc(task_count, sizeof(TaskStatus_t),
+                                 MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    }
+    if (array == NULL) {
+        if (rc_out != NULL) {
+            *rc_out = SHELL_SNAPSHOT_NO_MEM;
+        }
+        return NULL;
+    }
+    obtained = uxTaskGetSystemState(array, task_count, &total);
+    if (obtained == 0) {
+        heap_caps_free(array);
+        if (rc_out != NULL) {
+            *rc_out = SHELL_SNAPSHOT_EMPTY;
+        }
+        return NULL;
+    }
+    if (obtained_out != NULL) {
+        *obtained_out = obtained;
+    }
+    if (total_out != NULL) {
+        *total_out = total;
+    }
+    return array;
+}
+
+static void shell_snapshot_free(TaskStatus_t *array)
+{
+    heap_caps_free(array);
+}
+
+/** State label for the task views (defined with the ps/top block). */
+static const char *shell_task_state_label(eTaskState state);
+
 /* ========================================================================
  * DEBUG LOG
  * ======================================================================== */
 
-bool shell_debug_parse_hex_addr(const char *text, uint32_t *addr_out)
-{
-    char *end;
-    unsigned long value;
-
-    if (text == NULL || addr_out == NULL || *text == '\0') {
-        return false;
-    }
-    /* DOS DEBUG numbers are hex; accept an optional 0x prefix. */
-    if (text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) {
-        text += 2;
-    }
-    if (*text == '\0') {
-        return false;
-    }
-    /* strtoul wraps on 32-bit long, so cap the digit count first: more than
-     * 8 hex digits cannot fit a 32-bit address (a 9-digit "100000000" would
-     * otherwise wrap to 0 and read as valid). */
-    if (strlen(text) > 8) {
-        return false;
-    }
-    value = strtoul(text, &end, 16);
-    if (end == text || *end != '\0' || value > UINT32_MAX) {
-        return false;
-    }
-    *addr_out = (uint32_t)value;
-    return true;
-}
-
-bool shell_debug_parse_hex_byte(const char *text, uint8_t *byte_out)
-{
-    char *end;
-    unsigned long value;
-
-    if (text == NULL || byte_out == NULL || *text == '\0') {
-        return false;
-    }
-    if (text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) {
-        text += 2;
-    }
-    if (*text == '\0') {
-        return false;
-    }
-    /* Same wraparound guard as the address parser: a byte is 1-2 digits. */
-    if (strlen(text) > 2) {
-        return false;
-    }
-    value = strtoul(text, &end, 16);
-    if (end == text || *end != '\0' || value > 0xFF) {
-        return false;
-    }
-    *byte_out = (uint8_t)value;
-    return true;
-}
-
-bool shell_debug_addr_readable(uint32_t addr, size_t len)
-{
-    uint64_t end;
-
-    if (len == 0) {
-        return false;
-    }
-    end = (uint64_t)addr + (uint64_t)len;
-    if (end > (uint64_t)UINT32_MAX + 1ULL) {
-        return false;
-    }
-    /* Probe both ends: the IDF memory regions are contiguous ranges, so a
-     * fully-inside range reads without faulting. */
-    if (!esp_ptr_byte_accessible((const void *)addr)) {
-        return false;
-    }
-    return esp_ptr_byte_accessible((const void *)(addr + len - 1));
-}
-
-/** True for address windows that hold code but never writable data: flash
- * (IROM cache and mask ROM) and RTC fast memory. Used by the poke guard. */
-static bool shell_debug_addr_known_code(uint32_t addr)
-{
-    intptr_t ip = (intptr_t)addr;
-
-    if (ip >= SOC_IROM_LOW && ip < SOC_IROM_HIGH) {
-        return true;
-    }
-    if (ip >= SOC_IROM_MASK_LOW && ip < SOC_IROM_MASK_HIGH) {
-        return true;
-    }
-#if SOC_RTC_FAST_MEM_SUPPORTED
-    if (ip >= SOC_RTC_IRAM_LOW && ip < SOC_RTC_IRAM_HIGH) {
-        return true;
-    }
-#endif
-    return false;
-}
-
-bool shell_debug_addr_writable(uint32_t addr, size_t len)
-{
-    uint64_t end;
-
-    if (len == 0) {
-        return false;
-    }
-    end = (uint64_t)addr + (uint64_t)len;
-    if (end > (uint64_t)UINT32_MAX + 1ULL) {
-        return false;
-    }
-    /* Writable RAM only: known code windows (flash IROM, RTC fast memory)
-     * stay read-only. esp_ptr_executable() is deliberately NOT used here: on
-     * ESP32-P4 the IRAM0/DRAM0 SRAM window is unified (SOC_IRAM_* ==
-     * SOC_DRAM_*), so it reports true for every RAM byte and would make
-     * `debug poke` refuse everything. The YES gate and the audit log remain
-     * the protection for ordinary RAM. */
-    if (shell_debug_addr_known_code(addr) ||
-        shell_debug_addr_known_code((uint32_t)(end - 1))) {
-        return false;
-    }
-    return shell_debug_addr_readable(addr, len);
-}
+/* The DEBUG hex parsers and the address guards now live in shell_debug.c
+ * (pure parsers + SoC-guarded address checks), so the host lane can compile
+ * them beside the event ring. */
 
 /** Print @p len bytes at @p addr as shared-format hex rows. */
 static void shell_debug_print_hex(uint32_t base_addr, const uint8_t *data, size_t len)
@@ -1879,10 +1846,10 @@ static void shell_debug_maybe_show_modal(const char *title, const uint8_t *bytes
 
 static void shell_debug_print_usage(void)
 {
-    shell_print_usage("Usage: debug | debug save [file] [txt|csv|json] | debug mem <addr> [len] | debug peek <addr> | debug poke <addr> <hex..> | debug disk <lba> [count]");
+    shell_print_usage("Usage: debug [log [n] [/b]|log /clear] | debug save [file] [txt|csv|json] | debug mem <addr> [len] [/b] | debug peek <addr> [/b] | debug poke <addr> <hex..> [/b] | debug disk <lba> [count] [/b] | debug task [name|handle] [/b] | debug snapshot [/b] | debug gdb [on|off|status] | debug coredump [on|off|save|status]");
 }
 
-static int shell_debug_do_mem(uint32_t addr, size_t len)
+static int shell_debug_do_mem(uint32_t addr, size_t len, bool bare)
 {
     uint8_t *heap;
     volatile const uint8_t *src;
@@ -1913,15 +1880,19 @@ static int shell_debug_do_mem(uint32_t addr, size_t len)
         heap[index] = src[index];
     }
 
-    shell_transcript_appendf_ansi(SH_LBL "debug.mem:" SH_RST " " SH_NUM "%08X" SH_RST " (%u bytes)\n",
-                                  (unsigned int)addr, (unsigned int)len);
+    if (!bare) {
+        shell_transcript_appendf_ansi(SH_LBL "debug.mem:" SH_RST " " SH_NUM "%08X" SH_RST " (%u bytes)\n",
+                                      (unsigned int)addr, (unsigned int)len);
+    }
     shell_debug_print_hex(addr, heap, len);
-    shell_debug_maybe_show_modal("Debug mem", heap, len, addr);
+    if (!bare) {
+        shell_debug_maybe_show_modal("Debug mem", heap, len, addr);
+    }
     free(heap);
     return 0;
 }
 
-static int shell_debug_do_peek(uint32_t addr)
+static int shell_debug_do_peek(uint32_t addr, bool bare)
 {
     uint8_t value;
 
@@ -1933,12 +1904,18 @@ static int shell_debug_do_peek(uint32_t addr)
     }
 
     value = *(volatile const uint8_t *)addr;
-    shell_transcript_appendf_ansi(SH_LBL "debug.peek:" SH_RST " " SH_NUM "%08X" SH_RST " = " SH_NUM "%02X" SH_RST "\n",
-                                   (unsigned int)addr, (unsigned int)value);
+    if (bare) {
+        shell_transcript_appendf("%08X %02X\n",
+                                 (unsigned int)addr, (unsigned int)value);
+    } else {
+        shell_transcript_appendf_ansi(SH_LBL "debug.peek:" SH_RST " " SH_NUM "%08X" SH_RST " = " SH_NUM "%02X" SH_RST "\n",
+                                      (unsigned int)addr, (unsigned int)value);
+    }
     return 0;
 }
 
-static int shell_debug_do_poke(uint32_t addr, uint8_t *bytes, size_t count)
+static int shell_debug_do_poke(uint32_t addr, uint8_t *bytes, size_t count,
+                               bool bare)
 {
     volatile uint8_t *dst;
     size_t index;
@@ -1974,12 +1951,17 @@ static int shell_debug_do_poke(uint32_t addr, uint8_t *bytes, size_t count)
     for (index = 0; index < count; index++) {
         dst[index] = bytes[index];
     }
-    shell_print_ok("debug: poked %u byte(s) at %08X",
-                   (unsigned int)count, (unsigned int)addr);
+    if (bare) {
+        shell_transcript_appendf("poked %u %08X\n",
+                                 (unsigned int)count, (unsigned int)addr);
+    } else {
+        shell_print_ok("debug: poked %u byte(s) at %08X",
+                       (unsigned int)count, (unsigned int)addr);
+    }
     return 0;
 }
 
-static int shell_debug_do_disk(uint32_t lba, uint32_t count)
+static int shell_debug_do_disk(uint32_t lba, uint32_t count, bool bare)
 {
     uint8_t *heap;
     esp_err_t error;
@@ -2011,135 +1993,561 @@ static int shell_debug_do_disk(uint32_t lba, uint32_t count)
         return 1;
     }
 
-    shell_transcript_appendf_ansi(SH_LBL "debug.disk:" SH_RST " LBA " SH_NUM "%lu" SH_RST " (%lu sectors)\n",
-                                  (unsigned long)lba, (unsigned long)count);
+    if (!bare) {
+        shell_transcript_appendf_ansi(SH_LBL "debug.disk:" SH_RST " LBA " SH_NUM "%lu" SH_RST " (%lu sectors)\n",
+                                      (unsigned long)lba, (unsigned long)count);
+    }
     shell_debug_print_hex(lba * 512, heap, (size_t)count * 512);
-    shell_debug_maybe_show_modal("Debug disk", heap, (size_t)count * 512, lba * 512);
+    if (!bare) {
+        shell_debug_maybe_show_modal("Debug disk", heap, (size_t)count * 512, lba * 512);
+    }
     free(heap);
     return 0;
 }
 
-int shell_command_debug(int argc, char **argv)
+/** True when the argument list carries a bare machine-readable /b switch. */
+static bool shell_debug_has_bare(int argc, char **argv)
 {
-    if (argc >= 2 && !shell_text_equals_ignore_case(argv[1], "save")) {
-        if (shell_text_equals_ignore_case(argv[1], "mem")) {
-            char *end;
-            uint32_t addr;
-            unsigned long len = 128;
+    int i;
 
-            if (argc < 3 || argc > 4 || !shell_debug_parse_hex_addr(argv[2], &addr)) {
-                shell_debug_print_usage();
-                return 2;
-            }
-            if (argc == 4) {
-                len = strtoul(argv[3], &end, 0);
-                if (end == argv[3] || *end != '\0') {
-                    shell_debug_print_usage();
-                    return 2;
-                }
-            }
-            return shell_debug_do_mem(addr, (size_t)len);
+    for (i = 1; i < argc; i++) {
+        if (argv[i][0] == '/' && (argv[i][1] == 'b' || argv[i][1] == 'B') &&
+            argv[i][2] == '\0') {
+            return true;
         }
-        if (shell_text_equals_ignore_case(argv[1], "peek")) {
-            uint32_t addr;
+    }
+    return false;
+}
 
-            if (argc != 3 || !shell_debug_parse_hex_addr(argv[2], &addr)) {
-                shell_debug_print_usage();
-                return 2;
-            }
-            return shell_debug_do_peek(addr);
-        }
-        if (shell_text_equals_ignore_case(argv[1], "poke")) {
-            uint32_t addr;
-            uint8_t *bytes;
-            int count = 0;
-            int index;
-            int rc;
+/** Copy argv without the bare /b switch so the parsers never see it. */
+static int shell_debug_strip_bare(int argc, char **argv, char **out)
+{
+    int i;
+    int count = 0;
 
-            if (argc < 4 || !shell_debug_parse_hex_addr(argv[2], &addr)) {
-                shell_debug_print_usage();
-                return 2;
-            }
-            if (argc - 3 > P4_CONFIG_DEBUG_POKE_MAX_BYTES) {
-                shell_print_error("debug poke: at most %u bytes per invocation",
-                                  (unsigned int)P4_CONFIG_DEBUG_POKE_MAX_BYTES);
-                return 2;
-            }
-            bytes = malloc((size_t)(argc - 3));
-            if (bytes == NULL) {
-                shell_print_error("debug poke: out of memory");
-                return 1;
-            }
-            for (index = 3; index < argc; index++) {
-                if (!shell_debug_parse_hex_byte(argv[index], &bytes[count])) {
-                    shell_print_error("debug poke: bad hex byte %s", argv[index]);
-                    free(bytes);
-                    return 2;
-                }
-                count++;
-            }
-            rc = shell_debug_do_poke(addr, bytes, (size_t)count);
-            free(bytes);
-            return rc;
+    for (i = 0; i < argc; i++) {
+        if (i > 0 && argv[i][0] == '/' &&
+            (argv[i][1] == 'b' || argv[i][1] == 'B') && argv[i][2] == '\0') {
+            continue;
         }
-        if (shell_text_equals_ignore_case(argv[1], "disk")) {
-            char *end;
-            unsigned long lba;
-            unsigned long count = 1;
+        out[count++] = argv[i];
+    }
+    return count;
+}
 
-            if (argc < 3 || argc > 4) {
-                shell_debug_print_usage();
-                return 2;
-            }
-            lba = strtoul(argv[2], &end, 0);
-            if (end == argv[2] || *end != '\0') {
-                shell_debug_print_usage();
-                return 2;
-            }
-            if (argc == 4) {
-                count = strtoul(argv[3], &end, 0);
-                if (end == argv[3] || *end != '\0') {
-                    shell_debug_print_usage();
-                    return 2;
-                }
-            }
-            return shell_debug_do_disk((uint32_t)lba, (uint32_t)count);
+/** Print the ring oldest-first. @p last_n limits to the newest N entries
+ *  (0 = all). Bare mode emits one CSV row per event. */
+static void shell_debug_print_ring(bool bare, size_t last_n)
+{
+    size_t count = shell_debug_get_count();
+    size_t first = 0;
+    size_t i;
+
+    if (last_n != 0 && count > last_n) {
+        first = count - last_n;
+    }
+    for (i = first; i < count; i++) {
+        shell_debug_event_t event;
+        char text[SHELL_DEBUG_EVENT_BYTES * 2 + SHELL_DEBUG_TAG_BYTES * 2 + 64];
+
+        if (!shell_debug_get_event(i, &event)) {
+            break;
         }
-        shell_debug_print_usage();
-        return 2;
+        if (bare) {
+            shell_debug_format_csv(&event, i, text, sizeof(text));
+            shell_transcript_append_text(text);
+            shell_transcript_append_text("\n");
+            continue;
+        }
+        shell_debug_format_bare(&event, text, sizeof(text));
+        switch (event.severity) {
+        case SHELL_DEBUG_SEVERITY_ERROR:
+            shell_transcript_appendf_ansi("  " SH_MUTE "[%u]" SH_RST " " SH_ERR "%s" SH_RST "\n",
+                                          (unsigned int)i, text);
+            break;
+        case SHELL_DEBUG_SEVERITY_WARNING:
+            shell_transcript_appendf_ansi("  " SH_MUTE "[%u]" SH_RST " " SH_WARN "%s" SH_RST "\n",
+                                          (unsigned int)i, text);
+            break;
+        case SHELL_DEBUG_SEVERITY_TRACE:
+            shell_transcript_appendf_ansi("  " SH_MUTE "[%u]" SH_RST " " SH_MUTE "%s" SH_RST "\n",
+                                          (unsigned int)i, text);
+            break;
+        case SHELL_DEBUG_SEVERITY_INFO:
+        default:
+            shell_transcript_appendf_ansi("  " SH_MUTE "[%u]" SH_RST " %s\n",
+                                          (unsigned int)i, text);
+            break;
+        }
+    }
+}
+
+/** `debug` / `debug log [n] [/b]` - print the event ring. */
+static int shell_debug_do_log(int argc, char **argv)
+{
+    bool bare = shell_debug_has_bare(argc, argv);
+    size_t last_n = 0;
+    int i;
+
+    for (i = 2; i < argc; i++) {
+        char *end;
+        unsigned long n;
+
+        if (argv[i][0] == '/') {
+            continue;
+        }
+        n = strtoul(argv[i], &end, 0);
+        if (end == argv[i] || *end != '\0') {
+            shell_debug_print_usage();
+            return 2;
+        }
+        last_n = (size_t)n;
     }
 
-    {
-        size_t i;
-        size_t entry_count = shell_debug_get_count();
-        char entry[SHELL_DEBUG_ENTRY_BYTES];
-
-        shell_transcript_appendf_ansi(SH_LBL "debug.log:" SH_RST " %u entries, " SH_WARN "%u warnings" SH_RST "\n",
-                                 (unsigned int)entry_count,
+    if (bare) {
+        shell_transcript_appendf("debug.log: %u entries, %u warnings\n",
+                                 (unsigned int)shell_debug_get_count(),
                                  (unsigned int)shell_get_warning_count());
+    } else {
+        shell_transcript_appendf_ansi(SH_LBL "debug.log:" SH_RST " %u entries, " SH_WARN "%u warnings" SH_RST "\n",
+                                      (unsigned int)shell_debug_get_count(),
+                                      (unsigned int)shell_get_warning_count());
         shell_transcript_appendf_ansi(SH_LBL "transcript trims:" SH_RST " " SH_NUM "%u" SH_RST " (internal guard)\n",
-                                 (unsigned int)s_transcript_trim_count);
-
-        if (entry_count == 0) {
+                                      (unsigned int)s_transcript_trim_count);
+    }
+    if (shell_debug_get_count() == 0) {
+        if (!bare) {
             shell_transcript_appendf_ansi(SH_MUTE "debug.log: (empty)" SH_RST "\n");
-            return 0;
-        }
-
-        for (i = 0; i < entry_count; i++) {
-            if (!shell_debug_get_entry(i, entry, sizeof(entry))) {
-                break;
-            }
-            /* Color errors red, warnings yellow */
-            if (strstr(entry, "ERROR") != NULL) {
-                shell_transcript_appendf_ansi("  " SH_MUTE "[%u]" SH_RST " " SH_ERR "%s" SH_RST "\n", (unsigned int)i, entry);
-            } else if (strstr(entry, "WARN") != NULL) {
-                shell_transcript_appendf_ansi("  " SH_MUTE "[%u]" SH_RST " " SH_WARN "%s" SH_RST "\n", (unsigned int)i, entry);
-            } else {
-                shell_transcript_appendf_ansi("  " SH_MUTE "[%u]" SH_RST " %s\n", (unsigned int)i, entry);
-            }
         }
         return 0;
     }
+    if (bare) {
+        shell_transcript_append_text("index,severity,task,tag,message\n");
+    }
+    shell_debug_print_ring(bare, last_n);
+    return 0;
+}
+
+#if CONFIG_ESP_SYSTEM_USE_EH_FRAME
+/** Bounded backtrace of the calling task (only with EH-Frame unwinding). */
+static void shell_debug_print_backtrace(void)
+{
+    esp_backtrace_frame_t frame;
+    uint32_t pc;
+    uint32_t sp;
+    uint32_t next_pc;
+    int depth;
+
+    esp_backtrace_get_start(&pc, &sp, &next_pc);
+    frame.pc = pc;
+    frame.sp = sp;
+    frame.next_pc = next_pc;
+    frame.exc_frame = NULL;
+    shell_transcript_appendf_ansi(SH_LBL "debug.backtrace (calling task):" SH_RST "\n");
+    for (depth = 0; depth < P4_CONFIG_DEBUG_BACKTRACE_MAX; depth++) {
+        shell_transcript_appendf_ansi("  " SH_NUM "%08X" SH_RST " sp=" SH_NUM "%08X" SH_RST "\n",
+                                      (unsigned int)frame.pc, (unsigned int)frame.sp);
+        if (frame.next_pc == 0) {
+            break;
+        }
+        if (!esp_backtrace_get_next_frame(&frame)) {
+            break;
+        }
+    }
+}
+#endif
+
+/** `debug task [name|handle] [/b]` - one task's detail plus a bounded
+ *  backtrace, or a compact list. Reuses the one snapshot helper. */
+static int shell_debug_do_task(int argc, char **argv, bool bare)
+{
+    shell_snapshot_rc_t snapshot_rc = SHELL_SNAPSHOT_OK;
+    TaskStatus_t *array;
+    uint32_t obtained = 0;
+    uint32_t total = 0;
+    const char *selector = NULL;
+    uint32_t handle_addr = 0;
+    bool have_handle = false;
+    uint32_t i;
+
+    for (i = 2; i < (uint32_t)argc; i++) {
+        if (argv[i][0] == '/') {
+            continue;
+        }
+        selector = argv[i];
+    }
+    if (selector != NULL && shell_debug_parse_hex_addr(selector, &handle_addr)) {
+        have_handle = true;
+    }
+
+    array = shell_snapshot_alloc(&obtained, &total, &snapshot_rc);
+    if (array == NULL) {
+        shell_print_error("debug task: snapshot failed (%s)",
+                          snapshot_rc == SHELL_SNAPSHOT_NO_MEM
+                          ? "out of memory" : "no tasks");
+        return 1;
+    }
+
+    if (selector == NULL) {
+        if (bare) {
+            for (i = 0; i < obtained; i++) {
+                shell_transcript_appendf("%s %s %u %u\n",
+                                         array[i].pcTaskName,
+                                         shell_task_state_label(array[i].eCurrentState),
+                                         (unsigned int)array[i].uxCurrentPriority,
+                                         (unsigned int)(array[i].usStackHighWaterMark
+                                                        * sizeof(StackType_t)));
+            }
+        } else {
+            shell_transcript_appendf_ansi(SH_LBL "debug.task:" SH_RST " " SH_NUM "%u" SH_RST " tasks\n",
+                                          (unsigned int)obtained);
+            for (i = 0; i < obtained; i++) {
+                shell_transcript_appendf_ansi("  " SH_LBL "%-16s" SH_RST " %-3s "
+                                              SH_LBL "prio=" SH_RST SH_NUM "%u" SH_RST
+                                              " " SH_LBL "head=" SH_RST SH_NUM "%u" SH_RST "\n",
+                                              array[i].pcTaskName,
+                                              shell_task_state_label(array[i].eCurrentState),
+                                              (unsigned int)array[i].uxCurrentPriority,
+                                              (unsigned int)(array[i].usStackHighWaterMark
+                                                             * sizeof(StackType_t)));
+            }
+        }
+        shell_snapshot_free(array);
+        return 0;
+    }
+
+    for (i = 0; i < obtained; i++) {
+        bool match = have_handle
+                     ? ((uint32_t)(uintptr_t)array[i].xHandle == handle_addr)
+                     : shell_text_equals_ignore_case(array[i].pcTaskName, selector);
+
+        if (!match) {
+            continue;
+        }
+        if (bare) {
+            shell_transcript_appendf("%s %s %u %u\n",
+                                     array[i].pcTaskName,
+                                     shell_task_state_label(array[i].eCurrentState),
+                                     (unsigned int)array[i].uxCurrentPriority,
+                                     (unsigned int)(array[i].usStackHighWaterMark
+                                                    * sizeof(StackType_t)));
+        } else {
+            shell_transcript_appendf_ansi(SH_LBL "debug.task:" SH_RST " " SH_VAL "%s" SH_RST "\n",
+                                          array[i].pcTaskName);
+            shell_transcript_appendf_ansi("  " SH_LBL "state=" SH_RST "%s"
+                                          " " SH_LBL "prio=" SH_RST SH_NUM "%u" SH_RST
+                                          " " SH_LBL "head=" SH_RST SH_NUM "%u" SH_RST "\n",
+                                          shell_task_state_label(array[i].eCurrentState),
+                                          (unsigned int)array[i].uxCurrentPriority,
+                                          (unsigned int)(array[i].usStackHighWaterMark
+                                                         * sizeof(StackType_t)));
+#if CONFIG_ESP_SYSTEM_USE_EH_FRAME
+            shell_debug_print_backtrace();
+#else
+            shell_transcript_appendf_ansi(SH_MUTE "debug.task: backtrace needs CONFIG_ESP_SYSTEM_USE_EH_FRAME" SH_RST "\n");
+#endif
+        }
+        shell_snapshot_free(array);
+        return 0;
+    }
+
+    shell_print_error("debug task: no task matching %s", selector);
+    shell_snapshot_free(array);
+    return 1;
+}
+
+/** `debug snapshot [/b]` - compose a one-line-per-fact snapshot from the
+ *  existing accessors; no third telemetry implementation. */
+static int shell_debug_do_snapshot(bool bare)
+{
+    size_t free_heap = heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    size_t min_free = heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT);
+    size_t internal_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    uint32_t task_count = uxTaskGetNumberOfTasks();
+    uint32_t uptime_sec = (uint32_t)((esp_timer_get_time() - s_boot_timestamp_us) / 1000000);
+    const char *wifi = NULL;
+    int battery_mv = -1;
+    int battery_percent = -1;
+    int battery_raw = -1;
+    int battery_gpio = -1;
+    bool have_battery = false;
+
+    if (shell_core_command_ops.wifi_state_string != NULL) {
+        wifi = shell_core_command_ops.wifi_state_string();
+    }
+    if (shell_core_command_ops.battery_read != NULL) {
+        have_battery = (shell_core_command_ops.battery_read(&battery_mv, &battery_percent,
+                                                           &battery_raw, &battery_gpio) == ESP_OK);
+    }
+
+    if (bare) {
+        shell_transcript_appendf("uptime %u\n", (unsigned int)uptime_sec);
+        shell_transcript_appendf("free %u\n", (unsigned int)free_heap);
+        shell_transcript_appendf("min_free %u\n", (unsigned int)min_free);
+        shell_transcript_appendf("internal %u\n", (unsigned int)internal_free);
+        shell_transcript_appendf("tasks %u\n", (unsigned int)task_count);
+        shell_transcript_appendf("ring %u\n", (unsigned int)shell_debug_get_count());
+        shell_transcript_appendf("warnings %u\n", (unsigned int)shell_get_warning_count());
+        if (wifi != NULL) {
+            shell_transcript_appendf("wifi %s\n", wifi);
+        }
+        if (have_battery) {
+            shell_transcript_appendf("battery %d %d\n", battery_mv, battery_percent);
+        }
+        return 0;
+    }
+
+    shell_print_heading("debug snapshot");
+    shell_print_field_num("uptime (s)", (long)uptime_sec);
+    shell_print_field_num("heap free", (long)free_heap);
+    shell_print_field_num("heap min free", (long)min_free);
+    shell_print_field_num("internal free", (long)internal_free);
+    shell_print_field_num("tasks", (long)task_count);
+    shell_print_field_num("ring entries", (long)shell_debug_get_count());
+    shell_print_field_num("warnings", (long)shell_get_warning_count());
+    if (wifi != NULL) {
+        shell_print_field("wifi", "%s", wifi);
+    }
+    if (have_battery) {
+        shell_print_field_num("battery (mV)", (long)battery_mv);
+        shell_print_field_num("battery (%)", (long)battery_percent);
+    }
+    return 0;
+}
+
+/** `debug gdb [on|off|status]` - start the runtime GDB stub. */
+static int shell_debug_do_gdb(int argc, char **argv)
+{
+    const char *verb = (argc >= 2) ? argv[1] : "status";
+#if CONFIG_ESP_SYSTEM_GDBSTUB_RUNTIME
+    static bool s_gdb_started = false;
+
+    if (shell_text_equals_ignore_case(verb, "on")) {
+        if (s_gdb_started) {
+            shell_transcript_appendf("debug.gdb: already started\n");
+            return 0;
+        }
+        esp_gdbstub_init();
+        s_gdb_started = true;
+        shell_transcript_appendf("debug.gdb: started (target remote :3333)\n");
+        return 0;
+    }
+    if (shell_text_equals_ignore_case(verb, "off")) {
+        /* IDF 5.5 exposes no public runtime stop; the stub runs until reboot. */
+        shell_transcript_appendf("debug.gdb: the runtime stub cannot be stopped; reboot to disable\n");
+        return 1;
+    }
+    shell_transcript_appendf("debug.gdb: %s\n", s_gdb_started ? "on" : "off");
+    return 0;
+#else
+    (void)verb;
+    shell_transcript_appendf("debug.gdb: needs CONFIG_ESP_SYSTEM_GDBSTUB_RUNTIME\n");
+    return 1;
+#endif
+}
+
+/** `debug coredump [on|off|save|status]` - inspect the flash coredump. */
+static int shell_debug_do_coredump(int argc, char **argv)
+{
+    const char *verb = (argc >= 2) ? argv[1] : "status";
+#if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH
+    if (shell_text_equals_ignore_case(verb, "on")) {
+        shell_transcript_appendf("debug.coredump: enabled (compile-time, flash)\n");
+        return 0;
+    }
+    if (shell_text_equals_ignore_case(verb, "off")) {
+        shell_transcript_appendf("debug.coredump: compile-time; rebuild with CONFIG_ESP_COREDUMP_ENABLE_TO_NONE\n");
+        return 1;
+    }
+    if (shell_text_equals_ignore_case(verb, "save")) {
+        size_t addr = 0;
+        size_t size = 0;
+        esp_err_t error = esp_core_dump_image_check();
+
+        if (error == ESP_ERR_NOT_FOUND) {
+            shell_transcript_appendf("debug.coredump: no coredump stored\n");
+            return 1;
+        }
+        if (error != ESP_OK) {
+            shell_print_error("debug.coredump: stored image is invalid (%s)",
+                              esp_err_to_name(error));
+            return 1;
+        }
+        if (esp_core_dump_image_get(&addr, &size) != ESP_OK) {
+            shell_print_error("debug.coredump: cannot locate the stored image");
+            return 1;
+        }
+        shell_transcript_appendf("debug.coredump: valid image at %08X (%u bytes)\n",
+                                 (unsigned int)addr, (unsigned int)size);
+#if CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF
+        {
+            esp_core_dump_summary_t summary;
+            if (esp_core_dump_get_summary(&summary) == ESP_OK) {
+                shell_transcript_appendf("debug.coredump: task=%s pc=%08X\n",
+                                         summary.exc_task,
+                                         (unsigned int)summary.exc_pc);
+                shell_record_panic(summary.exc_task, summary.exc_pc, 0, 0,
+                                   "stored coredump inspected");
+            }
+        }
+#endif
+        return 0;
+    }
+    shell_transcript_appendf("debug.coredump: flash enabled (compile-time)\n");
+    return 0;
+#else
+    (void)verb;
+    shell_transcript_appendf("debug.coredump: needs CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH\n");
+    return 1;
+#endif
+}
+
+int shell_command_debug(int argc, char **argv)
+{
+    bool bare;
+
+    if (argc >= 2 && shell_text_equals_ignore_case(argv[1], "log")) {
+        if (argc >= 3 && shell_text_equals_ignore_case(argv[2], "/clear")) {
+            shell_debug_log_reset();
+            shell_transcript_appendf("debug.log: cleared\n");
+            return 0;
+        }
+        return shell_debug_do_log(argc, argv);
+    }
+    if (argc >= 2 && shell_text_equals_ignore_case(argv[1], "/clear")) {
+        shell_debug_log_reset();
+        shell_transcript_appendf("debug.log: cleared\n");
+        return 0;
+    }
+    if (argc < 2 || shell_text_equals_ignore_case(argv[1], "/b")) {
+        return shell_debug_do_log(argc, argv);
+    }
+
+    bare = shell_debug_has_bare(argc, argv);
+
+    if (shell_text_equals_ignore_case(argv[1], "mem")) {
+        char *clean[8];
+        int clean_argc = shell_debug_strip_bare(argc, argv, clean);
+        char *end;
+        uint32_t addr;
+        unsigned long len = 128;
+
+        if (clean_argc < 3 || clean_argc > 4 ||
+            !shell_debug_parse_hex_addr(clean[2], &addr)) {
+            shell_debug_print_usage();
+            return 2;
+        }
+        if (clean_argc == 4) {
+            len = strtoul(clean[3], &end, 0);
+            if (end == clean[3] || *end != '\0') {
+                shell_debug_print_usage();
+                return 2;
+            }
+        }
+        return shell_debug_do_mem(addr, (size_t)len, bare);
+    }
+    if (shell_text_equals_ignore_case(argv[1], "peek")) {
+        char *clean[8];
+        int clean_argc = shell_debug_strip_bare(argc, argv, clean);
+        uint32_t addr;
+
+        if (clean_argc != 3 || !shell_debug_parse_hex_addr(clean[2], &addr)) {
+            shell_debug_print_usage();
+            return 2;
+        }
+        return shell_debug_do_peek(addr, bare);
+    }
+    if (shell_text_equals_ignore_case(argv[1], "poke")) {
+        uint32_t addr;
+        uint8_t *bytes;
+        int count = 0;
+        int payload_args = 0;
+        int index;
+        int rc;
+
+        if (argc < 4 || !shell_debug_parse_hex_addr(argv[2], &addr)) {
+            shell_debug_print_usage();
+            return 2;
+        }
+        /* Count the payload tokens, ignoring a trailing /b. */
+        for (index = 3; index < argc; index++) {
+            if (argv[index][0] == '/' &&
+                (argv[index][1] == 'b' || argv[index][1] == 'B') &&
+                argv[index][2] == '\0') {
+                continue;
+            }
+            payload_args++;
+        }
+        if (payload_args == 0) {
+            shell_debug_print_usage();
+            return 2;
+        }
+        if (payload_args > P4_CONFIG_DEBUG_POKE_MAX_BYTES) {
+            shell_print_error("debug poke: at most %u bytes per invocation",
+                              (unsigned int)P4_CONFIG_DEBUG_POKE_MAX_BYTES);
+            return 2;
+        }
+        bytes = malloc((size_t)payload_args);
+        if (bytes == NULL) {
+            shell_print_error("debug poke: out of memory");
+            return 1;
+        }
+        for (index = 3; index < argc; index++) {
+            if (argv[index][0] == '/' &&
+                (argv[index][1] == 'b' || argv[index][1] == 'B') &&
+                argv[index][2] == '\0') {
+                continue;
+            }
+            if (!shell_debug_parse_hex_byte(argv[index], &bytes[count])) {
+                shell_print_error("debug poke: bad hex byte %s", argv[index]);
+                free(bytes);
+                return 2;
+            }
+            count++;
+        }
+        rc = shell_debug_do_poke(addr, bytes, (size_t)count, bare);
+        free(bytes);
+        return rc;
+    }
+    if (shell_text_equals_ignore_case(argv[1], "disk")) {
+        char *clean[8];
+        int clean_argc = shell_debug_strip_bare(argc, argv, clean);
+        char *end;
+        unsigned long lba;
+        unsigned long count = 1;
+
+        if (clean_argc < 3 || clean_argc > 4) {
+            shell_debug_print_usage();
+            return 2;
+        }
+        lba = strtoul(clean[2], &end, 0);
+        if (end == clean[2] || *end != '\0') {
+            shell_debug_print_usage();
+            return 2;
+        }
+        if (clean_argc == 4) {
+            count = strtoul(clean[3], &end, 0);
+            if (end == clean[3] || *end != '\0') {
+                shell_debug_print_usage();
+                return 2;
+            }
+        }
+        return shell_debug_do_disk((uint32_t)lba, (uint32_t)count, bare);
+    }
+    if (shell_text_equals_ignore_case(argv[1], "task")) {
+        return shell_debug_do_task(argc, argv, bare);
+    }
+    if (shell_text_equals_ignore_case(argv[1], "snapshot")) {
+        return shell_debug_do_snapshot(bare);
+    }
+    if (shell_text_equals_ignore_case(argv[1], "gdb")) {
+        return shell_debug_do_gdb(argc, argv);
+    }
+    if (shell_text_equals_ignore_case(argv[1], "coredump")) {
+        return shell_debug_do_coredump(argc, argv);
+    }
+    shell_debug_print_usage();
+    return 2;
 }
 
 /* ========================================================================
@@ -4823,76 +5231,6 @@ static bool shell_task_parse_sort(const char *value, shell_task_sort_key_t *key,
         value++;
     }
     return true;
-}
-
-/**
- * Shared task-snapshot core: one heap-allocated TaskStatus_t array (capped
- * by P4_CONFIG_TASK_SNAPSHOT_MAX) filled by a single uxTaskGetSystemState()
- * walk. Used by `ps`/`tasks`/`top` and by the task manager's per-slot
- * runtime lookup — one implementation, never two snapshot walks. Free the
- * result with shell_snapshot_free(). Never call from the LVGL/render task
- * (the walk suspends scheduling long enough to underrun the panel) or
- * during an OTA (PSRAM is unavailable).
- */
-typedef enum {
-    SHELL_SNAPSHOT_OK = 0,
-    SHELL_SNAPSHOT_NO_MEM,
-    SHELL_SNAPSHOT_EMPTY
-} shell_snapshot_rc_t;
-
-static TaskStatus_t *shell_snapshot_alloc(uint32_t *obtained_out,
-                                           uint32_t *total_out,
-                                           shell_snapshot_rc_t *rc_out)
-{
-    uint32_t task_count = uxTaskGetNumberOfTasks();
-    TaskStatus_t *array;
-    uint32_t obtained = 0;
-    uint32_t total = 0;
-
-    if (rc_out != NULL) {
-        *rc_out = SHELL_SNAPSHOT_OK;
-    }
-    if (task_count == 0) {
-        task_count = 1;
-    }
-    if (task_count > P4_CONFIG_TASK_SNAPSHOT_MAX) {
-        task_count = P4_CONFIG_TASK_SNAPSHOT_MAX;
-    }
-    /* The TaskStatus_t array can exceed the 8 KB worker stack (one entry is
-     * ~40 bytes), so it is always heap-allocated. PSRAM first: `ps` under the
-     * full regression suite ran out of internal RAM on the EV board even
-     * though the snapshot is never touched by a flash write. */
-    array = p4heap_calloc_psram(task_count, sizeof(TaskStatus_t));
-    if (array == NULL) {
-        array = heap_caps_calloc(task_count, sizeof(TaskStatus_t),
-                                 MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    }
-    if (array == NULL) {
-        if (rc_out != NULL) {
-            *rc_out = SHELL_SNAPSHOT_NO_MEM;
-        }
-        return NULL;
-    }
-    obtained = uxTaskGetSystemState(array, task_count, &total);
-    if (obtained == 0) {
-        heap_caps_free(array);
-        if (rc_out != NULL) {
-            *rc_out = SHELL_SNAPSHOT_EMPTY;
-        }
-        return NULL;
-    }
-    if (obtained_out != NULL) {
-        *obtained_out = obtained;
-    }
-    if (total_out != NULL) {
-        *total_out = total;
-    }
-    return array;
-}
-
-static void shell_snapshot_free(TaskStatus_t *array)
-{
-    heap_caps_free(array);
 }
 
 /**

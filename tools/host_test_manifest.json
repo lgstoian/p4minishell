@@ -12,7 +12,7 @@
   ],
   "phase": 1,
   "target": "linux",
-  "expected_cases": 383,
+  "expected_cases": 393,
   "prelude": [
     {
       "name": "batch_env_pool_init",
@@ -72,7 +72,8 @@
     "test_theme.c",
     "test_css_color.c",
     "test_emoji.c",
-    "test_js_canvas.c"
+    "test_js_canvas.c",
+    "test_shell_debug_proto.c"
   ],
   "excluded": {
     "test_alarm.c": "data store: REQUIRES storage + board_bsp for its on-disk backend",

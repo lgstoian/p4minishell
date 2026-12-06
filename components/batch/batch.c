@@ -32,6 +32,7 @@
 #include "filetype.h"
 #include "modal_surf.h"
 #include "shell.h"
+#include "shell_debug.h"
 #include "markdown.h"
 #include "ansi_palette.h"
 #include "p4minishell_config.h"
@@ -4362,6 +4363,9 @@ static esp_err_t shell_batch_run_internal(const char *path, const char *start_la
         shell_transcript_append_text("call: maximum batch nesting depth reached\n");
         return ESP_ERR_INVALID_STATE;
     }
+    /* One batch seam for the trace model: every script/frame enters here. */
+    shell_record_tracef("batch", "run %s depth %d",
+                        path != NULL ? path : "-", depth);
 
     /* Both the frame and the read buffer are heap-allocated. This function
      * recurses once per nesting level and each level also re-enters the
