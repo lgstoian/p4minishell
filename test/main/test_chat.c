@@ -17,7 +17,7 @@
 #include <string.h>
 
 /* --- Config init --- */
-TEST_CASE("chat config init default", "[chat]")
+void test_chat_01(void)
 {
     chat_config_t config;
     chat_config_init_default(&config);
@@ -41,7 +41,7 @@ TEST_CASE("chat config init default", "[chat]")
  * constants match expectations and the ring sizes are powers of two
  * (not strictly required but good practice). */
 
-TEST_CASE("chat config ring sizes are reasonable", "[chat]")
+void test_chat_02(void)
 {
     /* Inbox and log caps should be > 0 and reasonable for PSRAM. */
     TEST_ASSERT_GREATER_THAN(0, P4_CONFIG_CHAT_INBOX_MAX);
@@ -55,7 +55,7 @@ TEST_CASE("chat config ring sizes are reasonable", "[chat]")
 }
 
 /* --- Config validation edge cases --- */
-TEST_CASE("chat config bounds", "[chat]")
+void test_chat_03(void)
 {
     chat_config_t config;
     chat_config_init_default(&config);
@@ -80,7 +80,7 @@ TEST_CASE("chat config bounds", "[chat]")
 }
 
 /* --- Sequence/log bounds --- */
-TEST_CASE("chat sequence log bounds", "[chat]")
+void test_chat_04(void)
 {
     /* A sequence-carrier log must exist and hold at least one message; the
      * live sequence counter itself needs a started chat host (board-only). */

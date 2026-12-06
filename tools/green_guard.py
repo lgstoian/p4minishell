@@ -53,6 +53,7 @@ import operator
 import os
 import re
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST_DIR = os.path.join(ROOT, "test", "main")
@@ -245,6 +246,7 @@ def parse_cmake_sources():
 def scan_c_suite():
     errors, warnings = [], []
     defined = set()
+    defined_by_file = {}
     all_tests = []
     cmake = parse_cmake_sources()
 
@@ -258,7 +260,9 @@ def scan_c_suite():
         all_tests.extend((fn, t[0]) for t in tests)
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
             stripped = strip_c(fh.read())
-        defined.update(m.group(1) for m in FUNC_RE.finditer(stripped))
+        names = set(m.group(1) for m in FUNC_RE.finditer(stripped))
+        defined.update(names)
+        defined_by_file[fn] = names
         if fn not in cmake:
             errors.append("test/main/%s: not listed in test/main/CMakeLists.txt SRCS "
                           "(never compiled -> false green)" % fn)
@@ -282,18 +286,29 @@ def scan_c_suite():
         errors.append("test_main.c: RUN_TEST(%s) has no extern/definition" % name)
     for name in sorted({n for n in runs if runs.count(n) > 1}):
         warnings.append("test_main.c: %s is RUN_TEST-ed more than once" % name)
-    for name in sorted(defined - run_set):
-        # TEST_CASE self-registering tests do not appear as test_* functions.
-        warnings.append("test/main: %s is defined but never RUN_TEST-ed "
-                        "(never run -> false green risk)" % name)
 
-    # TEST_CASE must not also be RUN_TEST-ed.
-    for fn, name in all_tests:
-        if name.startswith("TEST_CASE:"):
-            continue
-        if name not in run_set:
-            # Already covered by the extern/run checks; keep the report quiet.
-            pass
+    # A TEST_CASE block registers through a constructor, but nothing pulls the
+    # object out of libmain.a, so the constructor never runs: the tests are
+    # counted by the guard yet never execute. That false green shipped for 52
+    # CAS/chat/EPUB tests. Any TEST_CASE in a compiled suite is therefore an
+    # error until it is converted to void test_*(void) + RUN_TEST.
+    test_case_files = sorted({fn for fn, name in all_tests
+                              if name.startswith("TEST_CASE:")})
+    for fn in test_case_files:
+        if fn in cmake:
+            errors.append(
+                "test/main/%s: uses TEST_CASE self-registration, which the on-board "
+                "linker never pulls in -> the tests silently never run; convert to "
+                "void test_*(void) + RUN_TEST" % fn)
+
+    for name in sorted(defined - run_set):
+        owners = sorted(fn for fn, names in defined_by_file.items() if name in names)
+        if any(fn in cmake for fn in owners):
+            errors.append("test/main: %s is defined in a compiled suite but never "
+                          "RUN_TEST-ed (never run -> false green)" % name)
+        else:
+            warnings.append("test/main: %s is defined but never RUN_TEST-ed "
+                            "(never run -> false green risk)" % name)
     return errors, warnings, all_tests
 
 
@@ -575,6 +590,7 @@ def self_test():
     report are untouched. If one guard stops firing, this exits non-zero even
     though the shipped suites are all green.
     """
+    global TEST_DIR
     header = ('from p4test.asserts import Checklist\n'
               'def run(dev, ctx):\n'
               '    c = Checklist("selftest")\n')
@@ -626,6 +642,42 @@ def self_test():
         os.path.join(TEST_DIR, "test_selftest.c"))
     checks.append(("C tautological assertion rejected",
                    any("tautological assertion" in item for item in c_e2)))
+
+    # Suite-level false-green canaries: a compiled TEST_CASE block and a
+    # compiled-but-never-RUN_TEST function must both be errors.
+    saved_test_dir = TEST_DIR
+    try:
+        with tempfile.TemporaryDirectory(dir=os.path.join(ROOT, ".agent")) as tmp:
+            TEST_DIR = tmp
+            with open(os.path.join(tmp, "CMakeLists.txt"), "w",
+                      encoding="utf-8") as fh:
+                fh.write("idf_component_register(SRCS test_case_suite.c "
+                         "test_orphan_suite.c INCLUDE_DIRS .)\n")
+            with open(os.path.join(tmp, "test_main.c"), "w",
+                      encoding="utf-8") as fh:
+                fh.write("void app_main(void) { UNITY_BEGIN(); UNITY_END(); }\n")
+            with open(os.path.join(tmp, "test_case_suite.c"), "w",
+                      encoding="utf-8") as fh:
+                fh.write('#include "unity.h"\n'
+                         'TEST_CASE("never linked", "[x]")\n'
+                         '{\n'
+                         '    TEST_ASSERT_TRUE(1);\n'
+                         '}\n')
+            with open(os.path.join(tmp, "test_orphan_suite.c"), "w",
+                      encoding="utf-8") as fh:
+                fh.write('#include "unity.h"\n'
+                         'void test_orphan_never_run(void)\n'
+                         '{\n'
+                         '    TEST_ASSERT_TRUE(1);\n'
+                         '}\n')
+            suite_e, _suite_w, _suite_t = scan_c_suite()
+        checks.append(("compiled TEST_CASE block rejected",
+                       any("TEST_CASE self-registration" in item
+                           for item in suite_e)))
+        checks.append(("compiled-but-never-RUN_TEST function rejected",
+                       any("never RUN_TEST-ed" in item for item in suite_e)))
+    finally:
+        TEST_DIR = saved_test_dir
 
     gate_e, _gw = scan_host_gate_text("def check():\n    return 0\n",
                                       "host_gate_selftest.py")

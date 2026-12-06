@@ -22,6 +22,7 @@
 #include "p4minishell_config.h"
 #include "p4heap.h"
 #include "esp_log.h"
+#include <inttypes.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -54,7 +55,7 @@ static void layout_number(math_disp_expr_t *expr, math_disp_node_t *node)
     layout_reset_node(node);
     if (node->value.type == MATH_DISP_VAL_INT64) {
         char buf[32];
-        snprintf(buf, sizeof(buf), "%lld", node->value.v.i64);
+        snprintf(buf, sizeof(buf), "%" PRId64, node->value.v.i64);
         node->layout.w = strlen(buf);
         node->layout.h = 1;
         node->layout.baseline = 0;
@@ -66,7 +67,7 @@ static void layout_number(math_disp_expr_t *expr, math_disp_node_t *node)
         node->layout.baseline = 0;
     } else if (node->value.type == MATH_DISP_VAL_RATIONAL) {
         char buf[64];
-        snprintf(buf, sizeof(buf), "%lld/%lld", 
+        snprintf(buf, sizeof(buf), "%" PRId64 "/%" PRId64,
                  node->value.v.rat.num, node->value.v.rat.den);
         node->layout.w = strlen(buf);
         node->layout.h = 1;

@@ -742,3 +742,125 @@ size_t json_unescape_span(const char *src, size_t len, char *out, size_t out_siz
     out[n] = '\0';
     return n;
 }
+
+/* ========================================================================
+ * ESCAPE ENCODING (the exact inverse of json_unescape_span)
+ * ======================================================================== */
+
+/** Decode one UTF-8 sequence at @p s (no more than @p len bytes).
+ *  Pure and total: returns the number of bytes consumed (1..4) and stores the
+ *  codepoint in @p cp. Returns 0 only when @p len is 0. An invalid or
+ *  truncated sequence consumes one byte and yields that byte's value, so the
+ *  caller can emit it as an escape instead of dropping it. */
+size_t json_utf8_decode(const char *s, size_t len, unsigned long *cp)
+{
+    unsigned char c;
+    size_t need;
+    unsigned long value;
+    size_t i;
+
+    if (len == 0 || s == NULL || cp == NULL) {
+        return 0;
+    }
+    c = (unsigned char)s[0];
+    if (c < 0x80) {
+        *cp = c;
+        return 1;
+    }
+    if ((c & 0xE0) == 0xC0) {
+        need = 2;
+        value = c & 0x1Fu;
+    } else if ((c & 0xF0) == 0xE0) {
+        need = 3;
+        value = c & 0x0Fu;
+    } else if ((c & 0xF8) == 0xF0) {
+        need = 4;
+        value = c & 0x07u;
+    } else {
+        *cp = c; /* stray continuation byte: escape it */
+        return 1;
+    }
+    if (len < need) {
+        *cp = c;
+        return 1;
+    }
+    for (i = 1; i < need; i++) {
+        unsigned char cc = (unsigned char)s[i];
+        if ((cc & 0xC0) != 0x80) {
+            *cp = c; /* truncated: escape the lead byte, rescan the rest */
+            return 1;
+        }
+        value = (value << 6) | (unsigned long)(cc & 0x3Fu);
+    }
+    /* Reject overlong forms, surrogates and out-of-range codepoints: they are
+     * not valid UTF-8, so they are escaped byte-by-byte rather than invented. */
+    if ((need == 2 && value < 0x80) ||
+        (need == 3 && value < 0x800) ||
+        (need == 4 && value < 0x10000) ||
+        (value >= 0xD800 && value <= 0xDFFF) || value > 0x10FFFF) {
+        *cp = c;
+        return 1;
+    }
+    *cp = value;
+    return need;
+}
+
+/** Emit one quoted JSON string literal, UTF-8 aware.
+ *
+ *  Valid UTF-8 passes through unchanged (so a round-trip through
+ *  json_unescape_span() is byte-exact); ASCII control bytes, the two JSON
+ *  metacharacters and invalid/isolated bytes become \\u00XX. @p emit is called
+ *  for each run (including the surrounding quotes); @p ctx is opaque.
+ *  This is the ONE JSON string writer -- the export verb and any library
+ *  consumer share it, so there is no second escape implementation. */
+void json_escape_span(const char *src, size_t len,
+                      json_escape_emit_fn emit, void *ctx)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    size_t i = 0;
+
+    if (emit == NULL) {
+        return;
+    }
+    emit(ctx, "\"", 1);
+    while (i < len) {
+        unsigned char c = (unsigned char)src[i];
+        unsigned long cp;
+        size_t used;
+
+        if (c == '"' || c == '\\') {
+            char pair[2] = {'\\', (char)c};
+            emit(ctx, pair, 2);
+            i++;
+            continue;
+        }
+        if (c == '\n') { emit(ctx, "\\n", 2); i++; continue; }
+        if (c == '\r') { emit(ctx, "\\r", 2); i++; continue; }
+        if (c == '\t') { emit(ctx, "\\t", 2); i++; continue; }
+        if (c < 0x20) {
+            char uni[6] = {'\\', 'u', '0', '0', hex[(c >> 4) & 0xF], hex[c & 0xF]};
+            emit(ctx, uni, sizeof(uni));
+            i++;
+            continue;
+        }
+        if (c < 0x7F) {
+            emit(ctx, src + i, 1);
+            i++;
+            continue;
+        }
+        used = json_utf8_decode(src + i, len - i, &cp);
+        if (used > 1) {
+            emit(ctx, src + i, used);
+            i += used;
+            continue;
+        }
+        /* Invalid lead byte: escape it, then continue after that one byte. */
+        {
+            char uni[6] = {'\\', 'u', '0', '0',
+                           hex[(cp >> 4) & 0xF], hex[cp & 0xF]};
+            emit(ctx, uni, sizeof(uni));
+            i += used;
+        }
+    }
+    emit(ctx, "\"", 1);
+}

@@ -14,7 +14,7 @@
 #include <math.h>
 
 /* --- Config init --- */
-TEST_CASE("cas config init default", "[cas]")
+void test_cas_01(void)
 {
     cas_expr_t *expr = cas_expr_new();
     TEST_ASSERT_NOT_NULL(expr);
@@ -22,7 +22,7 @@ TEST_CASE("cas config init default", "[cas]")
 }
 
 /* --- Config bounds --- */
-TEST_CASE("cas config bounds", "[cas]")
+void test_cas_02(void)
 {
     /* Test that config values are within reasonable bounds */
     TEST_ASSERT_GREATER_THAN(0, CAS_MAX_EXPR_NODES);
@@ -32,7 +32,7 @@ TEST_CASE("cas config bounds", "[cas]")
 }
 
 /* --- Expression creation --- */
-TEST_CASE("cas expr new/clear", "[cas]")
+void test_cas_03(void)
 {
     cas_expr_t *expr = cas_expr_new();
     TEST_ASSERT_NOT_NULL(expr);
@@ -45,7 +45,7 @@ TEST_CASE("cas expr new/clear", "[cas]")
 }
 
 /* --- Config validation --- */
-TEST_CASE("cas config constants defined", "[cas]")
+void test_cas_04(void)
 {
     #ifndef CAS_MAX_EXPR_NODES
     #error "CAS_MAX_EXPR_NODES not defined"
@@ -67,7 +67,7 @@ TEST_CASE("cas config constants defined", "[cas]")
 }
 
 /* --- Node creation --- */
-TEST_CASE("cas node creation", "[cas]")
+void test_cas_05(void)
 {
     cas_expr_t *expr = cas_expr_new();
     TEST_ASSERT_NOT_NULL(expr);
@@ -94,7 +94,7 @@ TEST_CASE("cas node creation", "[cas]")
 }
 
 /* --- Expression creation --- */
-TEST_CASE("cas expr new/clear", "[cas]")
+void test_cas_06(void)
 {
     cas_expr_t *expr = cas_expr_new();
     TEST_ASSERT_NOT_NULL(expr);
@@ -107,7 +107,7 @@ TEST_CASE("cas expr new/clear", "[cas]")
 }
 
 /* --- Basic parsing --- */
-TEST_CASE("cas parse simple number", "[cas]")
+void test_cas_07(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "42", NULL);
@@ -118,7 +118,7 @@ TEST_CASE("cas parse simple number", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas parse simple variable", "[cas]")
+void test_cas_08(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "x", NULL);
@@ -129,7 +129,7 @@ TEST_CASE("cas parse simple variable", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas parse simple addition", "[cas]")
+void test_cas_09(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "2+3", NULL);
@@ -140,7 +140,7 @@ TEST_CASE("cas parse simple addition", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas parse multiplication", "[cas]")
+void test_cas_10(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "2*3", NULL);
@@ -150,7 +150,7 @@ TEST_CASE("cas parse multiplication", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas parse power", "[cas]")
+void test_cas_11(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "2^3", NULL);
@@ -161,7 +161,7 @@ TEST_CASE("cas parse power", "[cas]")
 }
 
 /* --- Simplification --- */
-TEST_CASE("cas simplify basic", "[cas]")
+void test_cas_12(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "2+3", NULL);
@@ -174,7 +174,7 @@ TEST_CASE("cas simplify basic", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas simplify zero", "[cas]")
+void test_cas_13(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "x+0", NULL);
@@ -186,7 +186,7 @@ TEST_CASE("cas simplify zero", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas simplify multiplication by one", "[cas]")
+void test_cas_14(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "x*1", NULL);
@@ -198,7 +198,7 @@ TEST_CASE("cas simplify multiplication by one", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas simplify multiplication by zero", "[cas]")
+void test_cas_15(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "x*0", NULL);
@@ -212,7 +212,7 @@ TEST_CASE("cas simplify multiplication by zero", "[cas]")
 }
 
 /* --- Expansion --- */
-TEST_CASE("cas expand", "[cas]")
+void test_cas_16(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "(x+1)*(x+2)", NULL);
@@ -225,7 +225,7 @@ TEST_CASE("cas expand", "[cas]")
 }
 
 /* --- Differentiation --- */
-TEST_CASE("cas diff constant", "[cas]")
+void test_cas_17(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "5", NULL);
@@ -238,7 +238,7 @@ TEST_CASE("cas diff constant", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas diff variable", "[cas]")
+void test_cas_18(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "x", NULL);
@@ -251,7 +251,7 @@ TEST_CASE("cas diff variable", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas diff constant wrt other variable", "[cas]")
+void test_cas_19(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "5", NULL);
@@ -264,7 +264,7 @@ TEST_CASE("cas diff constant wrt other variable", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas diff sum", "[cas]")
+void test_cas_20(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "x+2", NULL);
@@ -276,7 +276,7 @@ TEST_CASE("cas diff sum", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas diff product", "[cas]")
+void test_cas_21(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "x*2", NULL);
@@ -288,7 +288,7 @@ TEST_CASE("cas diff product", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas diff quotient", "[cas]")
+void test_cas_22(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "x/2", NULL);
@@ -300,7 +300,7 @@ TEST_CASE("cas diff quotient", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas diff power", "[cas]")
+void test_cas_23(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "x^2", NULL);
@@ -313,7 +313,7 @@ TEST_CASE("cas diff power", "[cas]")
 }
 
 /* --- Integration --- */
-TEST_CASE("cas integrate constant", "[cas]")
+void test_cas_24(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "5", NULL);
@@ -325,7 +325,7 @@ TEST_CASE("cas integrate constant", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas integrate variable", "[cas]")
+void test_cas_25(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "x", NULL);
@@ -337,7 +337,7 @@ TEST_CASE("cas integrate variable", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas integrate sum", "[cas]")
+void test_cas_26(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "x+2", NULL);
@@ -348,7 +348,7 @@ TEST_CASE("cas integrate sum", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas integrate power", "[cas]")
+void test_cas_27(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "x^2", NULL);
@@ -360,7 +360,7 @@ TEST_CASE("cas integrate power", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas integrate power negative one", "[cas]")
+void test_cas_28(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "1/x", NULL);
@@ -372,7 +372,7 @@ TEST_CASE("cas integrate power negative one", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas integrate sin", "[cas]")
+void test_cas_29(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "sin(x)", NULL);
@@ -384,7 +384,7 @@ TEST_CASE("cas integrate sin", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas integrate cos", "[cas]")
+void test_cas_30(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "cos(x)", NULL);
@@ -396,7 +396,7 @@ TEST_CASE("cas integrate cos", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas integrate exp", "[cas]")
+void test_cas_31(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "exp(x)", NULL);
@@ -409,7 +409,7 @@ TEST_CASE("cas integrate exp", "[cas]")
 }
 
 /* --- Equation solving --- */
-TEST_CASE("cas solve linear", "[cas]")
+void test_cas_32(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "2*x-4=0", NULL);
@@ -421,7 +421,7 @@ TEST_CASE("cas solve linear", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas solve quadratic", "[cas]")
+void test_cas_33(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "x^2-4=0", NULL);
@@ -434,7 +434,7 @@ TEST_CASE("cas solve quadratic", "[cas]")
 }
 
 /* --- Series expansion --- */
-TEST_CASE("cas series sin", "[cas]")
+void test_cas_34(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "sin(x)", NULL);
@@ -446,7 +446,7 @@ TEST_CASE("cas series sin", "[cas]")
 }
 
 /* --- Evaluation --- */
-TEST_CASE("cas eval constant", "[cas]")
+void test_cas_35(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "42", NULL);
@@ -459,7 +459,7 @@ TEST_CASE("cas eval constant", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas eval expression", "[cas]")
+void test_cas_36(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "2+3*4", NULL);
@@ -473,7 +473,7 @@ TEST_CASE("cas eval expression", "[cas]")
 }
 
 /* --- Serialization --- */
-TEST_CASE("cas to string", "[cas]")
+void test_cas_37(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "x+2", NULL);
@@ -489,7 +489,7 @@ TEST_CASE("cas to string", "[cas]")
 }
 
 /* --- Error handling --- */
-TEST_CASE("cas parse error handling", "[cas]")
+void test_cas_38(void)
 {
     cas_expr_t *expr = cas_expr_new();
     char *error = NULL;
@@ -499,7 +499,7 @@ TEST_CASE("cas parse error handling", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas parse division by zero", "[cas]")
+void test_cas_39(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "1/0", NULL);
@@ -512,7 +512,7 @@ TEST_CASE("cas parse division by zero", "[cas]")
     cas_expr_free(expr);
 }
 
-TEST_CASE("cas parse division by zero explicit", "[cas]")
+void test_cas_40(void)
 {
     cas_expr_t *expr = cas_expr_new();
     int err = cas_parse(expr, "x/0", NULL);

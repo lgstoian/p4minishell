@@ -32,12 +32,38 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "gfx.h"   /* gfx_surface_t: the ONE shared canvas type */
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /** Create the engine's locks/caches. Safe to call once from command_init(). */
 void browser_engine_init(void);
+
+/* ---- Host seams (installed by the command layer) -----------------------
+ *
+ * The engine lives BELOW components/command, so it must never call the
+ * command dispatcher or the `gfx` verb layer directly. The command layer
+ * installs these four entry points once at init; the engine uses them for the
+ * link-follow path and to borrow the ONE shared indexed canvas. All fields
+ * may be NULL before install, in which case the engine reports the honest
+ * "no canvas" / "no shell" verdict instead of inventing one. */
+
+/** Run one command line; returns true when the shell recognised it. */
+typedef bool (*browser_host_exec_fn)(char *command);
+/** Queue one command line for asynchronous execution. */
+typedef void (*browser_host_exec_async_fn)(char *command);
+
+typedef struct {
+    browser_host_exec_fn run_command;
+    browser_host_exec_async_fn run_command_async;
+    bool (*canvas_is_open)(void);
+    gfx_surface_t *(*canvas_surface)(void);
+} browser_host_ops_t;
+
+/** Install the host seams (called from browser_init() in the command layer). */
+void browser_engine_set_host_ops(const browser_host_ops_t *ops);
 
 /* ---- Open / navigate (each returns the command errorlevel) ------------- */
 

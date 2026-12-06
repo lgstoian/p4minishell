@@ -473,7 +473,6 @@ static const shell_command_entry_t s_cas_commands[] = {
     { "substitute", cas_cmd_substitute, "cas substitute <var> <value> — substitute value" },
     { "evaluate", cas_cmd_evaluate, "cas evaluate — evaluate current expression" },
     { "latex",    cas_cmd_latex,    "cas latex — output LaTeX" },
-    { "close",    cas_cmd_close,    "cas close — close current expression" },
 };
 
 const shell_command_entry_t *cas_commands_get_table(size_t *out_count)

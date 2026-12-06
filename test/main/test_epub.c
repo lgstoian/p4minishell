@@ -17,7 +17,7 @@
 #include <string.h>
 
 /* --- Config init --- */
-TEST_CASE("epub config init default", "[epub]")
+void test_epub_01(void)
 {
     /* EPUB capacities come from p4minishell_config.h (not the chat section). */
     TEST_ASSERT_GREATER_THAN(0, P4_CONFIG_EPUB_MAX_CHAPTERS);
@@ -25,7 +25,7 @@ TEST_CASE("epub config init default", "[epub]")
 }
 
 /* --- Config bounds --- */
-TEST_CASE("epub config bounds", "[epub]")
+void test_epub_02(void)
 {
     /* Test that config values are within reasonable bounds */
     TEST_ASSERT_GREATER_THAN(0, P4_CONFIG_EPUB_MAX_CHAPTERS);
@@ -37,7 +37,7 @@ TEST_CASE("epub config bounds", "[epub]")
 }
 
 /* --- Manifest item lookup --- */
-TEST_CASE("epub manifest lookup by id", "[epub]")
+void test_epub_03(void)
 {
     epub_manifest_item_t items[] = {
         { .id = "chap1", .href = "ch1.xhtml", .media_type = "application/xhtml+xml" },
@@ -57,7 +57,7 @@ TEST_CASE("epub manifest lookup by id", "[epub]")
 }
 
 /* --- Manifest accessors (`epub manifest` / `epub extract`) --- */
-TEST_CASE("epub manifest accessors refuse a missing handle", "[epub]")
+void test_epub_04(void)
 {
     epub_manifest_item_t item;
 
@@ -67,7 +67,7 @@ TEST_CASE("epub manifest accessors refuse a missing handle", "[epub]")
 }
 
 /* --- HREF resolution --- */
-TEST_CASE("epub href resolution relative", "[epub]")
+void test_epub_05(void)
 {
     char out[EPUB_PATH_MAX];
 
@@ -97,21 +97,21 @@ TEST_CASE("epub href resolution relative", "[epub]")
 }
 
 /* --- NCX/nav capacities (standalone parse lives in epub_open) --- */
-TEST_CASE("epub NCX/TOC capacity constants", "[epub]")
+void test_epub_06(void)
 {
     TEST_ASSERT_GREATER_THAN(0, P4_CONFIG_EPUB_MAX_TOC);
     TEST_ASSERT_GREATER_THAN(0, P4_CONFIG_EPUB_MAX_CHAPTERS);
 }
 
 /* --- OPF manifest capacities (standalone parse lives in epub_open) --- */
-TEST_CASE("epub OPF manifest capacity constants", "[epub]")
+void test_epub_07(void)
 {
     TEST_ASSERT_GREATER_THAN(0, P4_CONFIG_EPUB_MAX_MANIFEST);
     TEST_ASSERT_GREATER_THAN(0, P4_CONFIG_EPUB_ONMSG_BYTES);
 }
 
 /* --- Config constants --- */
-TEST_CASE("epub config constants defined", "[epub]")
+void test_epub_08(void)
 {
     /* Verify config macros exist and have reasonable defaults */
     #ifndef P4_CONFIG_EPUB_TEMP_DIR

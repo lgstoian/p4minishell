@@ -61,3 +61,20 @@ bool epub_parse_manifest(const char *xml, size_t len,
     /* Standalone manifest parsing not implemented - use epub_open() */
     return false;
 }
+
+const epub_manifest_item_t *epub_find_manifest_by_id(const epub_manifest_item_t *items,
+                                                      int count,
+                                                      const char *id)
+{
+    int i;
+
+    if (items == NULL || id == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < count; i++) {
+        if (strcmp(items[i].id, id) == 0) {
+            return &items[i];
+        }
+    }
+    return NULL;
+}

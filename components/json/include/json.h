@@ -97,6 +97,20 @@ bool json_walk(const char *text, size_t len, json_visit_fn visit, void *ctx,
  */
 size_t json_unescape_span(const char *src, size_t len, char *out, size_t out_size);
 
+/** Decode one UTF-8 sequence (see json.c). Shared by the JSON string writer
+ *  and available to any caller that needs the ONE UTF-8 decoder. */
+size_t json_utf8_decode(const char *s, size_t len, unsigned long *cp);
+
+/** Sink for json_escape_span(): receives each literal run, including the
+ *  surrounding quotes. */
+typedef void (*json_escape_emit_fn)(void *ctx, const char *piece, size_t len);
+
+/** Emit one quoted, UTF-8-aware JSON string literal (the exact inverse of
+ *  json_unescape_span). Valid UTF-8 passes through; ASCII control bytes, the
+ *  two metacharacters and invalid bytes become \\u00XX. */
+void json_escape_span(const char *src, size_t len,
+                      json_escape_emit_fn emit, void *ctx);
+
 #ifdef __cplusplus
 }
 #endif

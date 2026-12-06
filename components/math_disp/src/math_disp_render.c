@@ -14,6 +14,7 @@
 #include "math_disp.h"
 #include "p4minishell_config.h"
 #include "esp_log.h"
+#include <inttypes.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -205,7 +206,7 @@ static int ansi_inline_width(const math_disp_node_t *node)
     switch (node->type) {
         case MATH_DISP_NODE_NUMBER:
             if (node->value.type == MATH_DISP_VAL_INT64) {
-                snprintf(buf, sizeof(buf), "%lld", node->value.v.i64);
+                snprintf(buf, sizeof(buf), "%" PRId64, node->value.v.i64);
             } else if (node->value.type == MATH_DISP_VAL_DOUBLE) {
                 snprintf(buf, sizeof(buf), "%.*g", 10, node->value.v.d);
             } else {
@@ -267,7 +268,7 @@ static void render_node_ansi(math_disp_expr_t *expr, render_buf_t *rb,
         case MATH_DISP_NODE_NUMBER:
             if (node->value.type == MATH_DISP_VAL_INT64) {
                 rb_cursor_move(rb, row, col);
-                rb_appendf(rb, "%lld", node->value.v.i64);
+                rb_appendf(rb, "%" PRId64, node->value.v.i64);
             } else if (node->value.type == MATH_DISP_VAL_DOUBLE) {
                 char buf[32];
                 snprintf(buf, sizeof(buf), "%.*g", 10, node->value.v.d);

@@ -509,13 +509,36 @@ static bool s_vga_enabled = false;
 static bool s_vga_ready = false;
 static uint32_t s_vga_blits = 0;
 
+/* ---- Host seams -------------------------------------------------------
+ *
+ * The command layer installs these at init; the engine (which sits below
+ * components/command) reaches the shell dispatcher and the ONE shared gfx
+ * canvas only through them. Before install every accessor reports the honest
+ * "unavailable" verdict. */
+static browser_host_ops_t s_host_ops;
+
+void browser_engine_set_host_ops(const browser_host_ops_t *ops)
+{
+    s_host_ops = (ops != NULL) ? *ops : (browser_host_ops_t){0};
+}
+
+static bool browser_canvas_is_open(void)
+{
+    return (s_host_ops.canvas_is_open != NULL) ? s_host_ops.canvas_is_open() : false;
+}
+
+static gfx_surface_t *browser_canvas_surface(void)
+{
+    return (s_host_ops.canvas_surface != NULL) ? s_host_ops.canvas_surface() : NULL;
+}
+
 /** The browser never owns a second canvas: it borrows the ONE shared gfx
  *  surface the `gfx` verbs allocate. Without an open canvas there is no indexed
  *  presentation and the command says so instead of inventing one. */
 static gfx_surface_t *browser_vga_canvas(void)
 {
-    if (!gfx_canvas_is_open()) return NULL;
-    return gfx_canvas_surface();
+    if (!browser_canvas_is_open()) return NULL;
+    return browser_canvas_surface();
 }
 
 /** Idempotently convert the shared canvas to indexed mode. gfx_vga_init()
@@ -636,7 +659,7 @@ static int browser_canvas_vga_full(const char *id)
         shell_print_usage("Usage: browser canvas vga <canvas-id>");
         return 2;
     }
-    if (!gfx_canvas_is_open() || (s = gfx_canvas_surface()) == NULL) {
+    if (!browser_canvas_is_open() || (s = browser_canvas_surface()) == NULL) {
         shell_print_error(
             "browser canvas vga: no indexed canvas; run 'gfx vga init' first");
         shell_transcript_appendf(
@@ -1155,7 +1178,9 @@ static void browser_link_run(const char *command)
     char line[P4_CONFIG_BROWSER_URL_BYTES + 32];
 
     if (browser_link_command(command, line, sizeof(line))) {
-        shell_execute_command_async(line);
+        if (s_host_ops.run_command_async != NULL) {
+            s_host_ops.run_command_async(line);
+        }
     }
 }
 
@@ -2434,7 +2459,7 @@ static int browser_follow_link(int index)
         return 1;
     }
     /* Synchronous: a script asks for the page and reads it on the next line. */
-    return shell_execute_command_core(line) ? 0 : 1;
+    return (s_host_ops.run_command != NULL && s_host_ops.run_command(line)) ? 0 : 1;
 }
 
 /** Batch-facing event dispatch on the already-rendered page. No second DOM

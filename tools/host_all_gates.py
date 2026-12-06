@@ -227,6 +227,20 @@ GATES: Tuple[Gate, ...] = (
          ("host_js_gate.py", "--self-test"), "selftest",
          "missing script, wrong token, removed handler, clock not advanced, "
          "cancelled timer, wrong DOM/pixel digest"),
+    Gate("json", "ONE JSON string codec round-trip",
+         ("host_json_gate.py", "--check"), "host",
+         "real components/json/json.c: ASCII/UTF-8/emoji/control/invalid "
+         "escape -> unescape is byte-exact; valid UTF-8 passes through raw"),
+    Gate("json_canary", "JSON codec guard canary",
+         ("host_json_gate.py", "--self-test"), "selftest",
+         "pre-fix byte-wise writer caught, forged all-pass report rejected"),
+    Gate("fw_tu_syntax", "every firmware TU type-checks",
+         ("fw_tu_syntax_gate.py", "--check"), "host",
+         "replays the ESP-IDF compile command with -fsyntax-only for all 235 "
+         "project TUs; SKIP where the cross toolchain is absent"),
+    Gate("fw_tu_syntax_canary", "firmware TU syntax guard canary",
+         ("fw_tu_syntax_gate.py", "--self-test"), "selftest",
+         "injected #error caught, cross compiler + include flags present"),
     Gate("mcp", "MCP bearer + status facade",
          ("host_mcp_gate.py", "--check"), "host",
          "real mcp.c: one Authorization bearer header, no secret in transcript"),

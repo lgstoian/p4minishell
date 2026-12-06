@@ -39,6 +39,7 @@
 #include "shell.h"
 #include "db.h"
 #include "alarm.h"
+#include "json.h"
 #include "pim.h"
 #include "p4minishell_config.h"
 #include "esp_heap_caps.h"
@@ -149,86 +150,11 @@ static void import_close_file(FILE *file, shell_sd_session_t *session)
 
 size_t import_json_unescape(const char *src, size_t len, char *dst, size_t dst_size)
 {
-    size_t si = 0;
-    size_t di = 0;
-
-    if (dst == NULL || dst_size == 0) {
-        return 0;
-    }
-    if (src == NULL) {
-        dst[0] = '\0';
-        return 0;
-    }
-    while (si < len && di + 1 < dst_size) {
-        char c = src[si];
-        if (c != '\\' || si + 1 >= len) {
-            dst[di++] = c;
-            si++;
-            continue;
-        }
-        si++; /* consume the backslash */
-        switch (src[si]) {
-        case '"': dst[di++] = '"'; si++; break;
-        case '\\': dst[di++] = '\\'; si++; break;
-        case '/': dst[di++] = '/'; si++; break;
-        case 'b': dst[di++] = '\b'; si++; break;
-        case 'f': dst[di++] = '\f'; si++; break;
-        case 'n': dst[di++] = '\n'; si++; break;
-        case 'r': dst[di++] = '\r'; si++; break;
-        case 't': dst[di++] = '\t'; si++; break;
-        case 'u': {
-            unsigned cp = 0;
-            int k;
-            if (si + 4 >= len) {
-                dst[di++] = 'u';
-                si++;
-                break;
-            }
-            for (k = 1; k <= 4; k++) {
-                char h = src[si + k];
-                cp <<= 4;
-                if (h >= '0' && h <= '9') {
-                    cp |= (unsigned)(h - '0');
-                } else if (h >= 'a' && h <= 'f') {
-                    cp |= (unsigned)(h - 'a' + 10);
-                } else if (h >= 'A' && h <= 'F') {
-                    cp |= (unsigned)(h - 'A' + 10);
-                } else {
-                    cp |= 0xFFFFFFFFu;
-                    break;
-                }
-            }
-            if ((cp & 0xFFFFFFFFu) == 0xFFFFFFFFu) {
-                dst[di++] = 'u'; /* tolerant: keep the letter, drop '\' */
-                si++;
-                break;
-            }
-            si += 5;
-            if (cp >= 0xD800 && cp <= 0xDFFF) {
-                cp = '?'; /* lone surrogate: no pair handling in flat text */
-            }
-            if (cp < 0x80) {
-                dst[di++] = (char)cp;
-            } else if (cp < 0x800 && di + 2 < dst_size) {
-                dst[di++] = (char)(0xC0 | (cp >> 6));
-                dst[di++] = (char)(0x80 | (cp & 0x3F));
-            } else if (di + 3 < dst_size) {
-                dst[di++] = (char)(0xE0 | (cp >> 12));
-                dst[di++] = (char)(0x80 | ((cp >> 6) & 0x3F));
-                dst[di++] = (char)(0x80 | (cp & 0x3F));
-            } else {
-                dst[di++] = '?';
-            }
-            break;
-        }
-        default:
-            dst[di++] = src[si]; /* tolerant: keep the escaped char */
-            si++;
-            break;
-        }
-    }
-    dst[di] = '\0';
-    return di;
+    /* The ONE JSON unescape lives in components/json (surrogate pairs,
+     * UTF-8 encoding, tolerant malformed spans). This public wrapper is kept
+     * so the documented command.h API and the unit tests stay stable; it must
+     * not grow a second implementation. */
+    return json_unescape_span(src, len, dst, dst_size);
 }
 
 /* (iCalendar DATE-TIME parsing lives in components/pim: pim_ics_datetime.) */

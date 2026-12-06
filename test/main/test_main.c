@@ -867,6 +867,68 @@ extern void test_engine3d_backface_cull(void);
 extern void test_engine3d_depth_order(void);
 extern void test_engine3d_wire_and_clip(void);
 
+/* CAS / CHAT / EPUB suites. These were written in Unity's self-registering
+ * TEST_CASE form, but nothing pulled those objects out of libmain.a, so the
+ * constructor never ran and the tests silently never executed. They are now
+ * explicit functions + RUN_TEST entries like every other suite. */
+/* CAS suite (converted from TEST_CASE self-registration). */
+extern void test_cas_01(void);
+extern void test_cas_02(void);
+extern void test_cas_03(void);
+extern void test_cas_04(void);
+extern void test_cas_05(void);
+extern void test_cas_06(void);
+extern void test_cas_07(void);
+extern void test_cas_08(void);
+extern void test_cas_09(void);
+extern void test_cas_10(void);
+extern void test_cas_11(void);
+extern void test_cas_12(void);
+extern void test_cas_13(void);
+extern void test_cas_14(void);
+extern void test_cas_15(void);
+extern void test_cas_16(void);
+extern void test_cas_17(void);
+extern void test_cas_18(void);
+extern void test_cas_19(void);
+extern void test_cas_20(void);
+extern void test_cas_21(void);
+extern void test_cas_22(void);
+extern void test_cas_23(void);
+extern void test_cas_24(void);
+extern void test_cas_25(void);
+extern void test_cas_26(void);
+extern void test_cas_27(void);
+extern void test_cas_28(void);
+extern void test_cas_29(void);
+extern void test_cas_30(void);
+extern void test_cas_31(void);
+extern void test_cas_32(void);
+extern void test_cas_33(void);
+extern void test_cas_34(void);
+extern void test_cas_35(void);
+extern void test_cas_36(void);
+extern void test_cas_37(void);
+extern void test_cas_38(void);
+extern void test_cas_39(void);
+extern void test_cas_40(void);
+
+/* CHAT suite (converted from TEST_CASE self-registration). */
+extern void test_chat_01(void);
+extern void test_chat_02(void);
+extern void test_chat_03(void);
+extern void test_chat_04(void);
+
+/* EPUB suite (converted from TEST_CASE self-registration). */
+extern void test_epub_01(void);
+extern void test_epub_02(void);
+extern void test_epub_03(void);
+extern void test_epub_04(void);
+extern void test_epub_05(void);
+extern void test_epub_06(void);
+extern void test_epub_07(void);
+extern void test_epub_08(void);
+
 void app_main(void)
 {
     printf("\n=== P4MiniShell Unit Tests ===\n\n");
@@ -1927,9 +1989,73 @@ void app_main(void)
     RUN_TEST(test_engine3d_wire_and_clip);
     UNITY_END();
 
-    /* chat/epub/cas suites use Unity's self-registering TEST_CASE(...) form,
-     * so they are discovered automatically and must NOT be RUN_TEST'd. */
+    /* CAS / CHAT / EPUB suites. These were Unity TEST_CASE(...) blocks, but
+     * nothing pulled those objects out of libmain.a, so the self-registration
+     * constructor never ran and the tests silently never executed. They are
+     * now explicit functions + RUN_TEST entries (see the extern block above). */
 
+    /* CAS suite (formerly TEST_CASE; now linked and run). */
+    UNITY_BEGIN();
+    RUN_TEST(test_cas_01);
+    RUN_TEST(test_cas_02);
+    RUN_TEST(test_cas_03);
+    RUN_TEST(test_cas_04);
+    RUN_TEST(test_cas_05);
+    RUN_TEST(test_cas_06);
+    RUN_TEST(test_cas_07);
+    RUN_TEST(test_cas_08);
+    RUN_TEST(test_cas_09);
+    RUN_TEST(test_cas_10);
+    RUN_TEST(test_cas_11);
+    RUN_TEST(test_cas_12);
+    RUN_TEST(test_cas_13);
+    RUN_TEST(test_cas_14);
+    RUN_TEST(test_cas_15);
+    RUN_TEST(test_cas_16);
+    RUN_TEST(test_cas_17);
+    RUN_TEST(test_cas_18);
+    RUN_TEST(test_cas_19);
+    RUN_TEST(test_cas_20);
+    RUN_TEST(test_cas_21);
+    RUN_TEST(test_cas_22);
+    RUN_TEST(test_cas_23);
+    RUN_TEST(test_cas_24);
+    RUN_TEST(test_cas_25);
+    RUN_TEST(test_cas_26);
+    RUN_TEST(test_cas_27);
+    RUN_TEST(test_cas_28);
+    RUN_TEST(test_cas_29);
+    RUN_TEST(test_cas_30);
+    RUN_TEST(test_cas_31);
+    RUN_TEST(test_cas_32);
+    RUN_TEST(test_cas_33);
+    RUN_TEST(test_cas_34);
+    RUN_TEST(test_cas_35);
+    RUN_TEST(test_cas_36);
+    RUN_TEST(test_cas_37);
+    RUN_TEST(test_cas_38);
+    RUN_TEST(test_cas_39);
+    RUN_TEST(test_cas_40);
+    UNITY_END();
+
+    /* CHAT suite (formerly TEST_CASE; now linked and run). */
+    UNITY_BEGIN();
+    RUN_TEST(test_chat_01);
+    RUN_TEST(test_chat_02);
+    RUN_TEST(test_chat_03);
+    RUN_TEST(test_chat_04);
+    UNITY_END();
+
+    /* EPUB suite (formerly TEST_CASE; now linked and run). */
+    UNITY_BEGIN();
+    RUN_TEST(test_epub_01);
+    RUN_TEST(test_epub_02);
+    RUN_TEST(test_epub_03);
+    RUN_TEST(test_epub_04);
+    RUN_TEST(test_epub_05);
+    RUN_TEST(test_epub_06);
+    RUN_TEST(test_epub_07);
+    RUN_TEST(test_epub_08);
     UNITY_END();
 
     printf("\n=== All tests completed ===\n");

@@ -419,6 +419,37 @@ def cas_case(idx: int, case: Dict[str, Any]) -> List[str]:
         ]
         return body
 
+    if kind == "transform":
+        fn = {"simplify": "cas_simplify", "expand": "cas_expand",
+              "factor": "cas_factor",
+              "collect": "cas_collect"}[case["transform"]]
+        call = "%s(e, e->root)" % fn
+        if case["transform"] == "collect":
+            call = "%s(e, e->root, %s)" % (fn, cstr(case.get("var", "x")))
+        body += [
+            "        cas_expr_t *e = cas_expr_new();",
+            '        CHECK(%s, e != NULL);' % cstr(p + ".new"),
+            "        cas_from_string(e, %s);" % cstr(case["expr"]),
+            '        CHECK(%s, e->root != NULL);' % cstr(p + ".parsed"),
+            "        cas_node_t *out = %s;" % call,
+            '        CHECK(%s, out != NULL);' % cstr(p + ".result"),
+        ]
+        if case.get("expect_root"):
+            body += [
+                '        CHECK(%s, strcmp(cas_node_type_str(out->type), %s) == 0);'
+                % (cstr(p + ".type"), cstr(case["expect_root"])),
+            ]
+        body += [
+            "        cas_node_t *vnode = cas_eval_at(e, out, %s, %s);"
+            % (cstr(case.get("var", "x")), repr(float(case["eval_x"]))),
+            "        double v = 0;",
+            "        bool ok = vnode && cas_eval_num(e, vnode, &v);",
+            '        CHECK(%s, ok && stub_near(v, %s, %s));' %
+            (cstr(p + ".eval"), repr(float(case["expect"])), repr(float(case["tol"]))),
+            "        cas_expr_free(e);", "    }",
+        ]
+        return body
+
     if kind in ("series", "series_term", "solve"):
         body += [
             "        cas_expr_t *e = cas_expr_new();",

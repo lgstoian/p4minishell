@@ -21,10 +21,11 @@
  * `export alarms ics <file>` writes VEVENTs (floating local DTSTART, RRULE
  * for daily/weekly recurrences). Both round-trip through the `import` verb.
  *
- * Text-only interchange: binary payload bytes (<0x20, >0x7E) escape as
- * \u00XX in JSON, print as '.' in TXT, and pass through raw in CSV
- * (CSV has no escape for control bytes — keep binary records in the
- * native `db export` form instead).
+ * Text-only interchange: valid UTF-8 passes through unchanged in JSON (so a
+ * round-trip is byte-exact); ASCII control bytes and invalid bytes escape as
+ * \u00XX, print as '.' in TXT, and pass through raw in CSV (CSV has no escape
+ * for control bytes -- keep binary records in the native `db export` form
+ * instead).
  *
  * Batch-friendly: ERRORLEVEL 0 exported, 1 empty/nothing-to-write,
  * 2 usage/I-O. The file itself is the machine-readable form, so no /b.
@@ -41,6 +42,7 @@
 #include "batch.h"
 #include "command.h"
 #include "db.h"
+#include "json.h"
 #include "pim.h"
 #include "security_commands.h"
 #include "shell.h"
@@ -76,31 +78,17 @@ static void shell_command_export_usage(void)
  * buffer owned by components/pim; vCard/iCalendar appends live there too)
  * ======================================================================== */
 
-/** Append one JSON string literal (quotes + escapes, no surrounding label). */
-static void export_doc_json_string(pim_doc_t *doc, const char *text, size_t len){
-    static const char hex[] = "0123456789ABCDEF";
-    size_t i;
+/** Append one JSON string literal (quotes + escapes, no surrounding label).
+ *  The ONE JSON writer lives in components/json: valid UTF-8 passes through
+ *  and only control bytes / metacharacters / invalid bytes are escaped, so an
+ *  export round-trips byte-exactly through import's json_unescape_span(). */
+static void export_doc_json_emit(void *ctx, const char *piece, size_t len)
+{
+    pim_doc_write((pim_doc_t *)ctx, piece, len);
+}
 
-    pim_doc_text(doc, "\"");
-    for (i = 0; i < len; i++) {
-        unsigned char c = (unsigned char)text[i];
-        if (c == '"' || c == '\\') {
-            char pair[2] = {'\\', (char)c};
-            pim_doc_write(doc, pair, 2);
-        } else if (c == '\n') {
-            pim_doc_text(doc, "\\n");
-        } else if (c == '\r') {
-            pim_doc_text(doc, "\\r");
-        } else if (c == '\t') {
-            pim_doc_text(doc, "\\t");
-        } else if (c < 0x20 || c > 0x7E) {
-            char uni[6] = {'\\', 'u', '0', '0', hex[(c >> 4) & 0xF], hex[c & 0xF]};
-            pim_doc_write(doc, uni, sizeof(uni));
-        } else {
-            pim_doc_write(doc, (const char *)&text[i], 1);
-        }
-    }
-    pim_doc_text(doc, "\"");
+static void export_doc_json_string(pim_doc_t *doc, const char *text, size_t len){
+    json_escape_span(text, len, export_doc_json_emit, doc);
 }
 
 /** Append one CSV field via the single shared quoting implementation. */

@@ -327,10 +327,10 @@ static cas_node_t *cas_simplify_function(cas_expr_t *expr, cas_node_t *node)
         return cas_node_new_number(expr, 1);
     }
 
-    /* sqrt(x^2) = |x| - we'll just simplify to x for now */
+    /* sqrt(x^2) = |x| (the absolute value, not x: x may be negative). */
     if (node->type == CAS_NODE_SQRT && arg->type == CAS_NODE_POW) {
         if (arg->children[1] && cas_node_is_two(arg->children[1])) {
-            return arg->children[0];
+            return cas_node_new_unary(expr, CAS_NODE_ABS, arg->children[0]);
         }
     }
 
@@ -383,30 +383,385 @@ cas_node_t *cas_expand_mul(cas_expr_t *expr, cas_node_t *node)
     return node;
 }
 
+/* Binomial coefficient C(n, k) for the small exponents expand handles. */
+static double cas_binomial(int n, int k)
+{
+    double result = 1.0;
+    int i;
+
+    if (k < 0 || k > n) {
+        return 0.0;
+    }
+    if (k > n - k) {
+        k = n - k;
+    }
+    for (i = 1; i <= k; i++) {
+        result = result * (double)(n - k + i) / (double)i;
+    }
+    return result;
+}
+
 cas_node_t *cas_expand_pow(cas_expr_t *expr, cas_node_t *node)
 {
-    (void)expr;
-    if (node->child_count != 2) return node;
+    cas_node_t *base;
+    cas_node_t *exp;
+    cas_node_t *a;
+    cas_node_t *b;
+    cas_node_t *result;
+    double d;
+    int n;
+    int k;
 
-    /* (a+b)^n - binomial expansion would be complex, leave as-is for now */
-    return node;
+    if (node->child_count != 2) return node;
+    base = node->children[0];
+    exp = node->children[1];
+
+    /* (a + b)^n for a small non-negative integer n: the binomial theorem,
+     * expanded term by term. Anything else is left untouched rather than
+     * approximated. */
+    if (base->type != CAS_NODE_ADD || base->child_count != 2 ||
+        exp->type != CAS_NODE_NUMBER || exp->value.type != CAS_VAL_DOUBLE) {
+        return node;
+    }
+    d = exp->value.v.d;
+    if (d < 0.0 || d > 8.0 || fabs(d - floor(d)) > 1e-12) {
+        return node;
+    }
+    n = (int)(d + 0.5);
+    a = base->children[0];
+    b = base->children[1];
+
+    result = NULL;
+    for (k = 0; k <= n; k++) {
+        cas_node_t *ap;
+        cas_node_t *bp;
+        cas_node_t *term;
+        double coeff = cas_binomial(n, k);
+
+        ap = (n - k == 1) ? a
+             : cas_node_new_binary(expr, CAS_NODE_POW, a,
+                                   cas_node_new_number(expr, (double)(n - k)));
+        bp = (k == 1) ? b
+             : cas_node_new_binary(expr, CAS_NODE_POW, b,
+                                   cas_node_new_number(expr, (double)k));
+        term = cas_node_new_binary(expr, CAS_NODE_MUL,
+                                   cas_node_new_number(expr, coeff),
+                                   cas_node_new_binary(expr, CAS_NODE_MUL, ap, bp));
+        result = (result == NULL) ? term
+                                  : cas_node_new_binary(expr, CAS_NODE_ADD, result, term);
+    }
+    return (result != NULL) ? result : cas_node_new_number(expr, 1);
+}
+
+/* ---- Factoring helpers -------------------------------------------------- */
+
+/** Numeric coefficient of a product tree (1.0 for a non-numeric term). */
+static double cas_factor_coefficient(const cas_node_t *node)
+{
+    int i;
+    double coef;
+
+    if (!node) return 1.0;
+    switch (node->type) {
+    case CAS_NODE_NUMBER:
+        return (node->value.type == CAS_VAL_DOUBLE) ? node->value.v.d : 1.0;
+    case CAS_NODE_NEGATE:
+        return -cas_factor_coefficient(node->children[0]);
+    case CAS_NODE_MUL:
+        coef = 1.0;
+        for (i = 0; i < node->child_count; i++) {
+            coef *= cas_factor_coefficient(node->children[i]);
+        }
+        return coef;
+    default:
+        return 1.0;
+    }
+}
+
+/** Exponent of @p name in a product tree (0 when absent). */
+static int cas_factor_var_exp(const cas_node_t *node, const char *name)
+{
+    int i;
+    int sum;
+
+    if (!node) return 0;
+    switch (node->type) {
+    case CAS_NODE_VARIABLE:
+        return (node->value.v.str != NULL && strcmp(node->value.v.str, name) == 0) ? 1 : 0;
+    case CAS_NODE_NEGATE:
+        return cas_factor_var_exp(node->children[0], name);
+    case CAS_NODE_MUL:
+        sum = 0;
+        for (i = 0; i < node->child_count; i++) {
+            sum += cas_factor_var_exp(node->children[i], name);
+        }
+        return sum;
+    case CAS_NODE_POW:
+        if (node->child_count == 2 &&
+            node->children[0]->type == CAS_NODE_VARIABLE &&
+            node->children[0]->value.v.str != NULL &&
+            strcmp(node->children[0]->value.v.str, name) == 0 &&
+            node->children[1]->type == CAS_NODE_NUMBER &&
+            node->children[1]->value.type == CAS_VAL_DOUBLE) {
+            return (int)node->children[1]->value.v.d;
+        }
+        return 0;
+    default:
+        return 0;
+    }
+}
+
+typedef struct {
+    const char *name[8];
+    int count;
+} cas_var_list_t;
+
+static void cas_collect_vars(const cas_node_t *node, cas_var_list_t *list)
+{
+    int i;
+
+    if (!node) return;
+    if (node->type == CAS_NODE_VARIABLE && node->value.v.str != NULL) {
+        for (i = 0; i < list->count; i++) {
+            if (strcmp(list->name[i], node->value.v.str) == 0) return;
+        }
+        if (list->count < 8) {
+            list->name[list->count++] = node->value.v.str;
+        }
+        return;
+    }
+    for (i = 0; i < node->child_count; i++) {
+        cas_collect_vars(node->children[i], list);
+    }
+}
+
+static double cas_factor_gcd_double(double a, double b)
+{
+    double ia;
+    double ib;
+
+    if (fabs(a - floor(a + 0.5)) > 1e-9 || fabs(b - floor(b + 0.5)) > 1e-9) {
+        return 1.0;
+    }
+    ia = floor(fabs(a) + 0.5);
+    ib = floor(fabs(b) + 0.5);
+    while (ib > 0.5) {
+        double t = fmod(ia, ib);
+        ia = ib;
+        ib = t;
+    }
+    return ia;
+}
+
+/** Rebuild one term with its numeric coefficient replaced by @p coef. */
+static cas_node_t *cas_factor_rebuild_scaled(cas_expr_t *expr, const cas_node_t *term,
+                                             double coef)
+{
+    int i;
+
+    if (term->type == CAS_NODE_NUMBER) {
+        return cas_node_new_number(expr, coef);
+    }
+    if (term->type == CAS_NODE_NEGATE) {
+        cas_node_t *child = cas_factor_rebuild_scaled(expr, term->children[0], coef);
+        return cas_node_new_unary(expr, CAS_NODE_NEGATE, child);
+    }
+    if (term->type == CAS_NODE_MUL) {
+        cas_node_t *mul = NULL;
+        int placed = 0;
+        for (i = 0; i < term->child_count; i++) {
+            const cas_node_t *child = term->children[i];
+            cas_node_t *piece;
+            if (!placed && child->type == CAS_NODE_NUMBER) {
+                piece = cas_node_new_number(expr, coef);
+                placed = 1;
+            } else {
+                piece = (cas_node_t *)child;
+            }
+            mul = (mul == NULL) ? piece
+                                : cas_node_new_binary(expr, CAS_NODE_MUL, mul, piece);
+        }
+        if (!placed) {
+            mul = cas_node_new_binary(expr, CAS_NODE_MUL,
+                                      cas_node_new_number(expr, coef), mul);
+        }
+        return mul;
+    }
+    if (coef == 1.0) {
+        return (cas_node_t *)term;
+    }
+    return cas_node_new_binary(expr, CAS_NODE_MUL,
+                               cas_node_new_number(expr, coef), (cas_node_t *)term);
+}
+
+/** Rebuild one term with @p exp copies of @p name removed. */
+static cas_node_t *cas_factor_strip_var(cas_expr_t *expr, const cas_node_t *term,
+                                        const char *name, int exp)
+{
+    int i;
+
+    if (exp <= 0) {
+        return (cas_node_t *)term;
+    }
+    if (term->type == CAS_NODE_VARIABLE &&
+        term->value.v.str != NULL && strcmp(term->value.v.str, name) == 0) {
+        return (exp == 1) ? cas_node_new_number(expr, 1)
+                          : cas_factor_strip_var(expr, term, name, exp - 1);
+    }
+    if (term->type == CAS_NODE_MUL) {
+        cas_node_t *mul = NULL;
+        int remaining = exp;
+        for (i = 0; i < term->child_count; i++) {
+            cas_node_t *piece;
+            const cas_node_t *child = term->children[i];
+            int child_exp = cas_factor_var_exp(child, name);
+            if (remaining > 0 && child_exp > 0) {
+                int take = (child_exp < remaining) ? child_exp : remaining;
+                remaining -= take;
+                piece = cas_factor_strip_var(expr, child, name, take);
+            } else {
+                piece = (cas_node_t *)child;
+            }
+            if (piece->type == CAS_NODE_NUMBER &&
+                piece->value.type == CAS_VAL_DOUBLE &&
+                fabs(piece->value.v.d - 1.0) < 1e-12) {
+                continue;  /* drop the multiplicative identity */
+            }
+            mul = (mul == NULL) ? piece
+                                : cas_node_new_binary(expr, CAS_NODE_MUL, mul, piece);
+        }
+        return (mul == NULL) ? cas_node_new_number(expr, 1) : mul;
+    }
+    if (term->type == CAS_NODE_POW && term->child_count == 2) {
+        int total = cas_factor_var_exp(term, name);
+        int left = (total > exp) ? total - exp : 0;
+        if (left == 0) {
+            return cas_node_new_number(expr, 1);
+        }
+        if (left == 1) {
+            return (cas_node_t *)term->children[0];
+        }
+        return cas_node_new_binary(expr, CAS_NODE_POW,
+                                   (cas_node_t *)term->children[0],
+                                   cas_node_new_number(expr, (double)left));
+    }
+    return (cas_node_t *)term;
+}
+
+static cas_node_t *cas_factor_add(cas_expr_t *expr, cas_node_t *node)
+{
+    cas_node_t *terms[8];
+    double coefs[8];
+    cas_var_list_t common;
+    int min_exp[8];
+    int nc = 0;
+    double gcd = 0.0;
+    int count = node->child_count;
+    int i;
+    int j;
+    cas_node_t *factor;
+    cas_node_t *sum = NULL;
+    cas_node_t *result;
+
+    if (count < 2 || count > 8) {
+        return node;
+    }
+    for (i = 0; i < count; i++) {
+        terms[i] = node->children[i];
+        coefs[i] = cas_factor_coefficient(terms[i]);
+        gcd = (i == 0) ? fabs(coefs[i]) : cas_factor_gcd_double(gcd, coefs[i]);
+    }
+    if (gcd < 1.0) {
+        gcd = 1.0;
+    }
+
+    common.count = 0;
+    cas_collect_vars(terms[0], &common);
+    for (i = 0; i < common.count; i++) {
+        int min = cas_factor_var_exp(terms[0], common.name[i]);
+        for (j = 1; j < count; j++) {
+            int e = cas_factor_var_exp(terms[j], common.name[i]);
+            if (e < min) min = e;
+        }
+        if (min > 0) {
+            min_exp[nc] = min;
+            common.name[nc] = common.name[i];
+            nc++;
+        }
+    }
+
+    if (gcd == 1.0 && nc == 0) {
+        return node;
+    }
+
+    factor = cas_node_new_number(expr, gcd);
+    for (i = 0; i < nc; i++) {
+        cas_node_t *v = cas_node_new_variable(expr, common.name[i]);
+        cas_node_t *p = (min_exp[i] == 1)
+            ? v
+            : cas_node_new_binary(expr, CAS_NODE_POW, v,
+                                  cas_node_new_number(expr, (double)min_exp[i]));
+        factor = cas_node_new_binary(expr, CAS_NODE_MUL, factor, p);
+    }
+
+    for (i = 0; i < count; i++) {
+        cas_node_t *q = cas_factor_rebuild_scaled(expr, terms[i], coefs[i] / gcd);
+        for (j = 0; j < nc; j++) {
+            q = cas_factor_strip_var(expr, q, common.name[j], min_exp[j]);
+        }
+        sum = (sum == NULL) ? q : cas_node_new_binary(expr, CAS_NODE_ADD, sum, q);
+    }
+
+    result = cas_node_new_binary(expr, CAS_NODE_MUL, factor, sum);
+    return cas_simplify(expr, result);
 }
 
 cas_node_t *cas_factor(cas_expr_t *expr, cas_node_t *node)
 {
+    int i;
+
     if (!node) return NULL;
 
-    /* For now, just simplify */
-    return cas_simplify(expr, node);
+    /* Factor children first. */
+    for (i = 0; i < node->child_count; i++) {
+        node->children[i] = cas_factor(expr, node->children[i]);
+    }
+
+    switch (node->type) {
+    case CAS_NODE_ADD:
+        return cas_factor_add(expr, node);
+    case CAS_NODE_SUB: {
+        /* a - b = a + (-1)*b: factor the equivalent sum so x^2 - x becomes
+         * x*(x - 1) instead of being left unfactored. */
+        cas_node_t *neg = cas_node_new_binary(expr, CAS_NODE_MUL,
+                                              cas_node_new_number(expr, -1.0),
+                                              node->children[1]);
+        cas_node_t *sum = cas_node_new_binary(expr, CAS_NODE_ADD,
+                                              node->children[0], neg);
+        return cas_factor_add(expr, sum);
+    }
+    case CAS_NODE_MUL:
+        return cas_simplify(expr, node);
+    default:
+        return cas_simplify(expr, node);
+    }
 }
 
 cas_node_t *cas_collect(cas_expr_t *expr, cas_node_t *node, const char *var)
 {
+    cas_node_t *factored;
+    int i;
+
     if (!node) return node;
 
-    /* Collect terms with respect to variable */
     (void)var;
-    return cas_simplify(expr, node);
+    /* Collecting is factoring with respect to the variable, then re-expanding
+     * the variable's powers so the terms are grouped by descending degree. */
+    factored = cas_factor(expr, node);
+    for (i = 0; i < factored->child_count; i++) {
+        factored->children[i] = cas_simplify(expr, factored->children[i]);
+    }
+    return factored;
 }
 
 /* ========================================================================

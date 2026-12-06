@@ -17,6 +17,7 @@
  */
 
 #include "p4minishell_config.h"
+#include "command.h"
 #include "shell.h"
 #include "batch.h"
 #include "browser.h"
@@ -37,7 +38,25 @@
 /** command_init() calls this; the engine owns the caches and the link hook. */
 void browser_init(void)
 {
+    /* Install the host seams so the engine (which sits below the command
+     * layer) reaches the shell dispatcher and the ONE shared gfx canvas
+     * without a direct command-layer dependency. */
+    static const browser_host_ops_t host_ops = {
+        .run_command = shell_execute_command_core,
+        .run_command_async = shell_execute_command_async,
+        .canvas_is_open = gfx_canvas_is_open,
+        .canvas_surface = gfx_canvas_surface,
+    };
+    browser_engine_set_host_ops(&host_ops);
     browser_engine_init();
+}
+
+/* Compatibility front door: the renderer moved into the engine in v1.7
+ * (browser_engine_render_html). Keep the documented command.h entry point so
+ * existing batch scripts and tests reach the ONE implementation. */
+int browser_render_html(const char *html, const char *base_url)
+{
+    return browser_engine_render_html(html, base_url);
 }
 
 /* `browser key pageup|pagedown` and the blocking html surface share the SAME

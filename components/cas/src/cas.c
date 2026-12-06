@@ -9,6 +9,7 @@
 
 #include "cas.h"
 #include "p4minishell_config.h"
+#include <inttypes.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -284,6 +285,11 @@ static double cas_eval_num_internal(const cas_expr_t *expr, const cas_node_t *no
                 if (v >= 0) return sqrt(v);
             }
             break;
+        case CAS_NODE_ABS:
+            if (node->child_count >= 1) {
+                return fabs(cas_eval_num_internal(expr, node->children[0]));
+            }
+            break;
         default:
             /* Symbolic-only nodes (relations, assignment, unevaluated
              * integrals/derivatives/limits/roots, ...) have no numeric
@@ -358,7 +364,7 @@ static void cas_node_to_string_rec(const cas_expr_t *expr, const cas_node_t *nod
             break;
         }
         case CAS_NODE_RATIONAL: {
-            int n = snprintf(buf + *pos, buf_size - *pos, "%lld/%lld",
+            int n = snprintf(buf + *pos, buf_size - *pos, "%" PRId64 "/%" PRId64,
                             node->value.v.rat.num, node->value.v.rat.den);
             if (n > 0) *pos += n;
             break;
@@ -704,13 +710,13 @@ char *cas_value_to_string(const cas_value_t *v, char *buf, size_t buf_size)
 
     switch (v->type) {
         case CAS_VAL_INT64:
-            snprintf(buf, buf_size, "%lld", v->v.i64);
+            snprintf(buf, buf_size, "%" PRId64, v->v.i64);
             break;
         case CAS_VAL_DOUBLE:
             snprintf(buf, buf_size, "%g", v->v.d);
             break;
         case CAS_VAL_RATIONAL:
-            snprintf(buf, buf_size, "%lld/%lld", v->v.rat.num, v->v.rat.den);
+            snprintf(buf, buf_size, "%" PRId64 "/%" PRId64, v->v.rat.num, v->v.rat.den);
             break;
         case CAS_VAL_COMPLEX:
             snprintf(buf, buf_size, "%g+%gi", v->v.complex.re, v->v.complex.im);

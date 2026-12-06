@@ -1619,7 +1619,7 @@ static void shell_command_debug_save(int argc, char **argv)
     char resolved[P4_CONFIG_SD_PATH_BYTES];
     shell_sd_session_t session;
     shell_debug_event_t event;
-    char cell[P4_CONFIG_DEBUG_EVENT_BYTES * 2 + 32];
+    char cell[SHELL_DEBUG_EVENT_BYTES * 2 + 32];
     size_t count;
     size_t i;
     FILE *fp;
@@ -5627,6 +5627,17 @@ bool shell_execute_command_core(char *command)
         return true;
     }
 
+    if (shell_text_equals_ignore_case(argv[0], "prompt") && argc >= 2 &&
+        (shell_text_equals_ignore_case(argv[1], "ws") ||
+         shell_text_equals_ignore_case(argv[1], "/text") ||
+         shell_text_equals_ignore_case(argv[1], "/mask"))) {
+        /* Enhanced line input. This MUST be tested before the plain `prompt`
+         * verb below, or the generic handler swallows these arguments and the
+         * documented /text|/mask forms silently set the prompt template. */
+        shell_command_prompt_ws(argc, argv);
+        return true;
+    }
+
     if (shell_text_equals_ignore_case(argv[0], "prompt")) {
         shell_command_prompt_cmd(argc, argv);
         return true;
@@ -5963,14 +5974,6 @@ bool shell_execute_command_core(char *command)
 
     if (shell_text_equals_ignore_case(argv[0], "tap")) {
         shell_command_tap(argc, argv);
-        return true;
-    }
-
-    if (shell_text_equals_ignore_case(argv[0], "prompt") && argc >= 2 &&
-        (shell_text_equals_ignore_case(argv[1], "ws") ||
-         shell_text_equals_ignore_case(argv[1], "/text") ||
-         shell_text_equals_ignore_case(argv[1], "/mask"))) {
-        shell_command_prompt_ws(argc, argv);
         return true;
     }
 
