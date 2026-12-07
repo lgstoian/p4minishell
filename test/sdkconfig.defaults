@@ -20,6 +20,11 @@ CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=0
 # The firmware compiles the debugger's EH-Frame backtrace path; the test image
 # must exercise the same code (and link the same unwinder), so mirror it.
 CONFIG_ESP_SYSTEM_USE_EH_FRAME=y
+# The firmware prefers DMA-capable SPIRAM for the ESP-Hosted transport buffers
+# (internal DRAM is fully committed by the display, SDIO and USB host). Without
+# this the test image cannot allocate the advertised 15872 B SDIO buffers and
+# asserts in eh_host_mcu_transport_process_init_event().
+CONFIG_EH_HOST_PORT_DMA_PREFER_SPIRAM=y
 
 # The test image links every component and had reached 0% free in the 2 MB
 # default app partition; 4 MB flash gives the single-app partition comfortable
