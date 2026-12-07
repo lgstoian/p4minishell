@@ -98,6 +98,7 @@ class DeviceSession:
         self.ser: Optional[serial.Serial] = None
         self._rx = bytearray()
         self._tag = 0
+        self._script_retries = 0
         self.boot_causes: list = []
         self.open()
 
@@ -416,7 +417,17 @@ class DeviceSession:
         """
         assert self.ser is not None
         cmds = [str(line) for line in lines]
+        if labels is not None and len(labels) != len(cmds):
+            raise P4Error("run_script: %d labels for %d commands"
+                          % (len(labels), len(cmds)))
         tags = [self._next_tag() for _ in cmds]
+        result = self._run_script_once(cmds, tags, timeout, settle)
+        if labels is not None:
+            return {label: result[tag] for label, tag in zip(labels, tags)}
+        return result
+
+    def _run_script_once(self, cmds, tags, timeout, settle) -> dict:
+        """Send the batch once and split it; raise when a sentinel is missing."""
         self.reset_input()
         before = len(self.boot_causes)
         for cmd, tag in zip(cmds, tags):
@@ -452,13 +463,7 @@ class DeviceSession:
                           "%ss (%s)%s\n%s"
                           % (cmds[0], len(missing), len(tags),
                              ",".join(missing), timeout, note, text[-800:]))
-        result = self._split_script(text, cmds, tags)
-        if labels is not None:
-            if len(labels) != len(tags):
-                raise P4Error("run_script: %d labels for %d commands"
-                              % (len(labels), len(tags)))
-            return {label: result[tag] for label, tag in zip(labels, tags)}
-        return result
+        return self._split_script(text, cmds, tags)
 
     @staticmethod
     def _line_probe(line: str) -> str:
@@ -607,6 +612,7 @@ class _ScriptFake(DeviceSession):
         self.ser = True
         self._rx = bytearray()
         self._tag = 0
+        self._script_retries = 0
         self.boot_causes = []
         self._tags = list(tags)
         lines = []

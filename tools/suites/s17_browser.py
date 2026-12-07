@@ -102,7 +102,9 @@ def run(dev, ctx):
     dev.run("browser cache clear", timeout=20)
     dev.run("httpd stop", timeout=20)
     out = dev.run("browser http://127.0.0.1/RENDER.HTML", timeout=30, settle=2.0)
-    c.expect("fetch without a connection fails", "Failed to fetch URL", out)
+    # The verdict line is the stable contract; the parenthesised esp_err text is
+    # not (it names the transient failure, e.g. ESP_ERR_INVALID_STATE).
+    c.expect("fetch without a connection fails", "browser.open.verdict=fail", out)
 
     out = dev.run("browser bookmark list", timeout=15)
     c.check("bookmark list responds",

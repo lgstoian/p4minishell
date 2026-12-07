@@ -410,17 +410,20 @@ def run_suites(mods, port: Optional[str], quick: bool = False,
             print("SUITE: %s" % name)
             print("=" * 62)
             # A suite that declares NEEDS_CLEAN_BOOT must not inherit a TUI
-            # page, rotation, sprite or modal from the one before it. A suite
-            # that wedged the worker likewise leaves the board unusable. Other
-            # suites share the boot: a hard reset per area cost ~8 min/board
-            # and caught nothing the declared flag does not already cover.
-            # Honour a declaration even for the first suite: a board left in a
+            # page, rotation, sprite, on-screen keyboard or modal from the one
+            # before it. A suite that wedged the worker likewise leaves the
+            # board unusable. Reset before EVERY declared suite: grouping them
+            # under one reboot let a passing UI suite leave the keyboard/a
+            # modal behind, and the next suite's first batched commands were
+            # routed to that surface and dropped (v1.7.0 hardware run: s12
+            # failed after s10, and passed on a clean boot). Honour a
+            # declaration even for the first suite: a board left in a
             # modal/page by a PREVIOUS run is not a clean boot.
-            if reboot_each or dirty or _clean_block_start(mods, index):
+            if reboot_each or dirty or needs_clean_boot(mod):
                 try:
                     print("  [REBOOT] before %s (%s)" % (
                         name, "previous suite wedged the shell" if dirty
-                        else "start of the NEEDS_CLEAN_BOOT block"))
+                        else "declared NEEDS_CLEAN_BOOT"))
                     dev.reboot()
                 except PanicError:
                     raise
@@ -566,16 +569,14 @@ def _board_worker(label: str, port: str, mods, quick: bool,
                 # Honour the suite's declared NEEDS_CLEAN_BOOT: pixel/rotation
                 # state from the previous suite changes those captures. A suite
                 # that wedged the shell worker must also be followed by a reset
-                # or its failures cascade into unrelated areas. Other suites
-                # share the boot; a hard reset for every one cost ~8 min/board
-                # and caught nothing the declaration does not already cover.
-                # Honour a declaration even for the first suite: a board left
-                # in a modal/page by a PREVIOUS run is not a clean boot.
-                if dirty or _clean_block_start(mods, index):
+                # or its failures cascade into unrelated areas. Reset before
+                # every declared suite (see run_suites): a passing UI suite can
+                # leave the keyboard/a modal behind and contaminate the next.
+                if dirty or needs_clean_boot(mod):
                     try:
                         print("  [REBOOT] before %s (%s)" % (
                             name, "previous suite wedged the shell" if dirty
-                            else "start of the NEEDS_CLEAN_BOOT block"))
+                            else "declared NEEDS_CLEAN_BOOT"))
                         dev.reboot()
                     except PanicError:
                         raise

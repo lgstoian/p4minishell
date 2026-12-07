@@ -1313,7 +1313,11 @@ static void editor_serial_line_cb(void *user_data)
             free(ctx);
             return;
         }
-        /* A line of typed text: insert each character, then a newline. */
+        /* A line of typed text: insert each character, then a newline. The
+         * rebuild is coalesced so a whole line costs one render, not one per
+         * character (bugs.md V8: the per-character rebuilds starved IDLE and
+         * tripped the task watchdog on a large document). */
+        editor_view_batch_begin();
         for (i = 0; i < len; i++) {
             char ch = line[i];
             if (ch == '\\' && i == 0 && len > 1) {
@@ -1327,6 +1331,7 @@ static void editor_serial_line_cb(void *user_data)
             }
         }
         editor_view_handle_usb_key(0x28, 0, '\n'); /* Enter -> newline */
+        editor_view_batch_end();
     }
 
     free(ctx->line);

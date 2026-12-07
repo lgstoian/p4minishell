@@ -348,6 +348,31 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V5 | F45 USB MSC attach hang: fix applied but never confirmed with a physical stick; keep `usb msc` labelled experimental | OPEN - hardware repro required |
 | V6 | s24 stale-surface quirk (alpha reads black after long sessions until power-cycle) | OPEN - unroot-caused |
 | V7 | Live TLS E2E (`net tls`, `pim net`) blocked by bench topology (F37) | TRACKED - environment |
+| V8 | `taskLVGL` watchdog (CPU 1 starves) while the editor/browser renders a very large document (12k-14k lines); reproduced on COM3, needs a root-cause fix | OPEN - reproduced |
+
+### V8. `taskLVGL` watchdog while rendering a very large document
+
+- **Severity:** HIGH - a normal path (opening/editing a large file) can wedge the
+  board into the gdb stub, which needs a physical power-cycle.
+- **Found on:** 2026-12-07, COM3 (`jc1060p470c`), during the v1.7.0 media dogfood.
+- **Reproduction:** open the editor (or a large page) on a 12k-14k-line document
+  (`sd:/MEDIA/large.md` - the repo's own docs, 14,215 editor rows), then send one
+  serial line. The LVGL task stops yielding and the task watchdog fires:
+
+  ```
+  E task_wdt: - IDLE1 (CPU 1)
+  E task_wdt: CPU 1: taskLVGL
+  Backtrace: 0x401d32e0 0x401d362c 0x4005f7c4 0x4005f8ce 0x4005fc9a
+             0x400614f2 0x4005996a 0x401a2ca6 0x40149c2a
+  ```
+
+- **Notes:** a fresh boot plus open alone did not reproduce it in 5 attempts; the
+  trigger is a serial line arriving while the large document is on screen
+  (heap/state dependent). The backtrace symbolizes (against the current tree) into
+  `editor_rebuild` -> `editor_render_spans` -> `editor_render_row` from
+  `editor_serial_line_cb`, but the flashed ELF differs from the host build, so the
+  frames need a matching-ELF symbolization before the fix.
+- **Status:** OPEN - root cause and fix pending.
 
 Historical fixed findings and quirks below remain for the record.
 

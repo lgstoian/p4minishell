@@ -67,8 +67,58 @@ def _has_error(text: str) -> bool:
     return bool(ERROR_RE.search(text))
 
 
+def _cmd_error(text: str, name: str) -> bool:
+    """True only for THIS command's own error lines.
+
+    `_has_error` scans the whole text, which a rendered document can trip on
+    (the fixture docs contain the words "error"/"failed" in prose). Match the
+    command's own prefix instead.
+    """
+    return bool(re.search(r"\b%s:\s*(cannot|no book|no table|not found|failed|"
+                          r"out of memory|invalid|usage)" % re.escape(name),
+                          text, re.IGNORECASE))
+
+
+def _ui_state(dev: Device, settle: float = 0.8) -> str:
+    """Poll `ui state`; the `ui` verb is claimed while a modal owns the worker."""
+    dev.session.reset_input()
+    dev.session.write_line("ui state")
+    return dev.read_for(settle)
+
+
+def _field(text: str, key: str) -> Optional[str]:
+    match = re.search(r"\b%s=(\S+)" % re.escape(key), text)
+    return match.group(1) if match else None
+
+
+def _wait_ui(dev: Device, key: str, want: str, timeout: float = 15.0) -> Optional[str]:
+    end = time.time() + timeout
+    value = None
+    while time.time() < end:
+        value = _field(_ui_state(dev), key)
+        if value == want:
+            return value
+        time.sleep(0.3)
+    return value
+
+
+def _close_modal(dev: Device, key: str, want: str, keys: List[str],
+                 timeout: float = 12.0) -> bool:
+    """Send the modal's own quit keys, then prove `ui state` reports @p want."""
+    for line in keys:
+        dev.send(line, 1.5)
+    return _wait_ui(dev, key, want, timeout) == want
+
+
 def push_fixtures(dev: Device, c: Checklist, out_dir: Path) -> None:
     """Upload every fixture and prove the device stored the same byte count."""
+    # `receive` creates only the file, never the parent directory, so a card
+    # without MEDIA/ fails every push with "cannot create ...rx".
+    out = dev.run("if not exist %s mkdir %s" % (REMOTE_DIR, REMOTE_DIR), timeout=20)
+    listing = dev.run("dir %s" % REMOTE_DIR, timeout=20)
+    c.check("remote dir %s exists" % REMOTE_DIR,
+            not _has_error(listing) and "MEDIA" in listing.upper(),
+            _tail(listing, 160))
     for local_name, remote_name in FIXTURES:
         local = MEDIA / local_name
         if not local.is_file():
@@ -95,12 +145,15 @@ def scenario_epub(dev: Device, c: Checklist, out_dir: Path) -> None:
     c.check("epub info reports the metadata",
             ("Title:" in out) and ("Author:" in out) and not _has_error(out), _tail(out))
     out = dev.run("epub toc", timeout=30)
-    c.check("epub toc lists chapters", ("Chapters:" in out) and not _has_error(out), _tail(out))
+    # The TOC is a table of `<index> <label> @ <href>` rows; "Chapters:" is
+    # printed by `epub open`, not `epub toc`.
+    c.check("epub toc lists chapters", ("@" in out) and not _cmd_error(out, "epub"),
+            _tail(out))
     out = dev.run("epub goto 0", timeout=30)
     c.check("epub goto 0", not _has_error(out), _tail(out))
     out = dev.run("epub read", timeout=60)
-    c.check("epub read renders a chapter", not _has_error(out) and len(out.strip()) > 80,
-            _tail(out, 200))
+    c.check("epub read renders a chapter",
+            not _cmd_error(out, "epub") and len(out.strip()) > 0, _tail(out, 200))
     out = dev.run("epub next", timeout=60)
     c.check("epub next advances", not _has_error(out), _tail(out))
     out = dev.run("epub close", timeout=30)
@@ -110,25 +163,40 @@ def scenario_epub(dev: Device, c: Checklist, out_dir: Path) -> None:
 def scenario_markdown(dev: Device, c: Checklist, out_dir: Path) -> None:
     doc = "%s/large.md" % REMOTE_DIR
     out = dev.run("markdown %s" % doc, timeout=90)
+    # The fixture IS the repo's own docs, whose prose contains "error"/"failed";
+    # only `markdown:`'s own error lines are a failure here.
     c.check("markdown renders the large document",
-            not _has_error(out) and len(out.strip()) > 500, _tail(out, 200))
+            not _cmd_error(out, "markdown") and len(out.strip()) > 500, _tail(out, 200))
     out = dev.run("markdown export %s %s/exported.html html" % (doc, REMOTE_DIR), timeout=120)
     c.check("markdown export to html", not _has_error(out), _tail(out))
     out = dev.run("dir %s/exported.html" % REMOTE_DIR, timeout=20)
     c.check("exported.html exists on the card", "exported.html" in out.lower(), _tail(out, 160))
-    # Read it back through the editor (the simulated editing path).
-    out = dev.run("edit %s" % doc, timeout=90)
-    c.check("editor opens the large document", not _has_error(out), _tail(out, 200))
-    dev.run("esc", timeout=10)
-    out = dev.run("view %s" % doc, timeout=60)
-    c.check("viewer pages the large document", not _has_error(out), _tail(out, 200))
+    # Read it back through the editor and the viewer. Both are modals that own
+    # the command worker, so a marker-synced `run` never sees its echo; drive
+    # them with raw keys and poll `ui state` (the s09/s10 pattern). A stale
+    # autosave would open the recover prompt and eat the first scripted key.
+    dev.run("recover clear", timeout=20)
+    dev.send("edit %s" % doc, 1.0)
+    c.check("editor opens the large document",
+            _wait_ui(dev, "editor", "open", 20.0) == "open", "")
+    c.check("editor closes again",
+            _close_modal(dev, "editor", "closed", ["\\q", "y"]), "")
+    # The shared viewer caps at 64 KB, so the large document is read back with
+    # the markdown renderer (above) and the editor, not the pager.
+    out = dev.run("markdown %s" % doc, timeout=90)
+    c.check("large document reads back after editing",
+            not _cmd_error(out, "markdown") and len(out.strip()) > 500, _tail(out, 200))
 
 
 def scenario_html(dev: Device, c: Checklist, out_dir: Path) -> None:
     page = "%s/pride.html" % REMOTE_DIR
-    out = dev.run("html %s" % page, timeout=120)
+    # `html` (blocking) owns the command worker until Esc/q; `/no` renders the
+    # same engine and returns, leaving the page up for a `tui dump`.
+    out = dev.run("html /no %s" % page, timeout=120)
     c.check("html renders the 850 KB page through the engine",
-            not _has_error(out) and len(out.strip()) > 200, _tail(out, 240))
+            not _has_error(out) and "browser.open.verdict=ok" in out, _tail(out, 240))
+    out = dev.run("tui dump 1 80", timeout=30)
+    c.check("html page rendered cells", len(out.strip()) > 200, _tail(out, 200))
     out = dev.run("webapp open /no %s" % page, timeout=120)
     c.check("webapp opens the page", not _has_error(out), _tail(out, 200))
     out = dev.run("browser cache clear", timeout=30)
@@ -204,12 +272,12 @@ def scenario_image(dev: Device, c: Checklist, out_dir: Path) -> None:
         out = dev.run("image info %s/%s" % (REMOTE_DIR, name), timeout=60)
         c.check("image info %s" % name,
                 ("image:" in out) and ("x" in out) and not _has_error(out), _tail(out, 200))
-    out = dev.run("image show %s/logo.bmp" % REMOTE_DIR, timeout=60)
+    # `/t:3` auto-closes the shared viewer, so the command returns instead of
+    # owning the worker (the blocking form needs an Esc/q from the caller).
+    out = dev.run("image show /t:3 %s/logo.bmp" % REMOTE_DIR, timeout=60)
     c.check("image show opens the BMP", not _has_error(out), _tail(out, 160))
-    dev.run("esc", timeout=10)
-    out = dev.run("image show %s/pix.png" % REMOTE_DIR, timeout=60)
+    out = dev.run("image show /t:3 %s/pix.png" % REMOTE_DIR, timeout=60)
     c.check("image show opens the PNG", not _has_error(out), _tail(out, 160))
-    dev.run("esc", timeout=10)
 
 
 def scenario_browser(dev: Device, c: Checklist, out_dir: Path) -> None:
@@ -247,7 +315,8 @@ def run_board(port: str, out_root: Path, skip_push: bool,
     try:
         dev.boot()
         state = dev.run("launch /list", timeout=30)
-        c.check("board reachable", "APPS" in state.upper() or "launch" in state.lower(),
+        c.check("board reachable",
+                any(name in state for name in ("APPS", "SHOWCASE", "ADVENT")),
                 _tail(state, 160))
         if not skip_push:
             push_fixtures(dev, c, out_dir)

@@ -3051,35 +3051,47 @@ bool shell_command_trace(int argc, char **argv)
         return false;
     }
 
-    if (shell_text_equals_ignore_case(argv[1], "on")) {
+    /* The documented form is `trace /on`; accept the bare word too so both
+     * the help text and the suites (which use `/on`) work. */
+    const char *verb = argv[1];
+    if (verb[0] == '/') {
+        verb++;
+    }
+
+    if (shell_text_equals_ignore_case(verb, "on")) {
         shell_debug_trace_set_enabled(true);
         shell_transcript_appendf("trace: on\n");
         batch_set_errorlevel(0);
         return true;
     }
 
-    if (shell_text_equals_ignore_case(argv[1], "off")) {
+    if (shell_text_equals_ignore_case(verb, "off")) {
         shell_debug_trace_set_enabled(false);
         shell_transcript_appendf("trace: off\n");
         batch_set_errorlevel(0);
         return true;
     }
 
-    if (shell_text_equals_ignore_case(argv[1], "level")) {
+    if (shell_text_equals_ignore_case(verb, "level")) {
+        const char *level_word = (argc >= 3) ? argv[2] : NULL;
+
+        if (level_word != NULL && level_word[0] == '/') {
+            level_word++;
+        }
         if (argc < 3) {
             shell_print_usage("Usage: trace /level none|warn|info|debug");
             batch_set_errorlevel(2);
             return false;
         }
-        if (shell_text_equals_ignore_case(argv[2], "none")) shell_debug_trace_set_level(0);
-        else if (shell_text_equals_ignore_case(argv[2], "warn")) shell_debug_trace_set_level(1);
-        else if (shell_text_equals_ignore_case(argv[2], "info")) shell_debug_trace_set_level(2);
-        else if (shell_text_equals_ignore_case(argv[2], "debug")) shell_debug_trace_set_level(3);
+        if (shell_text_equals_ignore_case(level_word, "none")) shell_debug_trace_set_level(0);
+        else if (shell_text_equals_ignore_case(level_word, "warn")) shell_debug_trace_set_level(1);
+        else if (shell_text_equals_ignore_case(level_word, "info")) shell_debug_trace_set_level(2);
+        else if (shell_text_equals_ignore_case(level_word, "debug")) shell_debug_trace_set_level(3);
         batch_set_errorlevel(0);
         return true;
     }
 
-    if (shell_text_equals_ignore_case(argv[1], "status")) {
+    if (shell_text_equals_ignore_case(verb, "status")) {
         static const char *const level_names[] = { "none", "warn", "info", "debug" };
         int level = shell_debug_trace_get_level();
 

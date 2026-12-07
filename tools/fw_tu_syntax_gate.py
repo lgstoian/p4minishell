@@ -239,8 +239,10 @@ def check(args: argparse.Namespace) -> int:
         return 1 if args.require else 0
     entries = collect(db, args.only)
     if not entries:
-        print("FW TU SYNTAX: no project TUs matched (db=%s)" % db)
-        return 1
+        print("FW TU SYNTAX: SKIP - no project TUs matched (db=%s)" % db)
+        print("              the compile database belongs to another machine/OS; "
+              "run inside WSL")
+        return 1 if args.require else 0
 
     # The cross toolchain is only present where ESP-IDF is installed.  Without
     # it the gate cannot run; report an honest SKIP instead of a false green.
@@ -282,6 +284,39 @@ def check(args: argparse.Namespace) -> int:
     return 0
 
 
+def _idf_env(build_dir: Path) -> dict:
+    """Return the environment ninja's cmake regeneration needs.
+
+    Ninja re-runs cmake (``--regenerate-during-build``) whenever a CMake input
+    changed, and the IDF toolchain file includes ``$ENV{IDF_PATH}``. Without the
+    variable the regeneration dies with ``include could not find
+    /tools/cmake/project.cmake``, which looks like a link failure but is an
+    environment gap. Derive it from the build cache so the gate is
+    self-contained (the recorded IDF, not whatever the caller exports).
+    """
+    env = dict(os.environ)
+    cache = build_dir / "CMakeCache.txt"
+    idf_path = None
+    if cache.is_file():
+        try:
+            text = cache.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        match = re.search(r"^esp-idf_SOURCE_DIR:STATIC=(.+)$", text, re.M)
+        if match:
+            idf_path = match.group(1).strip()
+        if idf_path is None:
+            match = re.search(r"^CMAKE_TOOLCHAIN_FILE:FILEPATH=(.+)$", text, re.M)
+            if match:
+                tool = Path(match.group(1).strip())
+                # <idf>/tools/cmake/toolchain-<target>.cmake
+                if tool.parent.name == "cmake" and tool.parent.parent.name == "tools":
+                    idf_path = str(tool.parent.parent.parent)
+    if idf_path:
+        env["IDF_PATH"] = idf_path
+    return env
+
+
 def link_check(args: argparse.Namespace) -> int:
     """Link the firmware image on the warm build dir (catches undefined symbols).
 
@@ -301,6 +336,7 @@ def link_check(args: argparse.Namespace) -> int:
     proc = subprocess.run(
         ["ninja", "-C", str(build_dir), target],
         capture_output=True, text=True, timeout=1800,
+        env=_idf_env(build_dir),
     )
     if proc.returncode != 0:
         print("FW LINK: FAIL - %s did not link" % target)
@@ -323,6 +359,10 @@ def self_test(args: argparse.Namespace) -> int:
     """Red canaries: prove the harness can actually go red, then green."""
     db = find_compile_db(args.build_dir)
     entries = collect(db, None)
+    if not entries:
+        print("FW TU SYNTAX self-test: SKIP - no project TUs matched (db=%s)" % db)
+        print("              run inside WSL with the ESP-IDF toolchain")
+        return 1 if args.require else 0
     checks = 0
     bad = 0
 

@@ -305,6 +305,8 @@ def _check_gfx_pacing(c, name, out):
     """An animation's own frame stats: a present that silently degrades is a
     user-visible crawl even when every marker arrives. DIAG's benchmark prints
     a firmware-measured `gfx stats` line after its 150-frame loop."""
+    if isinstance(out, (bytes, bytearray)):
+        out = bytes(out).decode("utf-8", "replace")
     stats = [line for line in out.splitlines() if "gfx stats" in line]
     if not stats:
         return

@@ -97,6 +97,12 @@ void editor_view_reflow(void);
  */
 bool editor_view_handle_usb_key(uint8_t key_code, uint8_t modifiers, char ascii);
 
+/* Coalesce the per-key rebuild for a run of inserted characters (a serial line
+ * types a whole line). Rebuilding per character in the LVGL task starved IDLE
+ * and tripped the task watchdog on a large document (bugs.md V8). */
+void editor_view_batch_begin(void);
+void editor_view_batch_end(void);
+
 /**
  * Handle an on-screen keyboard button label routed to the editor.
  * Runs on the LVGL task. @p label is the button text (e.g. "a", "1#",

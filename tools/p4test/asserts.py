@@ -62,6 +62,8 @@ class Checklist:
 
     # -- recording -------------------------------------------------------
     def check(self, name: str, ok: bool, detail: str = "") -> bool:
+        if isinstance(detail, (bytes, bytearray)):
+            detail = bytes(detail).decode("utf-8", "replace")
         now = time.time()
         self.checks.append(Check(name, bool(ok), detail, now - self._last_ts))
         self._last_ts = now
@@ -73,8 +75,17 @@ class Checklist:
                 print("        %s" % detail.replace("\n", "\n        ")[:1200])
         return bool(ok)
 
-    def expect(self, name: str, needle: str, text: str, want: bool = True) -> bool:
-        """Assert ``needle`` is (or is not) present in ``text``."""
+    def expect(self, name: str, needle, text, want: bool = True) -> bool:
+        """Assert ``needle`` is (or is not) present in ``text``.
+
+        Serial helpers return raw ``bytes``; accept both so a bytes tail from
+        ``_press``/``read_until`` can be searched directly instead of raising
+        ``TypeError: a bytes-like object is required, not 'str'``.
+        """
+        if isinstance(text, (bytes, bytearray)):
+            text = bytes(text).decode("utf-8", "replace")
+        if isinstance(needle, (bytes, bytearray)):
+            needle = bytes(needle).decode("utf-8", "replace")
         present = needle in text
         ok = present == want
         detail = ""

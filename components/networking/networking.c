@@ -2112,6 +2112,15 @@ static void networking_http_apply_cookies(esp_http_client_handle_t client, const
 typedef struct {
     char host[128];
     int redirects;
+    /* Response headers captured from HTTP_EVENT_ON_HEADER. In this IDF version
+     * esp_http_client_get_header() reads the REQUEST header list, so the
+     * response headers are only observable through the header event. */
+    char content_type[64];
+    char etag[96];
+    char location[256];
+    char content_encoding[32];
+    char last_modified[64];
+    char cache_control[64];
 } networking_http_ctx_t;
 
 static esp_err_t networking_http_request_internal(esp_http_client_method_t method,
@@ -2133,7 +2142,6 @@ static esp_err_t networking_http_request_internal(esp_http_client_method_t metho
     esp_err_t error = ESP_FAIL;
     int64_t remote_length;
     int http_status;
-    char *content_type = NULL;
     uint8_t probe;
     size_t total_read = 0;
     int chunk_read;
@@ -2315,36 +2323,38 @@ static esp_err_t networking_http_request_internal(esp_http_client_method_t metho
         goto cleanup;
     }
 
-    if (esp_http_client_get_header(client, "Content-Type", &content_type) == ESP_OK &&
-        content_type != NULL && content_type[0] != '\0') {
-        snprintf(out->content_type, sizeof(out->content_type), "%s", content_type);
+    /* Response headers arrive through HTTP_EVENT_ON_HEADER (captured in
+     * http_ctx); esp_http_client_get_header() reads the REQUEST header list in
+     * this IDF version, so it never sees the response Content-Type. */
+    if (http_ctx.content_type[0] != '\0') {
+        snprintf(out->content_type, sizeof(out->content_type), "%s",
+                 http_ctx.content_type);
     }
     if (remote_length > 0) {
         out->content_length = (size_t)remote_length;
     }
 
-    /* Parse additional response headers. */
-    {
-        char *hdr_val = NULL;
-        if (esp_http_client_get_header(client, "ETag", &hdr_val) == ESP_OK && hdr_val) {
-            snprintf(out->etag, sizeof(out->etag), "%s", hdr_val);
+    /* Parse additional response headers (captured in http_ctx). */
+    if (http_ctx.etag[0] != '\0') {
+        snprintf(out->etag, sizeof(out->etag), "%s", http_ctx.etag);
+    }
+    if (http_ctx.location[0] != '\0') {
+        snprintf(out->location, sizeof(out->location), "%s", http_ctx.location);
+    }
+    if (http_ctx.content_encoding[0] != '\0') {
+        snprintf(out->content_encoding, sizeof(out->content_encoding), "%s",
+                 http_ctx.content_encoding);
+    }
+    if (http_ctx.last_modified[0] != '\0') {
+        struct tm tm_val = {0};
+        if (strptime(http_ctx.last_modified, "%a, %d %b %Y %H:%M:%S GMT", &tm_val) != NULL ||
+            strptime(http_ctx.last_modified, "%a, %d-%b-%y %H:%M:%S GMT", &tm_val) != NULL) {
+            out->last_modified = (uint64_t)mktime(&tm_val);
         }
-        if (esp_http_client_get_header(client, "Location", &hdr_val) == ESP_OK && hdr_val) {
-            snprintf(out->location, sizeof(out->location), "%s", hdr_val);
-        }
-        if (esp_http_client_get_header(client, "Content-Encoding", &hdr_val) == ESP_OK && hdr_val) {
-            snprintf(out->content_encoding, sizeof(out->content_encoding), "%s", hdr_val);
-        }
-        if (esp_http_client_get_header(client, "Last-Modified", &hdr_val) == ESP_OK && hdr_val) {
-            struct tm tm_val = {0};
-            if (strptime(hdr_val, "%a, %d %b %Y %H:%M:%S GMT", &tm_val) != NULL ||
-                strptime(hdr_val, "%a, %d-%b-%y %H:%M:%S GMT", &tm_val) != NULL) {
-                out->last_modified = (uint64_t)mktime(&tm_val);
-            }
-        }
-        if (esp_http_client_get_header(client, "Cache-Control", &hdr_val) == ESP_OK && hdr_val) {
-            snprintf(out->cache_control, sizeof(out->cache_control), "%s", hdr_val);
-        }
+    }
+    if (http_ctx.cache_control[0] != '\0') {
+        snprintf(out->cache_control, sizeof(out->cache_control), "%s",
+                 http_ctx.cache_control);
     }
     /* Effective URL: esp_http_client exposes the final URL after its internal
      * redirect chain. The browser uses this as the render/link/image base and
@@ -2874,6 +2884,28 @@ bool networking_http_cookie_store_header(const char *host, const char *header)
 /** esp_http_client event handler: capture Set-Cookie headers as they arrive and
  *  count Location headers. `user_data` is the per-request networking_http_ctx_t
  *  set by the caller; the request host scopes the cookie jar. */
+/** Record one response header into the per-request context (bounded copy). */
+static void networking_http_record_header(networking_http_ctx_t *ctx,
+                                          const char *key, const char *value)
+{
+    if (ctx == NULL || key == NULL || value == NULL) {
+        return;
+    }
+    if (strcasecmp(key, "Content-Type") == 0) {
+        snprintf(ctx->content_type, sizeof(ctx->content_type), "%s", value);
+    } else if (strcasecmp(key, "ETag") == 0) {
+        snprintf(ctx->etag, sizeof(ctx->etag), "%s", value);
+    } else if (strcasecmp(key, "Location") == 0) {
+        snprintf(ctx->location, sizeof(ctx->location), "%s", value);
+    } else if (strcasecmp(key, "Content-Encoding") == 0) {
+        snprintf(ctx->content_encoding, sizeof(ctx->content_encoding), "%s", value);
+    } else if (strcasecmp(key, "Last-Modified") == 0) {
+        snprintf(ctx->last_modified, sizeof(ctx->last_modified), "%s", value);
+    } else if (strcasecmp(key, "Cache-Control") == 0) {
+        snprintf(ctx->cache_control, sizeof(ctx->cache_control), "%s", value);
+    }
+}
+
 static esp_err_t networking_http_event_handler(esp_http_client_event_t *evt)
 {
     networking_http_ctx_t *ctx;
@@ -2887,6 +2919,7 @@ static esp_err_t networking_http_event_handler(esp_http_client_event_t *evt)
         ctx->redirects < NETWORKING_HTTP_MAX_REDIRECTS) {
         ctx->redirects++;
     }
+    networking_http_record_header(ctx, evt->header_key, evt->header_value);
     if (s_cookie_capture && evt->header_value != NULL &&
         strcasecmp(evt->header_key, "Set-Cookie") == 0 && ctx != NULL) {
         networking_http_cookie_store_header(ctx->host, evt->header_value);

@@ -21,7 +21,11 @@ dependencies:
   # Transitive dependency of espressif/esp_video (which the camera/video path
   # uses); declared so the manager expects it instead of warning.
   espressif/esp_h264:
-    version: "^1.4.1"
+    # Pinned to the version the v1.7.0 firmware was built and tested with.
+    # A caret lets a clean resolve silently upgrade the codec (1.4.1 -> 1.5.1),
+    # which would make a fresh checkout build a different firmware than the
+    # validated one.
+    version: "1.4.1"
     rules:
       - if: "target in [esp32p4]"
   # Tab5 BSP display/touch/IO-expander dependencies. They are only linked when

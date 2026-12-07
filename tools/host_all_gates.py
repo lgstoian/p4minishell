@@ -8,9 +8,10 @@ invokes the shipped gate script (or, for the Unity manifest static check, its
 own module) with the same arguments the individual gate documents. It adds:
   * one PASS/FAIL table with counts and a non-zero exit on any failure;
   * ``--list`` / ``--only`` so a subset can be run without editing code;
-  * shared POSIX-ELF discovery and WSL routing for the one host gate that
-    executes an ELF directly (``host_unit_run.py --static``). The other gates
-    already route their own ELFs through WSL; no path is hardcoded here.
+  * shared POSIX-ELF discovery and WSL routing for the host gate that
+    executes an ELF directly (``host_unit_run.py --static``) and for the
+    firmware TU/link gates, which need the WSL cross toolchain. No path is
+    hardcoded here.
 
 A pass is a BOARD-FREE PRE-GATE ONLY. It says nothing about on-target behaviour
 and is never hardware sign-off: ``harness.md`` §0 still governs sign-off.
@@ -156,6 +157,9 @@ class Gate:
     argv: Tuple[str, ...] = field(default_factory=tuple)
     group: str = "gate"
     note: str = ""
+    # The firmware TU/link gates replay the ESP-IDF cross toolchain, which only
+    # exists inside WSL; on Windows they must be routed through wsl.exe.
+    wsl: bool = False
 
 
 GATES: Tuple[Gate, ...] = (
@@ -247,14 +251,15 @@ GATES: Tuple[Gate, ...] = (
     Gate("fw_tu_syntax", "every firmware TU type-checks",
          ("fw_tu_syntax_gate.py", "--check"), "host",
          "replays the ESP-IDF compile command with -fsyntax-only for all 235 "
-         "project TUs; SKIP where the cross toolchain is absent"),
+         "project TUs; SKIP where the cross toolchain is absent", wsl=True),
     Gate("fw_tu_syntax_canary", "firmware TU syntax guard canary",
          ("fw_tu_syntax_gate.py", "--self-test"), "selftest",
-         "injected #error caught, cross compiler + include flags present"),
+         "injected #error caught, cross compiler + include flags present", wsl=True),
     Gate("fw_link", "every firmware TU resolves at link time",
          ("fw_tu_syntax_gate.py", "--link"), "host",
          "ninja relinks the firmware ELF; catches undefined symbols a compile-only "
-         "sweep cannot see (the RISC-V backtrace bug); SKIP without a build dir"),
+         "sweep cannot see (the RISC-V backtrace bug); SKIP without a build dir",
+         wsl=True),
     Gate("mcp", "MCP bearer + status facade",
          ("host_mcp_gate.py", "--check"), "host",
          "real mcp.c: one Authorization bearer header, no secret in transcript"),
@@ -452,7 +457,13 @@ def run_gate(gate: Gate) -> Tuple[int, str]:
         parts = parts[1:]
     if not script.is_file():
         return 1, "missing gate script: %s\n" % script
-    args = [PY, str(script), *parts]
+    if gate.wsl and os.name == "nt":
+        wsl = shutil.which("wsl.exe") or shutil.which("wsl")
+        if wsl is None:
+            return 1, "cannot run %s: wsl.exe is required for this gate\n" % gate.gid
+        args = [wsl, "--exec", "python3", to_wsl_path(script), *parts]
+    else:
+        args = [PY, str(script), *parts]
     try:
         proc = run_command(args, cwd=ROOT)
     except subprocess.TimeoutExpired:

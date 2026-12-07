@@ -114,6 +114,10 @@ static struct {
      * or cursor jump shifts the window. */
     size_t render_first;
     bool render_busy;           /* Reentrancy guard for the scroll handler */
+    size_t rebuild_batch;       /* >0: suppress per-key rebuilds (a serial line
+                                 * inserts a whole run of characters; rebuilding
+                                 * per character starved IDLE and tripped the
+                                 * task watchdog on a large document, bugs.md V8) */
 
     /* Opt-in 256-colour preview strip. Nothing is allocated and no canvas is
      * created until a caller supplies image bytes; text editing and modal
@@ -154,6 +158,7 @@ static struct {
     .width_count = 0,
     .render_first = 0,
     .render_busy = false,
+    .rebuild_batch = 0,
     .vga_strip = NULL,
     .vga_active = false,
 };
@@ -2630,7 +2635,24 @@ static void editor_apply_ascii(char ch)
     }
     editor_doc_undo_mark(doc);
     editor_doc_insert_char(doc, ch);
-    editor_rebuild();
+    if (s_editor_view.rebuild_batch == 0) {
+        editor_rebuild();
+    }
+}
+
+void editor_view_batch_begin(void)
+{
+    s_editor_view.rebuild_batch++;
+}
+
+void editor_view_batch_end(void)
+{
+    if (s_editor_view.rebuild_batch > 0) {
+        s_editor_view.rebuild_batch--;
+    }
+    if (s_editor_view.rebuild_batch == 0 && s_editor_view.doc != NULL) {
+        editor_rebuild();
+    }
 }
 
 /* ========================================================================
