@@ -349,6 +349,7 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V6 | s24 stale-surface quirk (alpha reads black after long sessions until power-cycle) | OPEN - unroot-caused |
 | V7 | Live TLS E2E (`net tls`, `pim net`) blocked by bench topology (F37) | TRACKED - environment |
 | V8 | `taskLVGL` watchdog (CPU 1 starves) while the editor/browser renders a very large document (12k-14k lines); reproduced on COM3, needs a root-cause fix | OPEN - reproduced |
+| V9 | `CORRUPT HEAP: Bad tail` in QuickJS (`js_psram_realloc` -> `multi_heap_get_allocated_size`) while the browser evaluates a live page's script (`browser https://example.com/`) | OPEN - reproduced |
 
 ### V8. `taskLVGL` watchdog while rendering a very large document
 
