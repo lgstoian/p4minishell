@@ -76,7 +76,7 @@ static size_t js_p4_malloc_usable_size(const void *ptr)
 #if defined(JSENGINE_HOST_LANE)
     return malloc_usable_size((void *)ptr);
 #else
-    return heap_caps_get_allocated_size(ptr);
+    return heap_caps_get_allocated_size((void *)ptr);
 #endif
 }
 

@@ -530,8 +530,8 @@ dom_tree_t *dom_parse_xml(const char *src, size_t len, dom_xml_result_t *out)
         if (out != NULL) {
             snprintf(out->reason, sizeof(out->reason),
                      "xml not well-formed: %s", text != NULL ? text : "error");
-            out->line = (int)XML_GetCurrentLineNumber(parser);
-            out->column = (int)XML_GetCurrentColumnNumber(parser);
+            out->line = (int)XML_GetCurrentLineNumber64(parser);
+            out->column = (int)XML_GetCurrentColumnNumber64(parser);
         }
         XML_ParserFree(parser);
         dom_free(tree);
