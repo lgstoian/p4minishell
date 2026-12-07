@@ -17,6 +17,9 @@ CONFIG_SPIRAM=y
 # firmware ships both as 0, so the test image must too.
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0
 CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=0
+# The firmware compiles the debugger's EH-Frame backtrace path; the test image
+# must exercise the same code (and link the same unwinder), so mirror it.
+CONFIG_ESP_SYSTEM_USE_EH_FRAME=y
 
 # The test image links every component and had reached 0% free in the 2 MB
 # default app partition; 4 MB flash gives the single-app partition comfortable

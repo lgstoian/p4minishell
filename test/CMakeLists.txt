@@ -31,9 +31,12 @@ set(SDKCONFIG_DEFAULTS
 
 # Per-board generated sdkconfig (mirrors the firmware project). Re-derived from
 # P4_BOARD on every configure so a reused build directory follows -DP4_BOARD;
-# override with -DP4_SDKCONFIG=<path>.
+# override with -DP4_SDKCONFIG=<path>. It lives in the BUILD directory: a copy in
+# the source tree goes stale silently (IDF keeps the values an existing sdkconfig
+# already has), and a stale one once made the test image abort in
+# reclaim_startup_stack_memory_for_heap().
 if(NOT P4_SDKCONFIG)
-    set(P4_SDKCONFIG "${CMAKE_CURRENT_SOURCE_DIR}/sdkconfig.${P4_BOARD}")
+    set(P4_SDKCONFIG "${CMAKE_BINARY_DIR}/sdkconfig.${P4_BOARD}")
 endif()
 set(SDKCONFIG "${P4_SDKCONFIG}" CACHE FILEPATH
     "sdkconfig file for the active board profile (sdkconfig.<P4_BOARD>)" FORCE)
