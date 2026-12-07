@@ -75,6 +75,14 @@ class Device:
                 attempt += 1
                 if attempt >= 6 or time.time() > deadline:
                     raise
+                if attempt == 1 and self.session.ser is not None:
+                    # A surface left open by an earlier run (editor/modal) owns
+                    # the input and swallows the probe; send the documented
+                    # foreground break (Ctrl-C) before retrying.
+                    try:
+                        self.session.ser.write(b"\x03")
+                    except Exception:  # noqa: BLE001
+                        pass
                 time.sleep(1.0)
 
     def reboot(self, settle_ms: int = 0) -> None:

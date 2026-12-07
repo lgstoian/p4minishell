@@ -422,6 +422,22 @@ class DeviceSession:
                           % (len(labels), len(cmds)))
         tags = [self._next_tag() for _ in cmds]
         result = self._run_script_once(cmds, tags, timeout, settle)
+        if any(not block.strip() for block in result.values()):
+            # A burst can reorder the transcript: the console appends the queued
+            # prompt+command lines faster than the worker appends their output,
+            # so a sentinel can land after the next command and its block reads
+            # empty. Re-run only the empty commands, one marker round trip each,
+            # and keep the result when it produced output. A command that is
+            # legitimately silent stays empty (and its check still fails).
+            for tag, block in list(result.items()):
+                if block.strip():
+                    continue
+                try:
+                    retried = self.run(cmds[tags.index(tag)], timeout=timeout)
+                except P4Error:
+                    continue
+                if retried.strip():
+                    result[tag] = retried
         if labels is not None:
             return {label: result[tag] for label, tag in zip(labels, tags)}
         return result
@@ -627,7 +643,9 @@ class _ScriptFake(DeviceSession):
         self.reset_input = lambda: None
 
     def _next_tag(self):
-        return self._tags.pop(0)
+        # A retry (see run_script) can ask for more tags than were scripted.
+        self._tag += 1
+        return self._tags.pop(0) if self._tags else "P4FAKETAG%d" % self._tag
 
     def _read_serial(self, n, timeout):
         return self._chunks.pop(0) if self._chunks else b""
