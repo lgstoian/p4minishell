@@ -68,6 +68,10 @@ def main() -> int:
                     help="read slice for the capture drain")
     ap.add_argument("--self-test", action="store_true",
                     help="host-only canary (no board)")
+    ap.add_argument("--media", default=None,
+                    help="after the agent run, push tools/host/fixtures/media to "
+                         "the card and run the media/document/web/image scenarios "
+                         "(output directory)")
     args = ap.parse_args()
 
     if args.self_test:
@@ -120,6 +124,17 @@ def main() -> int:
                 print("      - %s: %s" % (check.name, check.detail[:200]))
     print("RESULT %s (%d board(s))" % ("OK" if failed == 0 else "FAIL",
                                        len(results)))
+
+    if args.media:
+        import dogfood_media
+        from pathlib import Path as _Path
+        media_root = _Path(args.media)
+        media_rc = 0
+        for token in tokens:
+            media_rc = dogfood_media.run_board(token, media_root, False, None) or media_rc
+        print("MEDIA RESULT %s" % ("OK" if media_rc == 0 else "FAIL"))
+        if media_rc:
+            failed += 1
     return 1 if failed else 0
 
 
