@@ -282,6 +282,43 @@ def check(args: argparse.Namespace) -> int:
     return 0
 
 
+def link_check(args: argparse.Namespace) -> int:
+    """Link the firmware image on the warm build dir (catches undefined symbols).
+
+    The compile-only sweep cannot see a missing symbol; this replays ninja's own
+    link step on the already-built tree. SKIP when there is no build directory.
+    """
+    try:
+        db = find_compile_db(args.build_dir)
+    except SystemExit:
+        print("FW LINK: SKIP - no compile_commands.json (run an idf.py build first)")
+        return 1 if args.require else 0
+    build_dir = db.parent
+    target = args.target
+    elf = build_dir / target
+    if elf.is_file():
+        elf.unlink()
+    proc = subprocess.run(
+        ["ninja", "-C", str(build_dir), target],
+        capture_output=True, text=True, timeout=1800,
+    )
+    if proc.returncode != 0:
+        print("FW LINK: FAIL - %s did not link" % target)
+        for line in (proc.stderr or proc.stdout).splitlines():
+            if "undefined reference" in line or "error:" in line or "Error" in line:
+                print("       %s" % line.strip()[:200])
+        return 1
+    missing = [line.strip()[:200] for line in (proc.stderr or "").splitlines()
+               if "undefined reference" in line]
+    if missing:
+        print("FW LINK: FAIL - %d undefined reference(s)" % len(missing))
+        for line in missing[:8]:
+            print("       %s" % line)
+        return 1
+    print("FW LINK: OK - %s linked (%d bytes)" % (target, elf.stat().st_size))
+    return 0
+
+
 def self_test(args: argparse.Namespace) -> int:
     """Red canaries: prove the harness can actually go red, then green."""
     db = find_compile_db(args.build_dir)
@@ -387,9 +424,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--require", action="store_true",
                         help="fail (instead of SKIP) when the toolchain/build is absent")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--link", action="store_true",
+                        help="link the firmware ELF on the warm build dir")
+    parser.add_argument("--target", default="p4minishell.elf")
     args = parser.parse_args(argv)
     if args.self_test:
         return self_test(args)
+    if args.link:
+        return link_check(args)
     return check(args)
 
 

@@ -251,6 +251,10 @@ GATES: Tuple[Gate, ...] = (
     Gate("fw_tu_syntax_canary", "firmware TU syntax guard canary",
          ("fw_tu_syntax_gate.py", "--self-test"), "selftest",
          "injected #error caught, cross compiler + include flags present"),
+    Gate("fw_link", "every firmware TU resolves at link time",
+         ("fw_tu_syntax_gate.py", "--link"), "host",
+         "ninja relinks the firmware ELF; catches undefined symbols a compile-only "
+         "sweep cannot see (the RISC-V backtrace bug); SKIP without a build dir"),
     Gate("mcp", "MCP bearer + status facade",
          ("host_mcp_gate.py", "--check"), "host",
          "real mcp.c: one Authorization bearer header, no secret in transcript"),
