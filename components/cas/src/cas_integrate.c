@@ -183,6 +183,13 @@ cas_node_t *cas_integrate_rational(cas_expr_t *expr, cas_node_t *node, const cha
     /* Check if numerator degree < denominator degree */
     /* If not, perform polynomial division first */
 
+    /* ∫ 1/x dx = ln|x| (the bare-variable denominator the 1/(x-a) case below
+     * does not cover). */
+    if (den->type == CAS_NODE_VARIABLE && den->value.v.str &&
+        strcmp(den->value.v.str, var) == 0) {
+        return cas_node_new_function(expr, CAS_NODE_LN, cas_node_copy(expr, den));
+    }
+
     /* For now, try partial fraction decomposition for simple cases */
     /* ∫ 1/(x-a) dx = ln|x-a| */
     if (den->type == CAS_NODE_SUB) {

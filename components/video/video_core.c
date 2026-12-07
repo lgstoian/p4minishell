@@ -176,7 +176,10 @@ void video_frames_sort(char **frames, int count)
 uint32_t video_frame_interval_ms(int fps)
 {
     if (fps < 1) {
-        fps = VIDEO_DEFAULT_FPS;
+        /* The header promises "clamped to 1..VIDEO_MAX_FPS"; 0 fps is not a
+         * rate, it means "no frames", so clamp to one frame per second rather
+         * than substituting the default fps. */
+        fps = 1;
     }
     if (fps > VIDEO_MAX_FPS) {
         fps = VIDEO_MAX_FPS;
@@ -241,13 +244,14 @@ void video_cursor_format(const video_cursor_t *cursor, char *out, size_t size)
     if (out == NULL || size == 0) {
         return;
     }
-    if (cursor == NULL || !cursor->playing) {
+    if (cursor == NULL || cursor->count <= 0) {
         snprintf(out, size, "state=idle index=-1 frames=0 fps=0 played=0 loops=0");
         return;
     }
     snprintf(out, size,
              "state=%s index=%d frames=%d fps=%d played=%d loops=%d",
-             cursor->stop_requested ? "stopping" : "playing",
+             cursor->stop_requested ? "stopping"
+                                    : (cursor->playing ? "playing" : "idle"),
              cursor->index, cursor->count, cursor->fps,
              cursor->frames_played, cursor->loops_done);
 }

@@ -11,6 +11,7 @@
 #include "cas.h"
 #include "p4minishell_config.h"
 #include <string.h>
+#include <stdlib.h>
 #include <math.h>
 
 /* --- Config init --- */
@@ -284,7 +285,9 @@ void test_cas_21(void)
     
     cas_node_t *diff = cas_diff(expr, expr->root, "x");
     TEST_ASSERT_NOT_NULL(diff);
-    TEST_ASSERT_EQUAL(CAS_NODE_MUL, diff->type);
+    /* cas_diff returns the unsimplified product rule 1*2 + x*0 (CAS_NODE_ADD);
+     * simplification is cas_simplify's job, not the differentiator's. */
+    TEST_ASSERT_EQUAL(CAS_NODE_ADD, diff->type);
     cas_expr_free(expr);
 }
 
@@ -493,7 +496,13 @@ void test_cas_38(void)
 {
     cas_expr_t *expr = cas_expr_new();
     char *error = NULL;
-    int err = cas_parse(expr, "2++3", &error);
+    /* Unary plus is deliberate (cas_parser.c parse_unary), so "2++3" is
+     * 2 + (+3) and parses. Use a genuinely malformed expression for the error. */
+    TEST_ASSERT_EQUAL(0, cas_parse(expr, "2++3", &error));
+    free(error);
+    error = NULL;
+    cas_expr_clear(expr);
+    int err = cas_parse(expr, "2+*3", &error);
     TEST_ASSERT_NOT_EQUAL(0, err);
     TEST_ASSERT_NOT_NULL(error);
     cas_expr_free(expr);

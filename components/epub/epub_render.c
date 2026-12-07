@@ -161,30 +161,42 @@ bool epub_resolve_href(const char *opf_dir, const char *href,
         base[0] = '\0';
     }
 
+    /* Resolve the WHOLE path (base + href) at once. Normalising href alone and
+     * prepending the base afterwards leaves a leading ".." with nothing to pop,
+     * so "OEBPS/Text/../images/cover.jpg" kept the ".." instead of collapsing
+     * it to "OEBPS/images/cover.jpg". */
     char resolved[EPUB_PATH_MAX];
-    const char *src = href;
+    const char *p = base;
     size_t used = 0;
     int written;
 
-    while (*src != '\0') {
-        if (src[0] == '.' && src[1] == '.' &&
-            (src[2] == '/' || src[2] == '\0')) {
-            char *last_slash = strrchr(resolved, '/');
-
-            if (last_slash != NULL) {
-                *last_slash = '\0';
+    while (*p != '\0') {
+        if (used + 1 >= sizeof(resolved)) {
+            return false;
+        }
+        resolved[used++] = *p++;
+    }
+    p = href;
+    while (*p != '\0') {
+        if (p[0] == '.' && p[1] == '.' && (p[2] == '/' || p[2] == '\0')) {
+            /* pop the last path component, but never past the base */
+            while (used > 0 && resolved[used - 1] != '/') {
+                used--;
             }
-            src += (src[2] == '/') ? 3 : 2;
-        } else if (src[0] == '.' && (src[1] == '/' || src[1] == '\0')) {
-            src += (src[1] == '/') ? 2 : 1;
+            if (used > 0) {
+                used--;   /* drop the '/' too */
+            }
+            p += (p[2] == '/') ? 3 : 2;
+        } else if (p[0] == '.' && (p[1] == '/' || p[1] == '\0')) {
+            p += (p[1] == '/') ? 2 : 1;
         } else {
             if (used + 1 >= sizeof(resolved)) {
                 return false;   /* path longer than the archive path cap */
             }
-            resolved[used++] = *src++;
+            resolved[used++] = *p++;
         }
     }
     resolved[used] = '\0';
-    written = snprintf(out_path, out_size, "%s%s", base, resolved);
+    written = snprintf(out_path, out_size, "%s", resolved);
     return written >= 0 && (size_t)written < out_size;
 }

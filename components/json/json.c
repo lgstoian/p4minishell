@@ -677,7 +677,12 @@ size_t json_unescape_span(const char *src, size_t len, char *out, size_t out_siz
     size_t i = 0;
     size_t n = 0;
 
-    if (src == NULL || out == NULL || out_size == 0) {
+    if (out == NULL || out_size == 0) {
+        return 0;
+    }
+    if (src == NULL) {
+        /* A NULL span is an empty result, not an untouched buffer. */
+        out[0] = '\0';
         return 0;
     }
     while (i < len) {

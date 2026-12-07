@@ -56,7 +56,9 @@ void test_shell_history_password_mask(void)
     shell_store_command_history("help");
 
     TEST_ASSERT_EQUAL(3, shell_history_get_count());
-    TEST_ASSERT_EQUAL_STRING("wifi connect MyWiFi secret123", shell_history_get(0));
+    /* The history store masks sensitive commands (shell_core.c:789), so the
+     * recall buffer holds the masked form - see shell.h and command.md. */
+    TEST_ASSERT_EQUAL_STRING("wifi connect MyWiFi ********", shell_history_get(0));
     TEST_ASSERT_EQUAL_STRING("wifi connect MyWiFi", shell_history_get(1));
     TEST_ASSERT_EQUAL_STRING("help", shell_history_get(2));
 }

@@ -301,12 +301,12 @@ int archive_format_machine_line(const archive_entry_t *entry, char *out,
     }
     archive_copy_path(path, sizeof(path), entry->path);
     archive_machine_sanitize(path);
-    written = snprintf(out, out_size, "%s|%llu|%lld|%s|%d",
+    written = snprintf(out, out_size, "%s|%llu|%lld|%s|%u",
                        entry->is_dir ? "d" : "f",
                        (unsigned long long)entry->size,
                        (long long)entry->mtime,
                        entry->crc_known ? "crc" : "-",
-                       entry->crc_known ? (int)entry->crc : 0);
+                       entry->crc_known ? (unsigned)entry->crc : 0u);
     if (written < 0 || (size_t)written >= out_size) {
         return -1;
     }
