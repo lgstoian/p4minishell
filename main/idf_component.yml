@@ -18,6 +18,12 @@ dependencies:
     version: "1.6.2"
     rules:
       - if: "target in [esp32p4]"
+  # Transitive dependency of espressif/esp_video (which the camera/video path
+  # uses); declared so the manager expects it instead of warning.
+  espressif/esp_h264:
+    version: "^1.4.1"
+    rules:
+      - if: "target in [esp32p4]"
   # Tab5 BSP display/touch/IO-expander dependencies. They are only linked when
   # the m5stack_tab5 board_bsp is selected, but the component manager resolves
   # them for every P4 build so switching -DP4_BOARD= does not require a manual
