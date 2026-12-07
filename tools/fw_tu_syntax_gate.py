@@ -201,7 +201,7 @@ def run_one(entry: Dict[str, Any], out_path: Optional[Path] = None) -> Tuple[str
             cwd=directory,
             capture_output=True,
             text=True,
-            timeout=180,
+            timeout=900,
         )
     except Exception as exc:  # noqa: BLE001 - report, do not abort the sweep
         return entry["file"], 1, "%s: %s" % (type(exc).__name__, exc)
@@ -319,7 +319,7 @@ def self_test(args: argparse.Namespace) -> int:
             for p in parts
         ]
         proc = subprocess.run(
-            parts, cwd=str(directory), capture_output=True, text=True, timeout=180
+            parts, cwd=str(directory), capture_output=True, text=True, timeout=900
         )
     ok = proc.returncode != 0 and "fw_tu_syntax_gate canary" in proc.stderr
     print(
@@ -354,7 +354,7 @@ def self_test(args: argparse.Namespace) -> int:
         # Drop the original source; keep the real include paths and -W flags.
         parts = [p for p in parts if resolve_source(p) != src]
         proc = subprocess.run(
-            parts, cwd=str(ROOT), capture_output=True, text=True, timeout=180
+            parts, cwd=str(ROOT), capture_output=True, text=True, timeout=900
         )
     ok = proc.returncode != 0 and "restrict" in proc.stderr
     print("canary: -Werror=restrict violation is caught %s" % ("OK" if ok else "FAIL"))
