@@ -164,6 +164,11 @@ int command_os_parse(int argc, char **argv, os_area_t *area_out,
             return 2;
         }
     }
+    /* Enforce the facade's own per-area mode contract: `os pwr list` and
+     * `os net free` are usage errors, not silently-ignored modes. */
+    if (!command_os_mode_allows(area, mode)) {
+        return 2;
+    }
     *area_out = area;
     *mode_out = mode;
     *bare_out = bare;

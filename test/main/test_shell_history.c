@@ -44,6 +44,8 @@ void test_shell_history_recall(void)
 
 void test_shell_history_password_mask(void)
 {
+    /* Order-independent: clear the history the previous cases left behind. */
+    shell_history_clear();
     /* Store a wifi connect command with password */
     shell_store_command_history("wifi connect MyWiFi secret123");
 
