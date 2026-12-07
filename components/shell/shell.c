@@ -2123,8 +2123,8 @@ static int shell_debug_do_log(int argc, char **argv)
     return 0;
 }
 
-#if CONFIG_ESP_SYSTEM_USE_EH_FRAME
-/** Bounded backtrace of the calling task (only with EH-Frame unwinding). */
+#if CONFIG_ESP_SYSTEM_USE_EH_FRAME && !CONFIG_IDF_TARGET_ARCH_RISCV
+/** Bounded backtrace of the calling task (EH-Frame unwinding, Xtensa). */
 static void shell_debug_print_backtrace(void)
 {
     esp_backtrace_frame_t frame;
@@ -2149,6 +2149,25 @@ static void shell_debug_print_backtrace(void)
             break;
         }
     }
+}
+#elif CONFIG_ESP_SYSTEM_USE_EH_FRAME
+/* The RISC-V port has no public frame walker: esp_backtrace_get_start() and
+ * esp_backtrace_get_next_frame() are Xtensa-only. IDF's own esp_backtrace_print()
+ * does the EH-Frame walk and reports on the console, so use it rather than
+ * pretending the transcript can walk frames it cannot. */
+static void shell_debug_print_backtrace(void)
+{
+    shell_transcript_appendf_ansi(SH_LBL "debug.backtrace (calling task):" SH_RST
+                                  " riscv: see the console (esp_backtrace_print)\n");
+    esp_backtrace_print(P4_CONFIG_DEBUG_BACKTRACE_MAX);
+}
+#else
+/** No unwinder compiled in: say so instead of inventing a backtrace. */
+static void shell_debug_print_backtrace(void)
+{
+    shell_transcript_appendf_ansi(SH_LBL "debug.backtrace:" SH_RST
+                                  " unavailable (enable CONFIG_ESP_SYSTEM_USE_EH_FRAME"
+                                  " or CONFIG_ESP_SYSTEM_USE_FRAME_POINTER)\n");
 }
 #endif
 
