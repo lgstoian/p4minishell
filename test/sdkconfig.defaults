@@ -10,6 +10,13 @@ CONFIG_IDF_TARGET="esp32p4"
 CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
 CONFIG_ESP32P4_REV_MIN_100=y
 CONFIG_SPIRAM=y
+# Match the firmware allocator policy exactly. The IDF default reserves 32 KB of
+# internal RAM from PSRAM (and forces 16 KB of small allocs internal), which makes
+# reclaim_startup_stack_memory_for_heap() call esp_psram_extram_reserve_dma_pool()
+# during boot; that aborts the test image when PSRAM is not ready yet. The
+# firmware ships both as 0, so the test image must too.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=0
 
 # The test image links every component and had reached 0% free in the 2 MB
 # default app partition; 4 MB flash gives the single-app partition comfortable
