@@ -179,12 +179,13 @@ bool epub_resolve_href(const char *opf_dir, const char *href,
     p = href;
     while (*p != '\0') {
         if (p[0] == '.' && p[1] == '.' && (p[2] == '/' || p[2] == '\0')) {
-            /* pop the last path component, but never past the base */
-            while (used > 0 && resolved[used - 1] != '/') {
+            /* Pop the last component, keeping the separator that follows it:
+             * "OEBPS/Text/" + "../" -> "OEBPS/". */
+            while (used > 0 && resolved[used - 1] == '/') {
                 used--;
             }
-            if (used > 0) {
-                used--;   /* drop the '/' too */
+            while (used > 0 && resolved[used - 1] != '/') {
+                used--;
             }
             p += (p[2] == '/') ? 3 : 2;
         } else if (p[0] == '.' && (p[1] == '/' || p[1] == '\0')) {
