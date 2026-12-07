@@ -41,7 +41,10 @@ from typing import Dict, List, Optional, Sequence, Tuple
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 PY = sys.executable
-RUN_TIMEOUT = 1800
+# The heavy gates (lufa ~6 min, harness/verify ~8 min, the codegen TU sweep
+# ~13 min) run in parallel; under contention a gate can take several times its
+# standalone wall time, so the ceiling is an hour, not minutes.
+RUN_TIMEOUT = 3600
 
 
 # ---------------------------------------------------------------------------
