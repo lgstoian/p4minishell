@@ -89,7 +89,7 @@ invert the only upward edges. Never add a trampoline.
 | shell | shell | core | transcript, prompt, key queue, history, debug log, UART console | [t](test/main/test_shell_parser.c), [t](test/main/test_shell_history.c), [t](test/main/test_shell_prompt.c) | `ai-context.md#shell-core-rules` | `components/shell` |
 | state_machine | leaf | core | generic finite state machine helper | - | `ai-context.md#module-layering-rules` | `components/state_machine` |
 | storage | storage | fs | guarded SD sessions, path resolution, file helpers, redirection | [t](test/main/test_storage_format.c), [t](test/main/test_storage_volumes.c), [t](test/main/test_csv.c) | `ai-context.md#module-layering-rules` | `components/storage` |
-| strutil | leaf | core | shared case-insensitive compare + arg split | [t](test/main/test_himem.c) | `ai-context.md#module-layering-rules` | `components/strutil` |
+| strutil | leaf | core | shared compare/arg split, bounded append, UTF-8 decode, hex parse | [t](test/main/test_himem.c) | `ai-context.md#module-layering-rules` | `components/strutil` |
 | swgcm | leaf | crypto | software AES-256-GCM fallback | [t](test/main/test_sw_gcm.c) | `ai-context.md#module-layering-rules` | `components/swgcm` |
 | tab5kbd | leaf | platform | M5Stack Tab5 I2C keyboard | - | `ai-context.md#module-layering-rules` | `components/tab5kbd` |
 | tui | leaf | ui | 80x25 cell buffer, draw primitives, workspace/pane/HUD | [t](test/main/test_tui.c) | `ai-context.md#module-layering-rules` | `components/tui` |

@@ -52,7 +52,8 @@
       "path": "components/ansi",
       "provides": "ANSI palette, format-string builder, LVGL recolor, image glyph ramp",
       "requires": [
-        "esp_system"
+        "esp_system",
+        "strutil"
       ],
       "rules": [
         "ai-context.md#shell-core-rules"
@@ -74,6 +75,7 @@
         "storage",
         "db",
         "tui",
+        "ansi",
         "heap",
         "p4heap",
         "esp_timer",
@@ -146,7 +148,8 @@
         "tui",
         "clock",
         "board_bsp",
-        "p4heap"
+        "p4heap",
+        "ansi"
       ],
       "rules": [
         "ai-context.md#module-layering-rules"
@@ -191,7 +194,10 @@
         "usb",
         "keyboard",
         "header",
-        "ansi"
+        "ansi",
+        "clock",
+        "shell",
+        "windows"
       ],
       "rules": [
         "ai-context.md#module-layering-rules"
@@ -252,7 +258,8 @@
         "fatfs",
         "networking",
         "p4heap",
-        "strutil"
+        "strutil",
+        "storage"
       ],
       "rules": [
         "ai-context.md#module-layering-rules"
@@ -514,6 +521,7 @@
         "modal",
         "video",
         "p4heap",
+        "strutil",
         "espressif__esp_lvgl_port",
         "lvgl__lvgl"
       ],
@@ -562,6 +570,7 @@
         "imagefile",
         "video",
         "gfx",
+        "shell",
         "PRIV_REQUIRES",
         "expat",
         "zlib"
@@ -615,7 +624,8 @@
         "lvgl__lvgl",
         "espressif__esp_lvgl_port",
         "board_bsp",
-        "ansi"
+        "ansi",
+        "strutil"
       ],
       "rules": [
         "ai-context.md#module-layering-rules"
@@ -1222,6 +1232,7 @@
         "markdown",
         "filetype",
         "p4heap",
+        "ansi",
         "esp_driver_sdmmc",
         "strutil"
       ],
@@ -1240,7 +1251,7 @@
       "header": "components/strutil/include/strutil.h",
       "layer": "leaf",
       "path": "components/strutil",
-      "provides": "shared case-insensitive compare + arg split",
+      "provides": "shared compare/arg split, bounded append, UTF-8 decode, hex parse",
       "requires": [],
       "rules": [
         "ai-context.md#module-layering-rules"
@@ -1300,6 +1311,7 @@
         "emoji",
         "display",
         "gfx",
+        "font",
         "p4heap",
         "freertos",
         "espressif__esp_lvgl_port",
