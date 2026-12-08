@@ -50,12 +50,22 @@ static uint32_t s_tag_overflow;
  * for a block we allocated through p4heap_alloc_*_tagged. An untagged
  * heap_caps_malloc block guarantees only its own (smaller) chunk header, and
  * for an mmapped block that read can land on an unmapped page. Keep an explicit
- * set of tagged user pointers instead of sniffing a magic value. The set is a
- * PSRAM array: the editor alone can hold hundreds of tagged line buffers, so a
- * fixed table would overflow and silently mis-tag a block. */
-static void **s_tagged_ptrs = NULL;
-static size_t s_tagged_count;
-static size_t s_tagged_cap;
+ * set of tagged user pointers instead of sniffing a magic value.
+ *
+ * The set is open addressing with linear probing, so lookup, insert and remove
+ * are O(1). It used to be a flat array: every p4heap_free() scanned it, so
+ * freeing a 65k-line editor document (one tagged buffer per line) was O(n^2) -
+ * measured at 68 s on the board, which starved IDLE0 long enough to trip the
+ * task watchdog (bugs.md V10). Tombstones are compacted by the next rehash.
+ * The table lives in PSRAM: the editor alone can hold hundreds of tagged line
+ * buffers, so a fixed table would overflow and silently mis-tag a block. */
+#define P4HEAP_TAG_TOMBSTONE ((void *)1)
+#define P4HEAP_TAG_SET_MIN 256
+
+static void **s_tagged_set;
+static size_t s_tagged_cap;      /* power of two */
+static size_t s_tagged_count;    /* live entries */
+static size_t s_tagged_used;     /* live entries + tombstones */
 
 /** Bytes currently used in the pool selected by @p caps. */
 static size_t p4heap_pool_used(uint32_t caps)
@@ -186,41 +196,89 @@ static void p4heap_tag_note(const char *tag, ptrdiff_t delta)
     }
 }
 
-static bool p4heap_tag_grow(size_t need)
+static size_t p4heap_tag_hash(const void *ptr, size_t cap)
 {
-    void **grown;
-    size_t cap;
+    uintptr_t x = (uintptr_t)ptr;
 
-    if (need <= s_tagged_cap) {
-        return true;
-    }
-    cap = s_tagged_cap ? s_tagged_cap * 2 : 64;
-    if (cap < need) {
-        cap = need;
-    }
-    grown = p4heap_alloc_psram(cap * sizeof(*grown));
-    if (grown == NULL) {
+    x ^= x >> 16;
+    x *= UINT32_C(0x7feb352d);
+    x ^= x >> 15;
+    return (size_t)(x & (uintptr_t)(cap - 1));
+}
+
+/** Rebuild the set at @p cap slots, dropping tombstones. */
+static bool p4heap_tag_set_rehash(size_t cap)
+{
+    void **fresh;
+    size_t i;
+
+    fresh = p4heap_alloc_psram(cap * sizeof(*fresh));
+    if (fresh == NULL) {
         return false;
     }
-    if (s_tagged_ptrs != NULL) {
-        memcpy(grown, s_tagged_ptrs, s_tagged_count * sizeof(*grown));
-        p4heap_free(s_tagged_ptrs);
+    memset(fresh, 0, cap * sizeof(*fresh));
+    for (i = 0; i < s_tagged_cap; i++) {
+        void *p = s_tagged_set[i];
+        size_t j;
+
+        if (p == NULL || p == P4HEAP_TAG_TOMBSTONE) {
+            continue;
+        }
+        j = p4heap_tag_hash(p, cap);
+        while (fresh[j] != NULL) {
+            j = (j + 1) & (cap - 1);
+        }
+        fresh[j] = p;
     }
-    s_tagged_ptrs = grown;
+    p4heap_free(s_tagged_set);
+    s_tagged_set = fresh;
     s_tagged_cap = cap;
+    s_tagged_used = s_tagged_count;
+    return true;
+}
+
+/** Keep the probe chains short: rehash at a 70 % load, compacting tombstones.
+ *  The load counts tombstones, so a stable alloc/free churn cannot fill the set
+ *  with deleted slots and degrade every lookup. */
+static bool p4heap_tag_set_reserve(void)
+{
+    size_t cap = s_tagged_cap;
+
+    if (cap == 0) {
+        return p4heap_tag_set_rehash(P4HEAP_TAG_SET_MIN);
+    }
+    if ((s_tagged_used + 1) * 10 >= cap * 7) {
+        do {
+            cap *= 2;
+        } while ((s_tagged_used + 1) * 10 >= cap * 7);
+        return p4heap_tag_set_rehash(cap);
+    }
     return true;
 }
 
 static bool p4heap_tag_register(void *user_ptr)
 {
+    size_t i;
+
     if (user_ptr == NULL) {
         return true;
     }
-    if (!p4heap_tag_grow(s_tagged_count + 1)) {
+    if (!p4heap_tag_set_reserve()) {
         s_tag_overflow++;
         return false;
     }
-    s_tagged_ptrs[s_tagged_count++] = user_ptr;
+    i = p4heap_tag_hash(user_ptr, s_tagged_cap);
+    while (s_tagged_set[i] != NULL && s_tagged_set[i] != P4HEAP_TAG_TOMBSTONE) {
+        if (s_tagged_set[i] == user_ptr) {
+            return true;    /* already registered */
+        }
+        i = (i + 1) & (s_tagged_cap - 1);
+    }
+    if (s_tagged_set[i] == NULL) {
+        s_tagged_used++;
+    }
+    s_tagged_set[i] = user_ptr;
+    s_tagged_count++;
     return true;
 }
 
@@ -228,15 +286,21 @@ static int p4heap_tag_index(void *user_ptr)
 {
     size_t i;
 
-    if (user_ptr == NULL) {
+    if (user_ptr == NULL || s_tagged_cap == 0) {
         return -1;
     }
-    for (i = 0; i < s_tagged_count; i++) {
-        if (s_tagged_ptrs[i] == user_ptr) {
+    i = p4heap_tag_hash(user_ptr, s_tagged_cap);
+    for (;;) {
+        void *p = s_tagged_set[i];
+
+        if (p == NULL) {
+            return -1;
+        }
+        if (p == user_ptr) {
             return (int)i;
         }
+        i = (i + 1) & (s_tagged_cap - 1);
     }
-    return -1;
 }
 
 static void p4heap_tag_unregister(void *user_ptr)
@@ -246,18 +310,11 @@ static void p4heap_tag_unregister(void *user_ptr)
     if (i < 0) {
         return;
     }
-    s_tagged_ptrs[i] = s_tagged_ptrs[--s_tagged_count];
-    /* Give PSRAM back when the table is mostly empty (never below 64 slots). */
-    if (s_tagged_cap > 64 && s_tagged_count * 4 < s_tagged_cap) {
-        size_t cap = s_tagged_cap / 2;
-        void **shrunk = p4heap_alloc_psram(cap * sizeof(*shrunk));
-
-        if (shrunk != NULL) {
-            memcpy(shrunk, s_tagged_ptrs, s_tagged_count * sizeof(*shrunk));
-            p4heap_free(s_tagged_ptrs);
-            s_tagged_ptrs = shrunk;
-            s_tagged_cap = cap;
-        }
+    s_tagged_set[i] = P4HEAP_TAG_TOMBSTONE;
+    s_tagged_count--;
+    /* Give PSRAM back when the set is mostly empty (never below the minimum). */
+    if (s_tagged_cap > P4HEAP_TAG_SET_MIN && s_tagged_count * 4 < s_tagged_cap) {
+        (void)p4heap_tag_set_rehash(s_tagged_cap / 2);
     }
 }
 
@@ -648,6 +705,13 @@ void p4heap_tag_reset(void)
     s_tag_count = 0;
     s_tag_cap = 0;
     s_tag_overflow = 0;
+    if (s_tagged_set != NULL) {
+        p4heap_free(s_tagged_set);
+        s_tagged_set = NULL;
+    }
+    s_tagged_cap = 0;
+    s_tagged_count = 0;
+    s_tagged_used = 0;
 }
 
 static void *p4heap_alloc_tagged_internal(uint32_t caps, const char *tag,
