@@ -352,6 +352,7 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V9 | `CORRUPT HEAP: Bad tail` in QuickJS (`js_psram_realloc` -> `multi_heap_get_allocated_size`) while the browser evaluates a live page's script (`browser https://example.com/`) - **root-caused off-board and fixed** | FIXED - board verification pending |
 | V10 | `task_wdt` (IDLE0 starved) during the on-board Unity suite: `p4heap`'s tagged-block registry was a flat array, so freeing a 65k-line editor document was O(n^2) (68.6 s measured) | FIXED |
 | V11 | The host `webapp`/`browser`/`web_screens` gates silently ran a stale `host_webapp_render.elf`, so a real baseline drift went unnoticed for a day | FIXED (rebaselined) - freshness guard OPEN |
+| V12 | COM3 USB-Serial-JTAG hard wedge: the port enumerates but every write times out, esptool cannot connect and the console is silent; before dying it flooded `OKOKOK...` (~450 KB/s) and the SD slot failed to init | OPEN - needs a physical USB reseat |
 
 ### V8. `taskLVGL` watchdog while rendering a very large document
 
@@ -479,6 +480,29 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
   canonical path prevents this, but the canonical file is itself a copy.
 
 Historical fixed findings and quirks below remain for the record.
+
+### V12. COM3 USB-Serial-JTAG hard wedge
+
+- **Severity:** HIGH for the bench, not for the firmware - the board enumerates but
+  no software path talks to it.
+- **Found on:** 2026-12-08, after the full-tier run on COM3.
+- **Symptoms, in order:**
+  1. The console flooded with exactly alternating `OK` (0x4F 0x4B) at
+     ~450 KB/s - a 4 s read returned 1.8 MB with no other byte. Every
+     marker-synchronised harness read then hung (the drain loop keeps
+     reading and `strip_ansi` re-scans an ever-growing buffer).
+  2. When the board did boot, the SD slot failed: `esp_ldo_acquire_channel:
+     can't acquire the channel, already in use` / `bsp_sd_pwr_ctrl_new: failed
+     to acquire SD IO LDO channel` / `vfs_fat_sdmmc: slot init failed (0x107)`.
+  3. Then the port went silent: 0 bytes in 20 s, and
+     `esptool ... read-mac` fails with `A serial exception error occurred:
+     Write timeout`. `pnputil /restart-device` is `Access is denied`
+     (no admin), so the USB device cannot be re-enumerated from software.
+- **Not the V9 wedge:** no `CORRUPT HEAP`, no `gdb stub`, no panic; the
+  firmware boots normally when the port works.
+- **Status:** OPEN - needs a physical USB reseat / power-cycle. Software
+  recovery tried and failed: RTS `hard_reset`, `watchdog_reset`, `usb_reset`,
+  `no_reset`, `esptool read-mac`, raw serial peek.
 
 ### F53. Long-sweep heap exhaustion / editor unnamed-buffer fault - **FIXED (v1.4.1)**
 
