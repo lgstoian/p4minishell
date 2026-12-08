@@ -30,9 +30,6 @@ esp_err_t shell_fs_resolve_path(const char *input, char *output, size_t output_s
 #endif
 #include <string.h>
 #include <stdlib.h>
-#if defined(JSENGINE_HOST_LANE)
-#include <malloc.h> /* malloc_usable_size */
-#endif
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
 
@@ -58,32 +55,48 @@ void jsengine_set_dom_tree(struct dom_tree *tree)
 }
 
 /* The host lane has no PSRAM cap; it still compiles this production file but
- * selects libc allocation at build time. Firmware keeps the PSRAM allocator
- * byte-for-byte, so no behaviour changes when every tier is enabled.
+ * selects libc allocation at build time. Both lanes share one allocator so the
+ * host tier reproduces firmware behaviour exactly.
  *
  * QuickJS only enforces JS_SetMemoryLimit() when the allocator maintains
  * malloc_size/malloc_count (its default allocator does; see js_def_malloc in
  * quickjs.c). This allocator must do the same, otherwise the documented
  * P4_CONFIG_JS_HEAP_MAX_BYTES cap is not enforced and a page script can drive
- * PSRAM to exhaustion instead of throwing a bounded OOM. */
+ * PSRAM to exhaustion instead of throwing a bounded OOM.
+ *
+ * js_malloc_usable_size() must report bytes the engine may really write.
+ * QuickJS treats it as writable slack: string_buffer_realloc() grows a string
+ * buffer by that amount and stores into it. ESP-IDF's
+ * heap_caps_get_allocated_size() returns the TLSF block size, which is rounded
+ * up, so it over-reports by up to ~108 bytes (measured). Writing that slack
+ * lands past the requested size and destroys the
+ * CONFIG_HEAP_POISONING_COMPREHENSIVE tail canary that sits at the
+ * requested-size boundary; the next realloc of the block then aborts with
+ * "CORRUPT HEAP: Bad tail" (bugs.md V9 - a live page script with multibyte
+ * UTF-8 crashed the parser's string buffer). The requested size is therefore
+ * kept in a header and reported back exactly. */
 #define JS_P4_MALLOC_OVERHEAD sizeof(void *)
+#define JS_P4_SIZE_HDR (2 * sizeof(void *))
+
+#if defined(JSENGINE_HOST_LANE)
+#define JS_P4_ALLOC(size) malloc(size)
+#define JS_P4_FREE(ptr) free(ptr)
+#else
+#define JS_P4_ALLOC(size) heap_caps_malloc((size), MALLOC_CAP_SPIRAM)
+#define JS_P4_FREE(ptr) heap_caps_free(ptr)
+#endif
 
 static size_t js_p4_malloc_usable_size(const void *ptr)
 {
     if (ptr == NULL) {
         return 0;
     }
-#if defined(JSENGINE_HOST_LANE)
-    return malloc_usable_size((void *)ptr);
-#else
-    return heap_caps_get_allocated_size((void *)ptr);
-#endif
+    return *(const size_t *)((const uint8_t *)ptr - JS_P4_SIZE_HDR);
 }
 
-#if defined(JSENGINE_HOST_LANE)
 static void *js_psram_malloc(JSMallocState *s, size_t size)
 {
-    void *ptr;
+    uint8_t *raw;
 
     if (size == 0) {
         size = 1; /* QuickJS treats a zero request as platform-dependent */
@@ -91,13 +104,14 @@ static void *js_psram_malloc(JSMallocState *s, size_t size)
     if (s->malloc_size + size > s->malloc_limit) {
         return NULL;
     }
-    ptr = malloc(size);
-    if (ptr == NULL) {
+    raw = JS_P4_ALLOC(size + JS_P4_SIZE_HDR);
+    if (raw == NULL) {
         return NULL;
     }
+    *(size_t *)raw = size;
     s->malloc_count++;
-    s->malloc_size += js_p4_malloc_usable_size(ptr) + JS_P4_MALLOC_OVERHEAD;
-    return ptr;
+    s->malloc_size += size + JS_P4_MALLOC_OVERHEAD;
+    return raw + JS_P4_SIZE_HDR;
 }
 static void js_psram_free(JSMallocState *s, void *ptr)
 {
@@ -106,11 +120,12 @@ static void js_psram_free(JSMallocState *s, void *ptr)
     }
     s->malloc_count--;
     s->malloc_size -= js_p4_malloc_usable_size(ptr) + JS_P4_MALLOC_OVERHEAD;
-    free(ptr);
+    JS_P4_FREE((uint8_t *)ptr - JS_P4_SIZE_HDR);
 }
 static void *js_psram_realloc(JSMallocState *s, void *ptr, size_t size)
 {
     size_t old_size;
+    uint8_t *old_raw, *new_raw;
 
     if (ptr == NULL) {
         if (size == 0) {
@@ -122,83 +137,74 @@ static void *js_psram_realloc(JSMallocState *s, void *ptr, size_t size)
     if (size == 0) {
         s->malloc_count--;
         s->malloc_size -= old_size + JS_P4_MALLOC_OVERHEAD;
-        free(ptr);
+        JS_P4_FREE((uint8_t *)ptr - JS_P4_SIZE_HDR);
         return NULL;
     }
     if (s->malloc_size + size - old_size > s->malloc_limit) {
         return NULL;
     }
-    ptr = realloc(ptr, size);
-    if (ptr == NULL) {
+    /* Allocate/copy/free instead of heap_caps_realloc(): reallocating a SPIRAM
+     * block in place has corrupted the heap (bugs.md V9). */
+    old_raw = (uint8_t *)ptr - JS_P4_SIZE_HDR;
+    new_raw = JS_P4_ALLOC(size + JS_P4_SIZE_HDR);
+    if (new_raw == NULL) {
         return NULL;
     }
-    s->malloc_size += js_p4_malloc_usable_size(ptr) - old_size;
-    return ptr;
+    memcpy(new_raw + JS_P4_SIZE_HDR, ptr, old_size < size ? old_size : size);
+    *(size_t *)new_raw = size;
+    JS_P4_FREE(old_raw);
+    s->malloc_size += size - old_size;
+    return new_raw + JS_P4_SIZE_HDR;
 }
 static size_t js_psram_malloc_usable_size(const void *ptr)
 {
     return js_p4_malloc_usable_size(ptr);
 }
-#else
-static void *js_psram_malloc(JSMallocState *s, size_t size)
-{
-    void *ptr;
 
-    if (size == 0) {
-        size = 1; /* QuickJS treats a zero request as platform-dependent */
-    }
-    if (s->malloc_size + size > s->malloc_limit) {
-        return NULL;
-    }
-    ptr = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
-    if (ptr == NULL) {
-        return NULL;
-    }
-    s->malloc_count++;
-    s->malloc_size += js_p4_malloc_usable_size(ptr) + JS_P4_MALLOC_OVERHEAD;
-    return ptr;
-}
-static void js_psram_free(JSMallocState *s, void *ptr)
+bool jsengine_allocator_selfcheck(void)
 {
-    if (ptr == NULL) {
-        return;
-    }
-    s->malloc_count--;
-    s->malloc_size -= js_p4_malloc_usable_size(ptr) + JS_P4_MALLOC_OVERHEAD;
-    heap_caps_free(ptr);
-}
-static void *js_psram_realloc(JSMallocState *s, void *ptr, size_t size)
-{
-    size_t old_size;
+    /* Sizes chosen to straddle the TLSF size classes: a rounded block reports
+     * more than was asked for, which is exactly what broke QuickJS. */
+    static const size_t sizes[] = {
+        1, 7, 8, 9, 16, 32, 100, 255, 256, 400, 500, 520, 521, 600, 1000, 5000
+    };
+    JSMallocState state;
 
-    if (ptr == NULL) {
-        if (size == 0) {
-            return NULL;
+    for (unsigned i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        size_t want = sizes[i];
+        uint8_t *p, *q;
+        size_t k;
+
+        memset(&state, 0, sizeof(state));
+        state.malloc_limit = (size_t)-1;
+        p = js_psram_malloc(&state, want);
+        if (p == NULL) {
+            return false;
         }
-        return js_psram_malloc(s, size);
+        if (js_psram_malloc_usable_size(p) != want) {
+            js_psram_free(&state, p);
+            return false;
+        }
+        /* The engine really does write to every byte it was told about. */
+        memset(p, 0xa5, want);
+        q = js_psram_realloc(&state, p, want * 2);
+        if (q == NULL) {
+            return false;
+        }
+        if (js_psram_malloc_usable_size(q) != want * 2) {
+            js_psram_free(&state, q);
+            return false;
+        }
+        for (k = 0; k < want; k++) {
+            if (q[k] != 0xa5) {
+                js_psram_free(&state, q);
+                return false;
+            }
+        }
+        js_psram_free(&state, q);
     }
-    old_size = js_p4_malloc_usable_size(ptr);
-    if (size == 0) {
-        s->malloc_count--;
-        s->malloc_size -= old_size + JS_P4_MALLOC_OVERHEAD;
-        heap_caps_free(ptr);
-        return NULL;
-    }
-    if (s->malloc_size + size - old_size > s->malloc_limit) {
-        return NULL;
-    }
-    ptr = heap_caps_realloc(ptr, size, MALLOC_CAP_SPIRAM);
-    if (ptr == NULL) {
-        return NULL;
-    }
-    s->malloc_size += js_p4_malloc_usable_size(ptr) - old_size;
-    return ptr;
+    return true;
 }
-static size_t js_psram_malloc_usable_size(const void *ptr)
-{
-    return js_p4_malloc_usable_size(ptr);
-}
-#endif
 
 static int js_interrupt_handler(JSRuntime *rt, void *opaque)
 {
@@ -319,6 +325,12 @@ bool jsengine_init_core(void)
 {
     if (s_rt) {
         return true;
+    }
+
+    /* Fail fast rather than let QuickJS write past a block it was told was
+     * larger than it is (bugs.md V9). */
+    if (!jsengine_allocator_selfcheck()) {
+        return false;
     }
 
     JSMallocFunctions mf = {

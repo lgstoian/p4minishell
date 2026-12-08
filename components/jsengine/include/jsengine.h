@@ -28,6 +28,13 @@ void jsengine_deinit(void);
  *  component is pulled into the image. jsengine_init() calls this tier first
  *  and then the hardware tier, so firmware keeps every binding it had. */
 bool jsengine_init_core(void);
+/** Allocator contract check (bugs.md V9): QuickJS writes up to
+ *  js_malloc_usable_size(), so the reported size must be exactly the
+ *  requested size. ESP-IDF's heap_caps_get_allocated_size() reports the
+ *  rounded-up TLSF block, which made the parser's string buffer overwrite the
+ *  poisoning tail canary and abort into the gdb stub. Returns false when the
+ *  contract is broken, so a suite can fail loudly instead of corrupting PSRAM. */
+bool jsengine_allocator_selfcheck(void);
 /** The one QuickJS context, exposed so host glue can install a fixture-backed
  *  fetch on the SAME runtime. Never NULL after a successful init tier. */
 JSContext *jsengine_context(void);

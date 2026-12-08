@@ -5,6 +5,6 @@ dependencies:
     version: 5.5.6
 direct_dependencies:
 - idf
-manifest_hash: 9f4866a4218aeb43b7b6b8dbd38d826c87337a274a0ec00ba65a5b488bec6b72
+manifest_hash: 267e282929428026fae5db7f56329d2dc0b4d97d636365ce34b5071ff32bc24d
 target: linux
 version: 2.0.0

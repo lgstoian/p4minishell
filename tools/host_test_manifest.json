@@ -67,6 +67,7 @@
     "test_breadcrumb.c": "command layer: the breadcrumb formatter lives in components/command",
     "test_os_facade.c": "command layer: the read-only os facade REQUIRES shell, storage, USB and display; its pure parser/formatter is compiled and driven by tools/host_os_gate.py",
     "test_browser.c": "command layer: REQUIRES storage, display and networking at link time",
+    "test_jsengine.c": "JS engine allocator contract: enforced by jsengine_init_core(), which fails closed, so the host JS gate (host_js.elf) covers it; the host Unity lane does not link the engine",
     "test_cas.c": "cas: REQUIRES storage and batch (mbedtls is host-capable, storage is not)",
     "test_certs.c": "certs: REQUIRES mbedtls and storage (mbedtls is host-capable, storage is not)",
     "test_chat.c": "networking/radio: REQUIRES ESP-Hosted C6 transport (no emulated radio)",

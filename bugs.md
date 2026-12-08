@@ -349,7 +349,7 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V6 | s24 stale-surface quirk (alpha reads black after long sessions until power-cycle) | OPEN - unroot-caused |
 | V7 | Live TLS E2E (`net tls`, `pim net`) blocked by bench topology (F37) | TRACKED - environment |
 | V8 | `taskLVGL` watchdog (CPU 1 starves) while the editor/browser renders a very large document (12k-14k lines); reproduced on COM3, needs a root-cause fix | OPEN - reproduced |
-| V9 | `CORRUPT HEAP: Bad tail` in QuickJS (`js_psram_realloc` -> `multi_heap_get_allocated_size`) while the browser evaluates a live page's script (`browser https://example.com/`) | OPEN - reproduced |
+| V9 | `CORRUPT HEAP: Bad tail` in QuickJS (`js_psram_realloc` -> `multi_heap_get_allocated_size`) while the browser evaluates a live page's script (`browser https://example.com/`) - **root-caused off-board and fixed** | FIXED - board verification pending |
 
 ### V8. `taskLVGL` watchdog while rendering a very large document
 
@@ -374,6 +374,55 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
   `editor_serial_line_cb`, but the flashed ELF differs from the host build, so the
   frames need a matching-ELF symbolization before the fix.
 - **Status:** OPEN - root cause and fix pending.
+
+### V9. `CORRUPT HEAP: Bad tail` while QuickJS parses a live page script
+
+- **Severity:** HIGH - any live page whose external script contains a long
+  non-ASCII string literal aborts the firmware into the gdb stub, which needs a
+  physical power-cycle.
+- **Found on:** 2026-12-07, COM3 (`jc1060p470c`), `browser https://example.com/`.
+  Deterministic on a fresh boot; `js run` of the same script crashes without the
+  DOM, so it is a pure engine/heap bug.
+- **Reproduction (board-free, deterministic):** compile the shipped
+  `components/jsengine/quickjs.c` natively against ESP-IDF's real
+  `multi_heap_poisoning.c` + `multi_heap.c` + `tlsf.c`
+  (`CONFIG_HEAP_POISONING_COMPREHENSIVE`, 32-bit) with the firmware's
+  `js_psram_*` allocator on top, then eval `example.com`'s `/s.js`:
+
+  ```
+  CORRUPT HEAP: Bad tail at 0x... Expected 0xbaad5678 got 0x00200065
+  jsrepro3_32: multi_heap_poisoning.c:390: multi_heap_get_allocated_size:
+  Assertion `head != NULL' failed.
+  ```
+
+- **Root cause:** QuickJS treats `js_malloc_usable_size()` as *writable* slack.
+  `string_buffer_realloc()` grows a string buffer by that amount and stores into
+  it (`s->size = new_size + (slack >> s->is_wide_char)`), and the UTF-8 ->
+  UTF-16 widening path (`string_buffer_widen`) does the same. ESP-IDF's
+  `heap_caps_get_allocated_size()` is **not** a usable size: it returns the TLSF
+  block size (`tlsf_block_size`) minus `POISON_OVERHEAD`, and TLSF rounds the
+  block up to its size class. Measured on a 4 MB poisoned pool:
+
+  ```
+  requested   520 -> reported   532  (slack 12)
+  requested   700 -> reported   708  (slack  8)
+  requested  5000 -> reported  5108  (slack 108)
+  ```
+
+  With `CONFIG_HEAP_POISONING_COMPREHENSIVE` the tail canary sits at
+  `data + requested`, i.e. 8 bytes past the requested size, so any reported
+  slack > 8 makes QuickJS overwrite the canary. The corruption is only detected
+  on the *next* `multi_heap_get_allocated_size()` of that block, which is why the
+  assert fires one realloc later inside the parser's string buffer.
+- **Fix:** `js_psram_malloc_usable_size()` must report bytes the engine may
+  really write. The allocator now keeps the requested size in an 8-byte header
+  in front of every block (`JS_P4_SIZE_HDR`) and reports that exactly, so
+  QuickJS never writes past the requested size. Both lanes (libc and PSRAM)
+  share the one allocator, so the host tier reproduces firmware behaviour.
+  The earlier "allocate/copy/free instead of `heap_caps_realloc`" workaround and
+  the temporary "skip non-ASCII external scripts" guard in `browser_engine.c`
+  were both symptoms of this and are gone.
+- **Status:** FIXED - board verification pending.
 
 Historical fixed findings and quirks below remain for the record.
 

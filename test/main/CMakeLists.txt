@@ -79,6 +79,7 @@ idf_component_register(
  test_css_color.c
  test_emoji.c
  test_js_canvas.c
+ test_jsengine.c
         test_browser_cache.c
         test_epub.c
         test_chat.c

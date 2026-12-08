@@ -777,6 +777,7 @@ extern void test_usb_hid_layout_rejects_bad_descriptor(void);
 extern void test_usb_consumer_array_layout(void);
 extern void test_usb_consumer_variable_layout(void);
 extern void test_usb_consumer_rejects_bad_descriptor(void);
+extern void test_jsengine_allocator_usable_size_matches_request(void);
 extern void test_js_canvas_fill_rect_and_clear(void);
 extern void test_js_canvas_global_alpha(void);
 extern void test_js_canvas_transform_translate_scale(void);
@@ -1885,6 +1886,7 @@ void app_main(void)
     RUN_TEST(test_usb_consumer_array_layout);
     RUN_TEST(test_usb_consumer_variable_layout);
     RUN_TEST(test_usb_consumer_rejects_bad_descriptor);
+    RUN_TEST(test_jsengine_allocator_usable_size_matches_request);
     RUN_TEST(test_js_canvas_fill_rect_and_clear);
     RUN_TEST(test_js_canvas_global_alpha);
     RUN_TEST(test_js_canvas_transform_translate_scale);
