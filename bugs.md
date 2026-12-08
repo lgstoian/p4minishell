@@ -350,6 +350,8 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V7 | Live TLS E2E (`net tls`, `pim net`) blocked by bench topology (F37) | TRACKED - environment |
 | V8 | `taskLVGL` watchdog (CPU 1 starves) while the editor/browser renders a very large document (12k-14k lines); reproduced on COM3, needs a root-cause fix | OPEN - reproduced |
 | V9 | `CORRUPT HEAP: Bad tail` in QuickJS (`js_psram_realloc` -> `multi_heap_get_allocated_size`) while the browser evaluates a live page's script (`browser https://example.com/`) - **root-caused off-board and fixed** | FIXED - board verification pending |
+| V10 | `task_wdt` (IDLE0 starved) during the on-board Unity suite: `p4heap`'s tagged-block registry was a flat array, so freeing a 65k-line editor document was O(n^2) (68.6 s measured) | FIXED |
+| V11 | The host `webapp`/`browser`/`web_screens` gates silently ran a stale `host_webapp_render.elf`, so a real baseline drift went unnoticed for a day | FIXED (rebaselined) - freshness guard OPEN |
 
 ### V8. `taskLVGL` watchdog while rendering a very large document
 
@@ -423,6 +425,58 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
   the temporary "skip non-ASCII external scripts" guard in `browser_engine.c`
   were both symptoms of this and are gone.
 - **Status:** FIXED - board verification pending.
+
+### V10. Task watchdog during the on-board Unity suite (68 s editor stall)
+
+- **Severity:** MEDIUM - no test fails and the run completes, but the suite
+  starves IDLE0 for ~20 s, so `unit_run.py` reports FAIL on "Backtrace" and the
+  ladder cannot go green.
+- **Found on:** 2026-12-08, COM3, while re-running the suite after the V9 fix.
+  Three `task_wdt: Task watchdog got triggered ... - IDLE0 (CPU 0)` events with
+  a backtrace whose innermost frame is `p4heap_tag_index`.
+- **Measurement:** `test_editor_line_cap_bounded` alone takes **68.6 s**
+  (2.02 s -> 70.65 s wall clock on the serial stream). It builds a
+  `P4_CONFIG_EDITOR_MAX_LINES + 8` = 65,544-line document through
+  `editor_doc_insert_bytes`, i.e. one tagged allocation per line.
+- **Root cause:** `p4heap`'s tagged-block registry was a flat pointer array and
+  `p4heap_tag_index()` scanned it linearly. `p4heap_free()` (and therefore every
+  editor line free, every tagged realloc) was O(live tagged blocks), so freeing
+  the document was O(n^2): 65,536 frees x an average ~32k comparisons.
+- **Fix:** the registry is now an open-addressing set with linear probing
+  (70 % load, doubling, tombstones compacted on the next rehash). Lookup, insert
+  and remove are O(1); `p4heap_tag_reset()` now clears it too. The
+  `host_mem_gate` grew a 4,000-cycle churn case and derives its forced-failure
+  boundary from `P4HEAP_TAG_SET_MIN`, so the policy cannot drift silently.
+- **Verified on COM3:** `test_editor_line_cap_bounded` 68.6 s -> **< 0.01 s**;
+  `task_wdt` events 3 -> **0**; `Backtrace` lines 3 -> **0**; the whole suite
+  10.1 s, `TOTAL 846 tests, 0 failures, 2 ignored`, `UNIT RESULT OK` (rc=0).
+- **Status:** FIXED.
+
+### V11. Stale host renderer ELF masked a real baseline drift
+
+- **Severity:** LOW for the product, HIGH for the gate's honesty - a stale
+  `host_webapp_render.elf` satisfied `webapp`/`browser`/`web_screens`, so the
+  gates reported PASS while the shipped renderer had changed.
+- **Found on:** 2026-12-08, while re-running the pre-gate after V9/V10.
+  `webapp`, `browser`, `web_screens` and `web_screens_canary` all failed with
+  `line 21: baseline='009||.........-  .........  .........|'
+  emitted='009||.........-  ::::::::.  .........|'`.
+- **Root cause:** `2f70ec97` (2026-12-06) introduced the ONE RGB565 luminance
+  normaliser `ansi_image_level_rgb565()` ("so a white pixel reaches the top ramp
+  glyph instead of stopping one level short"). That intentionally shifts the
+  image ramp up one step (`.` -> `:`) for the ESP32 module photo. The
+  `wiki_esp32.html` baselines were last regenerated at v1.6.0 RC2
+  (`1c2a5442`), and `default_renderer()` prefers `test/host/build-wsl/...`, a
+  **copy** whose timestamp reflects the copy, not the build - so the Dec-7 green
+  run compared against a pre-`2f70ec97` ELF.
+- **Fix:** rebaselined `tools/host/fixtures/webapp/baseline/wiki_esp32.txt`, the
+  two embedded baselines in `host_browser_gate.py`, and the two
+  `wiki_esp32.png` proofs. One rendered row changed; all four gates are green
+  again (webapp 19 fixtures / 1040 assertions, browser 18 / 1003).
+- **Status:** FIXED (rebaselined). **OPEN follow-up:** the gate does not verify
+  that the renderer ELF is newer than the sources it is built from, so a stale
+  ELF can still silently satisfy it. `default_renderer()`'s comment claims the
+  canonical path prevents this, but the canonical file is itself a copy.
 
 Historical fixed findings and quirks below remain for the record.
 
