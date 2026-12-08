@@ -352,7 +352,7 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V9 | `CORRUPT HEAP: Bad tail` in QuickJS (`js_psram_realloc` -> `multi_heap_get_allocated_size`) while the browser evaluates a live page's script (`browser https://example.com/`) - **root-caused off-board and fixed** | FIXED - board verification pending |
 | V10 | `task_wdt` (IDLE0 starved) during the on-board Unity suite: `p4heap`'s tagged-block registry was a flat array, so freeing a 65k-line editor document was O(n^2) (68.6 s measured) | FIXED |
 | V11 | The host `webapp`/`browser`/`web_screens` gates silently ran a stale `host_webapp_render.elf`, so a real baseline drift went unnoticed for a day | FIXED (rebaselined) - freshness guard OPEN |
-| V12 | COM3 USB-Serial-JTAG hard wedge: the port enumerates but every write times out, esptool cannot connect and the console is silent; before dying it flooded `OKOKOK...` (~450 KB/s) and the SD slot failed to init | OPEN - needs a physical USB reseat |
+| V12 | COM3 floods `OKOKOK...` (~512 KB/s) after a **watchdog** reset, hanging every console read; the harness's `hard_reset` used that reset flavour - **fixed** (RTS reset + `console_state()` verification) | FIXED |
 
 ### V8. `taskLVGL` watchdog while rendering a very large document
 
@@ -481,28 +481,36 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 
 Historical fixed findings and quirks below remain for the record.
 
-### V12. COM3 USB-Serial-JTAG hard wedge
+### V12. COM3 console flood after a watchdog reset
 
-- **Severity:** HIGH for the bench, not for the firmware - the board enumerates but
-  no software path talks to it.
-- **Found on:** 2026-12-08, after the full-tier run on COM3.
+- **Severity:** HIGH for the bench - the console becomes unusable and every
+  marker-synchronised read hangs, so the ladder stalls and the board looks
+  wedged. The firmware itself is fine.
+- **Found on:** 2026-12-08, while running the full tier on COM3.
 - **Symptoms, in order:**
   1. The console flooded with exactly alternating `OK` (0x4F 0x4B) at
-     ~450 KB/s - a 4 s read returned 1.8 MB with no other byte. Every
+     ~512 KB/s - a 4 s read returned 1.8 MB with no other byte. Every
      marker-synchronised harness read then hung (the drain loop keeps
      reading and `strip_ansi` re-scans an ever-growing buffer).
   2. When the board did boot, the SD slot failed: `esp_ldo_acquire_channel:
      can't acquire the channel, already in use` / `bsp_sd_pwr_ctrl_new: failed
      to acquire SD IO LDO channel` / `vfs_fat_sdmmc: slot init failed (0x107)`.
-  3. Then the port went silent: 0 bytes in 20 s, and
-     `esptool ... read-mac` fails with `A serial exception error occurred:
-     Write timeout`. `pnputil /restart-device` is `Access is denied`
-     (no admin), so the USB device cannot be re-enumerated from software.
-- **Not the V9 wedge:** no `CORRUPT HEAP`, no `gdb stub`, no panic; the
-  firmware boots normally when the port works.
-- **Status:** OPEN - needs a physical USB reseat / power-cycle. Software
-  recovery tried and failed: RTS `hard_reset`, `watchdog_reset`, `usb_reset`,
-  `no_reset`, `esptool read-mac`, raw serial peek.
+  3. `esptool` reports `A serial exception error occurred: Write timeout`
+     while the flood is on.
+- **Root cause (measured, 3/3 each way):** the reset flavour. On the
+  JC1060P470C, `esptool --after watchdog-reset` leaves the USB-Serial-JTAG
+  peripheral in a state where the application's first console write makes it
+  emit the flood; `--after hard-reset` (RTS) starts the image cleanly with a
+  prompt. The harness (`tools/shell_session.hard_reset`) used the watchdog
+  reset, so every `NEEDS_CLEAN_BOOT` reboot wedged COM3. The m5stack_tab5 is
+  unaffected, which is why only COM3 wedged. Not the V9 wedge: no
+  `CORRUPT HEAP`, no `gdb stub`, no panic.
+- **Fix:** `hard_reset()` now uses the RTS hard reset and verifies the result
+  with a new `console_state()` probe (`flood` / `output` / `silent`),
+  retrying up to three times. No watchdog reset is used anywhere.
+- **Verification:** 3/3 resets clean (`ok=True state=output`), and the `data`
+  suite - which previously hung for over an hour - now runs.
+- **Status:** FIXED.
 
 ### F53. Long-sweep heap exhaustion / editor unnamed-buffer fault - **FIXED (v1.4.1)**
 

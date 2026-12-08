@@ -67,26 +67,92 @@ def open_port(port=None, baud=115200, timeout=1):
     return ser
 
 
+def looks_like_flood(buf):
+    """True when a console capture is the COM3 USB-Serial-JTAG flood (V12).
+
+    Pure so it can be canary-tested without a board: a flood is a large capture
+    dominated by the repeating ``OKOK`` pattern, while a normal boot emits a few
+    KB of log lines in the same window.
+    """
+    if len(buf) < 32768:
+        return False
+    alpha = buf.count(b"O") + buf.count(b"K")
+    return alpha * 100 > len(buf) * 90
+
+
+def console_state(port, seconds=1.0):
+    """Sample the console and classify it: ``flood``, ``output`` or ``silent``.
+
+    On the JC1060P470C a watchdog (TWDT) reset leaves the USB-Serial-JTAG
+    peripheral in a state where the application's first console write makes it
+    emit ``OKOKOK...`` at ~512 KB/s (bugs.md V12). Every marker-synchronised
+    read then hangs - the drain loop keeps reading and re-scanning an
+    ever-growing buffer - so the whole ladder stalls and the board looks wedged
+    even though the firmware is running.
+    """
+    try:
+        ser = open_port(port, 115200, timeout=0.15)
+    except Exception:
+        return "silent"
+    try:
+        buf = b""
+        end = time.time() + seconds
+        while time.time() < end:
+            chunk = ser.read(65536)
+            if chunk:
+                buf += chunk
+    finally:
+        ser.close()
+    if looks_like_flood(buf):
+        return "flood"
+    return "output" if buf else "silent"
+
+
+def flood_self_test():
+    """Red canaries for looks_like_flood(): pure flood, boot log, silence."""
+    checks = []
+    flood = b"OK" * 200000
+    checks.append(("pure flood detected", looks_like_flood(flood)))
+    checks.append(("short flood not flagged", not looks_like_flood(b"OK" * 10)))
+    boot = (b"I (1658) cpu_start: Pro cpu start user code\r\n"
+            b"./main/test_main.c:949:test_shell_parser_split_args:PASS\r\n") * 100
+    checks.append(("boot log not flagged", not looks_like_flood(boot)))
+    checks.append(("empty not flagged", not looks_like_flood(b"")))
+    checks.append(("binary noise not flagged",
+                   not looks_like_flood(bytes(range(256)) * 400)))
+    bad = sum(1 for _, ok in checks if not ok)
+    for name, ok in checks:
+        print("canary: flood detection %s %s" % (name, "OK" if ok else "FAIL"))
+    print("flood self-test: %d check(s), %d failure(s)" % (len(checks), bad))
+    return 1 if bad else 0
+
+
 def hard_reset(port=None, baud=460800, chip="esp32p4"):
-    """Reboot the board via esptool.
+    """Reboot the board via esptool and prove the console came up usable.
 
     open_port() deliberately does NOT reset (it would otherwise reboot on
     every host session), so callers that need a fresh boot - unit_run,
     boot_regression - use this. The port must not be held open by the caller.
 
-    Note: on these USB-Serial/JTAG boards a plain `--after hard_reset` (RTS)
-    intermittently does not restart the application, so the following capture
-    sees only leftover output and the caller records a spurious miss without any
-    panic or firmware warning (bugs.md F42). A watchdog reset starts the image
-    reliably, so use that. This is a harness limitation, not a firmware fault.
+    A watchdog reset is deliberately NOT used. On the JC1060P470C it floods the
+    console as described in console_state() (3/3 reproductions), while the RTS
+    hard reset starts the image cleanly (3/3 with a prompt). Earlier notes
+    warned that RTS intermittently does not restart the application, so the
+    reset is verified and retried rather than trusted blindly.
     """
+    port = port or default_port()
     cmd = [sys.executable, "-m", "esptool", "--chip", chip,
-           "-p", port or default_port(), "-b", str(baud),
-           "--before", "default_reset", "--after", "watchdog_reset", "read_mac"]
-    try:
-        return subprocess.run(cmd, capture_output=True, timeout=90).returncode == 0
-    except Exception:
-        return False
+           "-p", port, "-b", str(baud),
+           "--before", "default-reset", "--after", "hard-reset", "read-mac"]
+    for attempt in range(3):
+        try:
+            rc = subprocess.run(cmd, capture_output=True, timeout=90).returncode
+        except Exception:
+            rc = 1
+        if rc == 0 and console_state(port) != "flood":
+            return True
+        time.sleep(1.0)
+    return False
 
 
 class Shell:
