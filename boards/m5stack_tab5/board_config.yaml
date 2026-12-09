@@ -6,7 +6,7 @@
 #
 # Board baseline: M5Stack Tab5 (ESP32-P4NRW32 + ESP32-C6-MINI-1U)
 # Target MCU: ESP32-P4
-# ESP-IDF: v5.5.5
+# ESP-IDF: v5.5.6
 #
 # Backed by the official espressif/m5stack_tab5 BSP, vendored in-tree under
 # board_bsp/m5stack_tab5 (trimmed to display/touch/audio/storage/IO-expander).
@@ -188,7 +188,7 @@ board:
     clock_khz: 10000
     slot: 1
     reset_policy: SLAVE_RESET_ON_EVERY_HOST_BOOTUP
-    host_version: 3.0.6
+    host_version: 3.1.0
 
   # ---- External RTC (RX8130CE on the shared BSP I2C bus) ----
   rtc:

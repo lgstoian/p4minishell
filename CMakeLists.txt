@@ -38,7 +38,7 @@ set(EXTRA_COMPONENT_DIRS
   components/filetype
   components/gfx
   components/imagefile
-components/imgdec
+  components/imgdec
   components/header
   components/imagefmt
   components/imu
@@ -48,6 +48,8 @@ components/imgdec
   components/mcp
   components/modal
   components/nativepay
+  components/nativeexec
+  components/selection
   components/video
   components/gfx3d
   components/networking

@@ -73,6 +73,10 @@ def rgb565_le_bytes(rgb):
 def write_header():
     with open(ASSET_H, "w", encoding="utf-8", newline="\n") as f:
         f.write(
+            "/*\n"
+            " * SPDX-FileCopyrightText: 2026 Stoian Alexandru\n"
+            " * SPDX-License-Identifier: MIT\n"
+            " */\n"
             "/**\n"
             " * @file icon_splash.h\n"
             " * @brief Generated boot-splash image (see tools/make_icon.py).\n"
@@ -98,6 +102,10 @@ def write_header():
 def write_source(data):
     with open(ASSET_C, "w", encoding="utf-8", newline="\n") as f:
         f.write(
+            "/*\n"
+            " * SPDX-FileCopyrightText: 2026 Stoian Alexandru\n"
+            " * SPDX-License-Identifier: MIT\n"
+            " */\n"
             "/**\n"
             " * @file icon_splash.c\n"
             " * @brief Generated boot-splash image (see tools/make_icon.py).\n"

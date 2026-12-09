@@ -40,8 +40,8 @@ configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../../p4minishell_config.h
 
 # Host-only configuration. Never layered on a board profile.
 set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_SOURCE_DIR}/sdkconfig.defaults")
-set(SDKCONFIG "${CMAKE_CURRENT_SOURCE_DIR}/sdkconfig.host" CACHE FILEPATH
-    "sdkconfig file for the host lane (sdkconfig.host)" FORCE)
+set(SDKCONFIG "${CMAKE_BINARY_DIR}/sdkconfig.host" CACHE FILEPATH
+    "sdkconfig file for the host lane (kept in the build dir so it can never go stale)" FORCE)
 
 # Components allowed on the host. Phase 0 probe set: no LVGL, no drivers.
 set(EXTRA_COMPONENT_DIRS

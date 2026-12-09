@@ -1,3 +1,7 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Stoian Alexandru
+ * SPDX-License-Identifier: MIT
+ */
 #include "p4minishell_config.h"
 #include "jsengine.h"
 #include "shell.h"

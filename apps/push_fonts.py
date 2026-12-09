@@ -29,7 +29,7 @@ REPO_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
 def main():
-    port = sys.argv[1] if len(sys.argv) > 1 else "COM11"
+    port = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("P4_PORT", "COM11")
     fonts = sorted(glob.glob(os.path.join(REPO_DIR, "assets", "fonts", "*.ttf")) +
                    glob.glob(os.path.join(REPO_DIR, "assets", "fonts", "*.otf")))
     if not fonts:

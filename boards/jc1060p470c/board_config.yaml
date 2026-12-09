@@ -7,7 +7,7 @@
 # Board baseline: ESP32-P4-Function-EV-Board
 # Requested name: JC1060P470C
 # Target MCU: ESP32-P4
-# ESP-IDF: v5.5.5
+# ESP-IDF: v5.5.6
 #
 # Sources verified against:
 #   - managed_components/espressif__esp32_p4_function_ev_board/
@@ -173,9 +173,9 @@ board:
     d1_gpio: 15
     d2_gpio: 16
     d3_gpio: 17
-       reset_gpio: 54
-       bus_width: 4
-       clock_khz: 40000
-       slot: 1
-       reset_policy: SLAVE_RESET_ON_EVERY_HOST_BOOTUP
-       host_version: 3.0.6
+    reset_gpio: 54
+    bus_width: 4
+    clock_khz: 40000
+    slot: 1
+    reset_policy: SLAVE_RESET_ON_EVERY_HOST_BOOTUP
+    host_version: 3.1.0
