@@ -823,6 +823,22 @@ bool cas_nodes_equal(const cas_node_t *a, const cas_node_t *b)
     if (a->type == CAS_NODE_VARIABLE && a->value.v.str && b->value.v.str) {
         return strcmp(a->value.v.str, b->value.v.str) == 0;
     }
+    /* Leaves carry their value outside the child list: without this any two
+     * numbers compared equal (2 - 3 simplified to 0). */
+    switch (a->type) {
+    case CAS_NODE_NUMBER:
+        return a->value.v.d == b->value.v.d;
+    case CAS_NODE_RATIONAL:
+        return a->value.v.rat.num == b->value.v.rat.num &&
+               a->value.v.rat.den == b->value.v.rat.den;
+    case CAS_NODE_TEXT:
+        if (a->value.v.str == NULL || b->value.v.str == NULL) {
+            return a->value.v.str == b->value.v.str;
+        }
+        return strcmp(a->value.v.str, b->value.v.str) == 0;
+    default:
+        break;
+    }
     for (int i = 0; i < a->child_count; i++) {
         if (!cas_nodes_equal(a->children[i], b->children[i])) return false;
     }

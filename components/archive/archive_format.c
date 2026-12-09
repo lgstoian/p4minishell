@@ -219,21 +219,21 @@ bool archive_path_safe(const char *path)
     if (path == NULL || path[0] == '\0') {
         return false;
     }
-    if (path[0] == '/') {
+    if (path[0] == '/' || path[0] == '\\') {
         return false;
     }
+    /* FATFS treats both separators, so a "..\\" component is a traversal too. */
     p = path;
     for (;;) {
-        const char *slash = strchr(p, '/');
-        size_t len = (slash != NULL) ? (size_t)(slash - p) : strlen(p);
+        size_t len = strcspn(p, "/\\");
 
         if (len == 2 && p[0] == '.' && p[1] == '.') {
             return false;
         }
-        if (slash == NULL) {
+        if (p[len] == '\0') {
             break;
         }
-        p = slash + 1;
+        p += len + 1;
     }
     return true;
 }
