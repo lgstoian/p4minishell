@@ -56,7 +56,7 @@ The committed root set is those 15 PNGs plus the per-app gallery under
 headless DOS dashboards, `p4sync/` the nine GUI captures, `indexed/` the two
 Mode-13h proofs and `proof/` the live Wikipedia capture.
 
-`docs/assets/p4sync/` holds the nine P4Sync desktop GUI captures
+`docs/assets/p4sync/` holds the eleven P4Sync desktop GUI captures
 (`p4sync-<page>.png`, real WPF window screenshots in `--mock` mode, no board).
 They are reproduced by
 `powershell -ExecutionPolicy Bypass -File tools/p4sync/capture_gui_shots.ps1`

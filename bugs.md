@@ -353,6 +353,7 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V10 | `task_wdt` (IDLE0 starved) during the on-board Unity suite: `p4heap`'s tagged-block registry was a flat array, so freeing a 65k-line editor document was O(n^2) (68.6 s measured) | FIXED |
 | V11 | The host `webapp`/`browser`/`web_screens` gates silently ran a stale `host_webapp_render.elf`, so a real baseline drift went unnoticed for a day | FIXED (rebaselined) - freshness guard OPEN |
 | V12 | COM3 floods `OKOKOK...` (~512 KB/s) after a **watchdog** reset, hanging every console read; the harness's `hard_reset` used that reset flavour - **fixed** (RTS reset + `console_state()` verification) | FIXED |
+| V13 | Screenshot while the browser app modal is open desyncs the console stream (raw BMPX bytes, then silence); `s20_website` cannot finish | OPEN - reproduced on both boards |
 
 ### V8. `taskLVGL` watchdog while rendering a very large document
 
@@ -480,6 +481,32 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
   canonical path prevents this, but the canonical file is itself a copy.
 
 Historical fixed findings and quirks below remain for the record.
+
+### V13. Screenshot during the browser app modal desyncs the console
+
+- **Severity:** HIGH for the harness and the docs image pipeline (the board
+  stays usable after a reset, but the capture path is dead and every later
+  serial read is garbage).
+- **Component:** `p4test.screenshot.capture()` framing vs the browser app
+  modal's serial output (`apps/browser/BROWSER.BAT` -> `browser app`).
+- **Boards:** `jc1060p470c` (COM3, current build) and `m5stack_tab5` (COM6,
+  Dec-8 build without the 2026-12 change set) - **both fail identically**, so
+  it is pre-existing, not a regression from the audit fixes.
+- **Found on:** 2026-12-09, running `s20_website` during the v1.7.0 audit.
+- **Symptom:** `BROWSER start marker`, `BROWSER opened the page` and
+  `showcase screenshot captured` pass; the `q` that should close the modal
+  produces a tail of raw binary (`\x18\x08\x10...`, the tail of the BMPX frame)
+  mixed with prompts, `[M-BROWSER-DONE]` never arrives, and the following
+  `browser sd:/WEB/INDEX.HTML` command is swallowed. Afterwards
+  `grab_screenshot.py` fails on the non-UTF-8 stream and the board answers
+  nothing until `hard_reset()`.
+- **Not the browser itself:** on a fresh boot `browser sd:/WEB/INDEX.HTML`
+  renders and prints the full 12-line `browser.open.*` verdict
+  (`verdict=ok`, 161366 renderable cells, 478 ms).
+- **Next step:** capture the raw byte stream to a file during the
+  browser-modal screenshot, compare the BMPX size header with the bytes the
+  reader consumed, and check for a second writer (in-page JS timer output)
+  interleaving with the binary stream.
 
 ### V12. COM3 console flood after a watchdog reset
 
