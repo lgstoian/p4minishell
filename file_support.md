@@ -151,15 +151,12 @@ components.
 | Text (`.txt`) | `type`, `more` | `edit` | — | — | `write`, `append` | — |
 | Markdown (`.md`) | `type`, `view` | `edit` | `markdown export` | — | `edit` | — |
 | HTML (`.html`) | `type`, `view` | `edit` | `type` (auto) | — | `edit` | — |
-| Markdown (`.md`) | `type`, `view` | `edit` | `markdown export` | — | `edit` | — |
 | EPUB (`.epub`) | `epub read` | — | `epub read` | `epub extract` | — | `epub info` |
 | ZIP (`.zip`) | `archive list` | — | — | `archive extract` | `archive create` | `archive verify` |
 | USTAR (`.p4a`) | `archive list` | — | — | `archive extract` | `archive create`, `backup` | `archive verify` |
-| Markdown (`.md`) | `type`, `view` | `edit` | `markdown export` | — | `edit` | — |
 | JSON (`.json`) | `type`, `json pretty` | `edit` | `json pretty` | — | `write` | `json validate` |
 | CSV (`.csv`) | `type`, `csv rows` | `edit` | `csv eval` | — | `write` | — |
 | BMP (`.bmp`) | `view` | — | `view` (fit) | — | `gfx image` | — |
-| JSON (`.json`) | `type`, `json pretty` | `edit` | `json pretty` | — | `write` | `json validate` |
 
 ---
 

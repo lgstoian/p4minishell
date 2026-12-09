@@ -27,9 +27,11 @@ any surface is a red gate).
 | `docs/assets/web/wiki_esp32.png` | **Host-generated first-screen proof** of the saved ESP32 Wikipedia fixture through the real DOM/CSS/sampler |
 | `docs/assets/proof/*.png` | Live device captures staged by `s21_wikipedia` |
 
-All proof PNGs carry a `HOST PROOF - NOT A DEVICE CAPTURE` footer and are
-checked by `python tools/visual_proof_gate.py --check` / `--self-test`. A pass is
-a board-free pre-gate, never hardware sign-off (`harness.md` §2.1/§2.2).
+All **host-generated** proof PNGs carry a `HOST PROOF - NOT A DEVICE CAPTURE`
+footer and are checked by `python tools/visual_proof_gate.py --check` /
+`--self-test`. Live device captures under `docs/assets/proof/` are not host
+proofs and are not part of that gate. A host pass is a board-free pre-gate,
+never hardware sign-off (`harness.md` §2.1/§2.2).
 
 ## Consolidated suite
 

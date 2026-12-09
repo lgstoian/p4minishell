@@ -8,7 +8,7 @@ The application model is **batch-first**: an on-SD `.bat` file is an app, and a
 native C SDK (`applib`) supplies the polished surfaces batch cannot draw. Every
 app launches through a `.bat` shim; the frozen contract is [`ABI.md`](ABI.md).
 See [`readme.md`](readme.md) for the feature tour and
-[`documentation.md`](documentation.md) for the architecture.
+[`architecture.md`](architecture.md) for the architecture.
 
 ---
 
@@ -17,7 +17,8 @@ See [`readme.md`](readme.md) for the feature tour and
 ### Tear-free partial presents on the DSI panels
 
 v1.4.3 presents gfx animations by invalidating only the changed canvas
-rectangle (30 fps, 0 dropped frames on the GFXTOOL `-DEMO-BOUNCE` leg). On the reference board the
+rectangle (28.5-29.1 fps, 1-3 dropped frames on the GFXTOOL `-DEMO-BOUNCE` leg in
+the v1.6 hardware record). On the reference board the
 panel scans a single DSI framebuffer, so a present writes memory the panel may
 be reading; a fast direction change (the ball hitting a wall) can be caught by
 one scan line and show a one-frame tear.
@@ -283,8 +284,10 @@ is next touched.
 
 ### 17. Additive expansion, one loader, and host proofs (v1.6.0)
 
-**Status: board-free release candidate.** Nothing in this milestone was
-verified on hardware; host/static gates are pre-flight only.
+**Status: shipped.** v1.6.0 carries the historical hardware record in
+[`release.md`](release.md) §8 (on-board Unity on both boards, signed native
+payload launch, appdiff rebaseline, dogfood). Host/static gates are still
+pre-flight only for new work.
 
 - **One signed native path:** `nativepay` (pure verifier) + `nativeexec` (one
   loader) + `native_commands.c` (the single `p4sign` key and mbedTLS/API/map
@@ -392,8 +395,8 @@ is claimed** (`harness.md` §0/§2.2). The on-board suites remain the authority.
 - **MCP / power / USB.** MCP sends one Bearer header through the existing
   networking caller-header seam; extended power-wake and USB MSC host checks
   are board-free, and physical USB attach is an explicit SKIP.
-- **Verification.** `host_all_gates.py` reports **87 gates / 41 canaries**;
-  `green_guard.py --strict` **861 tests, 0 errors, 0 warnings**; host Unity
+- **Verification.** `host_all_gates.py` reports **94 gates / 44 canaries**;
+  `green_guard.py --strict` **862 tests, 0 errors, 0 warnings**; host Unity
   **393 cases**; the app proof gate covers **21 apps / 680 host assertions /
   47 honest SKIPs**. All are pre-gates; hardware sign-off is pending.
 
@@ -416,7 +419,7 @@ commitments.
 | App transcript rebaseline | Hardware parity | Open: `[M-RICH-*]` lines changed all 21 apps, so `tools/appdiff/baseline/*.transcript.txt` needs a board rebaseline before hardware parity can be green |
 | Remaining hardware-coupled models | More host coverage | Open: `batch_expr` needs `shell_sd_begin/end` and `svc` needs `storage_ini_file_foreach` (a file-I/O seam); `tui` is NO-GO - the selftest needs real `lv_font_t` metrics and `tui_font_cell_t` embeds an LVGL pointer. LVGL-on-host is rejected (esp_lcd/esp_vfs_fat) |
 | Per-board release artifacts | Shippable images | Done: `make_release.py bins` verified for both boards (`p4minishell-<board>.bin` merge; `release/` stays ignored) |
-| Two-board stability gate | Exit criterion | Closed: `bugs.md` F27 (transient Tab5 crash under long mixed sweeps) must close with three clean full sweeps on both boards + a `dogfood` soak before this chapter is declared complete |
+| Two-board stability gate | Exit criterion | OPEN: `bugs.md` F27 (transient crash under long mixed sweeps) had a 2026-11-03 recurrence; it closes with three clean full sweeps on both boards + a `dogfood` soak |
 
 ### B. PDA / PIM
 
@@ -426,7 +429,7 @@ commitments.
 | Agenda integration | One place for time | Done: `pim today` merges `alarm`/`cal` events, tasks and notes into one today panel; AGENDA is a PIM module |
 | RSS / plain-text reader | Classic PDA use | Done: `components/rss` parses RSS 2.0 / Atom 1.0 / JSON Feed and fetches with conditional GET + Basic/Bearer auth; `sd:/RSS/SUBS.INI` subscription store, `sd:/RSS/READING` read state, OPML import/export, the `rss` verb family, and a PSRAM-backed poller |
 | Secrets manager | Passwords on the go | `crypt` core + `db` secret fields, behind passcode lock |
-| **EPUB e-book reader** | Classic PDA use | `epub` verb family: open/read/next/prev/goto/toc/extract; OPF/NCX/nav parsing; HTML-to-ANSI chapter rendering; spine/TOC navigation; resource extraction |
+| EPUB e-book reader | Classic PDA use | **Done:** `epub` verb family: open/read/next/prev/goto/toc/extract; OPF/NCX/nav parsing; HTML-to-ANSI chapter rendering; spine/TOC navigation; resource extraction |
 
 ### C. Palmtop / programmable
 
@@ -472,7 +475,7 @@ cores (one dispatcher, one framing writer, one CRC-32, one search core — see
 | 2 | `sync status` handshake verb | One capability/lock/limits snapshot for the host | Thin read-only shell over `storage` + lock state; `s15_p4sync` asserts every `sync.*` line |
 | 2 | `P4_CONFIG_SYNC_*` tunables | No hardcoded sync limits | Header + YAML mirror (`p4minishell_config.h`, `p4minishell_config.yaml`) |
 | 3 | `tools/p4sync/` host prototype | Reusable sync core for the future desktop app | Python client reusing `p4test.device/sdbridge/screenshot` + `pim_sync` merge; no raw `serial.Serial`, DTR-safe open only |
-| 3 | Full-image CLI run | PIM + files + apps + screenshot in one session | `tools/p4sync full-image` (handshake + PIM mirror sync + file provisioning + app inventory + shot + `image.json`), HW-verified on COM3 |
+| 3 | Full-image CLI run | PIM + files + apps + screenshot in one session | `tools/p4sync full-image` (handshake + PIM mirror sync + file provisioning + app inventory + shot + `image.json`); ran on COM3 in an earlier campaign, the v1.7 board baseline is OPEN (bugs.md V4) |
 | 4 | Two-board verification ladder | No regressions | Firmware + `test/` zero warnings, unit suite green, `p4test_run` + `regression.py` PASS, `dogfood` soak, main firmware reflashed |
 
 ### G. ESP-Brookesia study — deferred (inspiration only)

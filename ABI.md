@@ -343,7 +343,7 @@ exit /b %ERRORLEVEL%
 ```
 
 The C side is a normal `applib` component (see `tools/newapp.py`) registering
-`myapp` via `app_register`; `packages/mypkg` bundles it with
+`myapp` via `app_register`; the app directory passed to `apps/push_pkgs.py` bundles it with
 `python apps/push_pkgs.py COMx --sign mykey.priv.pem`. The full authoring
 walk-throughs are [`tutorial_native.md`](tutorial_native.md) (C) and
 [`tutorial_batch.md`](tutorial_batch.md) (batch).

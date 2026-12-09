@@ -43,7 +43,7 @@ Copy `boards/jc1060p470c/` and edit. YAML first, then the matching macros:
 | `board.storage` (mount points **and SDMMC pins**) | `BOARD_CFG_SD_*`, `BOARD_CFG_SD_*_GPIO` | BSP `BSP_SD_*` macros read the pin macros (§4) |
 | `board.hosted_sdio` | `BOARD_CFG_HOSTED_SDIO_*` | Mirrors `sdkconfig` `CONFIG_ESP_HOSTED_HOST_SDIO_*` (checked by a build-time `_Static_assert` in `components/networking/`); the C6 reset line is `BOARD_CFG_C6_HOST_RESET_GPIO` and must match `CONFIG_ESP_HOSTED_HOST_RESET_GPIO` |
 
-`P4_CONFIG_DISPLAY_PANEL_DRIVER` / `P4_CONFIG_TOUCH_DRIVER`
+`P4_CONFIG_DISPLAY_PANEL_DRIVER` / `P4_CONFIG_DISPLAY_TOUCH_DRIVER`
 (`p4minishell_config.h`) are display strings only — update them so
 `display info` and `sysinfo` report the new board honestly.
 

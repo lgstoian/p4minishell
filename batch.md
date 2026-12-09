@@ -988,5 +988,5 @@ return 0
 
 Notes: `%AX[0]%` in the `blitmany` line expands once per `:step` call (fresh
 pipeline pass per `call`), so it tracks the array; the `while` condition
-uses bare names (§10.5). Cap frames so the loop always terminates; `delay`
+uses bare names (§10.6). Cap frames so the loop always terminates; `delay`
 paces it deterministically.

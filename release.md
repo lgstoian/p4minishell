@@ -30,11 +30,11 @@ release version throughout.
 A public release must not ship with an open HIGH-severity defect. As of the
 last campaign:
 
-- **F27 (HIGH, resolved in v1.3.0)** — a transient Tab5 crash under long mixed `p4test`
-  sweeps (Guru/WDT/silent reboot), unreproducible in targeted re-runs. **Required
-  to close:** three consecutive clean full `p4test_run <COMx>` sweeps on both
-  boards plus a `dogfood` soak, recorded in `bugs.md`. See
-  [`bugs.md`](bugs.md) F27 for the current evidence and next experiment.
+- **F27 (HIGH, REOPENED)** — a transient crash under long mixed `p4test`
+  sweeps (Guru/WDT/silent reboot), unreproducible in targeted re-runs, with a
+  2026-11-03 recurrence. **Required to close:** three consecutive clean full
+  `p4test_run <COMx>` sweeps on both boards plus a `dogfood` soak, recorded in
+  `bugs.md`. See [`bugs.md`](bugs.md) F27 for the current evidence.
 - **Deferred-hardware items** — features whose on-device acceptance is still
   open in [`changelog.md`](changelog.md): captive portal, TLS `CERTS` store,
   BLE HID host, serial PIM sync, and record editing. The v1.3.0 bring-up round
@@ -84,7 +84,7 @@ last campaign:
    python tools/host_modal_gate.py --check
    python tools/gfx_toolkit_test.py --host
    python tools/host_apps_gate.py --check  # 21 apps, 680 host assertions, 47 SKIPs, 35 canaries
-   python tools/host_app_coverage_gate.py --check # 21 apps / 14 rendered proofs / 7 non-headless
+   python tools/host_app_coverage_gate.py --check # 29 launch apps + APPLIB / 14 rendered proofs / 16 non-headless
    python tools/make_web_screenshots.py --check  # DOS web proof PNGs
    python tools/visual_proof_gate.py --check     # palette/box borders/ink/signatures
    python tools/visual_proof_gate.py --self-test # red canaries
@@ -95,7 +95,7 @@ last campaign:
    python tools/host_audio_gate.py --check       # audio engine: 179 checks, +23 canaries
    python tools/host_video_gate.py --check       # video/EPUB/archive: 18 assertions, +15 canaries
    python tools/host_engine3d_gate.py --check    # 3D engine: 4 fixtures / 58 assertions, +16 canaries
-   python tools/host_all_gates.py                # 87 gates / 41 canaries, board-free
+   python tools/host_all_gates.py                # 94 gates / 44 canaries, board-free
    ```
 
    These v1.6 host gates and the visual proof gates compile or drive shipped
@@ -162,7 +162,7 @@ a raw serial port.
 |---|------|---------|----------------|
 | 0 | Static gates | `python tools/p4test_run.py --static` | green guard + comment index + breadcrumbs all OK |
 | 0b | Host unit lane (pre-gate) | `python3 tools/host_gen_runner.py --check && python3 tools/host_unit_run.py --static && python3 tools/host_unit_run.py --build` | up to date, manifest OK, 0 failures. Needs Linux/WSL2; **never** a substitute for step 2 |
-| 0c | v1.7 host gates + app/browser/visual pre-gates | `python tools/host_batch_run.py --check`, `host_webapp_gate.py --check`, `host_browser_gate.py --check`, `host_browser_app_gate.py --check`, `host_tui_gate.py --check`, `host_modal_gate.py --check`, `gfx_toolkit_test.py --host`, `host_apps_gate.py --check`, `host_app_coverage_gate.py --check`, `host_all_gates.py` (incl. `browser`/`browser_canary`, `visual`/`visual_canary`) | 21 apps, 680 host assertions PASS, 47 honest SKIPs; `host_all_gates.py` 87 gates (41 canaries, incl. `p4sync`, `os`, `power`, `audio`, `video`, `engine3d`, `lufa` and their canaries); webapp gate 19 fixtures / 1040 assertions, browser gate 18 fixtures / 1003 assertions; no serial port, no hardware sign-off |
+| 0c | v1.7 host gates + app/browser/visual pre-gates | `python tools/host_batch_run.py --check`, `host_webapp_gate.py --check`, `host_browser_gate.py --check`, `host_browser_app_gate.py --check`, `host_tui_gate.py --check`, `host_modal_gate.py --check`, `gfx_toolkit_test.py --host`, `host_apps_gate.py --check`, `host_app_coverage_gate.py --check`, `host_all_gates.py` (incl. `browser`/`browser_canary`, `visual`/`visual_canary`) | 21 apps, 680 host assertions PASS, 47 honest SKIPs; `host_all_gates.py` 94 gates (44 canaries, incl. `p4sync`, `os`, `power`, `audio`, `video`, `engine3d`, `lufa` and their canaries); webapp gate 19 fixtures / 1040 assertions, browser gate 18 fixtures / 1003 assertions; no serial port, no hardware sign-off |
 | 0d | Visual proof gates (pre-gate) | `python tools/make_web_screenshots.py --check`, `python tools/visual_proof_gate.py --check`, `python tools/visual_proof_gate.py --self-test` | DOS palette, CP437 box borders, ink bands, distinct screen signatures, red canaries all pass; host proofs only, no device capture or hardware sign-off |
 | 0e | P4Sync CLI/bridge + GUI (pre-gate) | `python tools/p4sync_gate.py --check`, `python tools/p4sync_gate.py --self-test`, `python tools/p4sync_gate.py --parity`; on Windows `dotnet build apps/p4sync_gui/P4SyncGui.sln -c Release` and `dotnet run --project apps/p4sync_gui/tests/P4SyncBridge.Tests` | 51 bridge/CLI checks + 22 red canaries + 65 parity checks; GUI build 0 warnings/0 errors, 22 console assertions; no serial port, no board, no firmware change |
 | 1 | Static checks | `python -m compileall tools apps` | no errors |
@@ -392,11 +392,11 @@ Release is ready when **all** boxes below are true:
       section updated; `bugs.md` header current.
 - [ ] Zero build warnings on both boards (firmware + `test/`).
 - [ ] Unit suite green on both boards; `test/README.md` count refreshed.
-- [ ] v1.7 host gates green: `host_all_gates.py` **87 gates, 41 canaries**
+- [ ] v1.7 host gates green: `host_all_gates.py` **94 gates, 44 canaries**
       (batch/webapp/browser/browser-app/tui/modal/gfx/apps/app-coverage/p4sync **plus** `os`, `power`,
       `audio`, `video`, `engine3d` and their canaries; 21 apps incl. the
       flagship; GUI build + 22 console assertions on Windows).
-      `green_guard.py --strict` **861 tests, 0 errors, 0 warnings**;
+      `green_guard.py --strict` **862 tests, 0 errors, 0 warnings**;
       `comment_index.py` / `breadcrumbs.py` 0 errors. All are board-free
       pre-gates, not hardware sign-off.
 - [x] **v1.6.0 historical hardware record (not v1.7 sign-off):** on-board Unity green on both
@@ -425,10 +425,9 @@ Release is ready when **all** boxes below are true:
       pass (code fix landed, one 11-frame run observed). The browser dashboard
       shot comes from `s20_website`.
 - [ ] `p4test` full sweep + `regression.py` + `boot_regression` green on both boards.
-- [ ] F27 is closed (resolved in v1.3.0; the three consecutive clean full
-      sweeps on both boards plus the dogfood soak are recorded in
-      [`bugs.md`](bugs.md)) and the genuinely deferred-hardware features are
-      verified or labelled experimental.
+- [ ] F27 is closed (three consecutive clean full sweeps on both boards plus
+      the dogfood soak recorded in [`bugs.md`](bugs.md)) and the genuinely
+      deferred-hardware features are verified or labelled experimental.
 - [ ] `make_release.py bins/c6/srczip/p4sync/manifest` produced `release/`
       artifacts (including the per-board `esp32c6_hosted_slave-<board>.bin`
       and the standalone `p4sync-windows-x64-v1.7.0.zip`) and `SHA256SUMS`

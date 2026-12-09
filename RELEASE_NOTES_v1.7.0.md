@@ -57,7 +57,7 @@ session.
 ## Verification so far (board-free)
 
 - `python tools/config_yaml_gate.py --check` / `--self-test`: PASS.
-- `python tools/green_guard.py --strict`: 861 tests, 0 errors, 0 warnings;
+- `python tools/green_guard.py --strict`: 862 tests, 0 errors, 0 warnings;
   `--self-test`: PASS (17 canaries).
 - `python tools/gfx_toolkit_test.py --host` / `--self-test`: PASS
   (rich-gfx compiled real-code harness, 59 canaries).
@@ -79,12 +79,12 @@ session.
 - `python tools/host_stubs_gate.py --check` / `--self-test`: 156 checks /
   5 canaries.
 - `python tools/host_apps_gate.py --check`: 21 apps / 680 assertions /
-  47 honest SKIPs; `host_app_coverage_gate.py --check`: 21 apps / 14 rendered
-  proofs / 7 documented non-headless.
-- \python tools/host_all_gates.py\: **87 gates, 0 failures, 41 canaries**.
+  47 honest SKIPs; `host_app_coverage_gate.py --check`: 29 launch apps + APPLIB
+  / 14 rendered proofs / 16 documented non-headless.
+- `python tools/host_all_gates.py`: **94 gates, 0 failures, 44 canaries**.
 - ESP-IDF 5.5.6: clean firmware/test builds for jc1060p470c and m5stack_tab5, host Unity 393/0/0, managed patches verified present after component-manager refresh. Three benign Kconfig warnings remain in vendored esp_hosted (choice without prompt); no project-code warnings.
-- Host Unity lane rebuilt under IDF 5.5.5 (CI uses 5.5.6): **393 tests,
-  0 failures, 0 ignored**, zero compiler warnings.
+- Host Unity lane (built and run under the local IDF install): **393 tests,
+  0 failures, 0 ignored**, zero compiler warnings. CI uses the 5.5.6 container.
 - `python tools/gallery_audit.py` + selftest, `harness/verify.py`: PASS.
 - Host gates added to CI: config YAML, green-guard, browser, browser verdict,
   JS, MCP, power-ext, USB, PIM, spreadsheet, webapp, screenshot and visual
@@ -92,7 +92,8 @@ session.
 
 ## Explicitly not claimed
 
-- No on-board Unity or `p4test` result for v1.7.0.
+- No full on-board sign-off for v1.7.0. Isolated on-board runs recorded in
+  `bugs.md` (e.g. the post-V10 Unity run on COM3) are evidence, not sign-off.
 - No live HTTPS page capture, gallery recapture, or app transcript rebaseline.
 - No hardware sign-off for the graphics or browser work.
 

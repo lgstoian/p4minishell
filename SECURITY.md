@@ -7,7 +7,7 @@ untrusted network.
 - **Version:** v1.7.0 · **License:** MIT (see [`licence.md`](licence.md))
 - Related docs: [`command.md`](command.md) (`security`, `crypt`, `httpd`,
   `pkg`), [`ABI.md`](ABI.md) (package signing), [`readme.md`](readme.md),
-  [`roadmap.md`](roadmap.md) (platform/security row).
+  [`release.md`](release.md) (release gate and provisioning).
 
 ## Threat model
 
@@ -221,9 +221,8 @@ and keep their contract; prefer `link` for anything destructive.
   jobs run, and restores Wi-Fi afterwards.
 - SoftAP is station-only except the captive portal (`wifi setup on`, open AP
   `P4MiniShell-Setup` by config, TX-capped) and **board-to-board chat** (`chat host on`, open AP `P4MiniShell-Chat` by config, TX-capped); there is no open AP by default.
-- Secure boot / flash encryption: no provisioned profile ships in v1.7.0
-  (see `roadmap.md` platform row). Enable them via your own ESP-IDF signing
-  flow if your deployment needs them.
+- Secure boot / flash encryption: no provisioned profile ships in v1.7.0.
+  Enable them via your own ESP-IDF signing flow if your deployment needs them.
 
 ## Chat transport notes
 

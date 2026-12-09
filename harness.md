@@ -47,7 +47,7 @@ $env:IDF_PATH = "C:\esp\v5.5.6\esp-idf"      # adjust to your install
 #    manager otherwise flags as an "unexpected" managed file.
 $env:IDF_COMPONENT_SUPPRESS_UNKNOWN_FILE_WARNINGS = "1"
 
-# 2. Host tools need Python 3 with:
+# 3. Host tools need Python 3 with:
 #    pyserial            - all serial drivers
 #    cryptography        - tools/pkg_sign.py, tools/pkg_test.py
 #    opencv-python (cv2) - webcam diagnostics (display_glitch_watch, led_watch)
@@ -100,7 +100,7 @@ python tools/host_webapp_gate.py --check   # v1.7: shared DOM/CSS render path
 python tools/host_browser_gate.py --check  # real renderer: 18 fixtures / 1003 assertions / 27 static wiring
 python tools/host_browser_app_gate.py --check # browser app scene + 15 wiring checks
 python tools/host_apps_gate.py --check     # 21 apps, 680 host assertions, 47 honest SKIPs
-python tools/host_app_coverage_gate.py --check # 21 apps / 14 rendered proofs / 7 documented non-headless
+python tools/host_app_coverage_gate.py --check # 29 launch apps + APPLIB / 14 rendered proofs / 16 documented non-headless
 python tools/make_web_screenshots.py --check  # DOS web proof PNGs (host render)
 python tools/visual_proof_gate.py --check     # palette, box borders, ink bands, signatures
 python tools/visual_proof_gate.py --self-test # red canaries (no board)
@@ -135,7 +135,7 @@ fixtures (the ESP32 wiki proof, four DOS pages and ten common-webpage pages): 10
 exact baselines captured from that renderer, plus 27 labelled STATIC wiring
 checks; `--self-test` runs 111 red canaries. It proves no device behaviour:
 live HTTPS, the full 2000-row page, real LVGL input and glass taps remain
-DEVICE-ONLY. `host_all_gates.py` now runs **87 gates / 41 canaries** (the new gate ids are
+DEVICE-ONLY. `host_all_gates.py` now runs **94 gates / 44 canaries** (the new gate ids are
 `os`, `power`, `audio`, `video` and `engine3d` plus their `*_canary` ids,
 alongside `batch`, `browser`, `visual` and `p4sync`/`p4sync_canary`). A pass is
 a board-free pre-gate only, never hardware sign-off (§0).
@@ -150,7 +150,7 @@ blue blobs (reusing `p4test.theme_guard.scan_bmp`) and no empty-box glyph runs,
 plus a distinct per-screen signature so no two pages/apps share a proof and a
 byte-exact `docs/assets/web/` mirror of each web page.
 `--update` rewrites the signature manifest; a missing or stale signature makes
-`--check` red. The checked set is the four DOS pages under `screenshots/web/`
+`--check` red. The checked set is all twelve DOS pages under `screenshots/web/`
 plus `docs/assets/web-features.png` and `docs/assets/webapp-forms.png`.
 `--self-test` runs nine in-memory canaries — blank frame, default-blue/shell
 chrome, wrong palette, broken border, tofu glyph cells, a transcript-marker
@@ -339,7 +339,7 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   faked. `tools/host_app_coverage_gate.py --check` is the coverage gate: for
   every gated app it asserts a `tools/suites/*.py` driver, a dynamic dogfood
   path, a rendered proof or an explicit `NON_HEADLESS` reason, and a
-  `docs/apps.md` entry (21 apps / 14 rendered proofs / 7 documented non-headless,
+  `docs/apps.md` entry (29 launch apps + APPLIB / 14 rendered proofs / 16 documented non-headless,
   7 canaries). The app identity/uniqueness
   gates (`gallery_audit.py` + `gallery_audit_selftest.py`) remain static
   pre-gates; a host-generated app proof is labelled as such in `docs/apps.md`
@@ -358,7 +358,7 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   firmware/host parity checks. Both are wired
   into `host_all_gates.py` (`p4sync`/`p4sync_canary`) and into the `host-unit`
   CI job; neither opens a port or needs a board. The Windows WPF GUI in
-  `apps/p4sync_gui/` is only a JSON client of the bridge (9 pages, SDFX
+  `apps/p4sync_gui/` is only a JSON client of the bridge (11 pages, SDFX
   push/pull, PNG screenshot preview with SHA-256/size proof, PIM/full-image
   stale-manifest recovery, credentials in Windows Credential Manager); its
   `dotnet build` + console tests run in a separate `windows-latest` CI job
@@ -403,7 +403,7 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
 ## 3. Layer 1 — on-target unit tests (Unity)
 
 Pure/headless logic runs on the P4 in `test/` (Unity; the static case count is
-**861** in the current tree - the v1.4.3 browser-cache, grid-resolve and
+**862** in the current tree - the v1.4.3 browser-cache, grid-resolve and
 interactive-`for` cases, the `trap` cases in `test/main/test_trap.c`, and the
 v1.6 native-payload/loader, gfx toolkit, TUI frame/widget, modal, HTML/CSS/JS
 and batch-expression cases - refresh the hardware count with `tools/unit_run.py`;
@@ -588,10 +588,11 @@ model screenshot looked right. Use the panel view:
 - `screenshot /panel <file.bmp>` reads the MIPI-DSI frame buffer (the memory
   the panel is scanning). It is native-oriented (rotated on the Tab5) and is
   meant for analysis, not for docs.
-- `s22_canvas` presents two colour-coded frames and asserts, from the panel
-  captures, that each present landed and the second replaced the first (no
-  stale sprite). That is the check that catches a broken dirty-rectangle
-  present.
+- `s22_canvas` is the HTML5 canvas/CSS acceptance suite (see the suite table
+  above): it asserts the canvas bitmap and CSS backgrounds reached the TUI grid
+  from a real page render, plus a BMP capture and no panic. Present-level
+  diagnostics live in the `screenshot /panel` path and the gfx/TUI frame
+  counters, not in s22.
 - Panic backtraces in a suite failure are symbolized automatically from
   `build/` (COM3) or `build-tab5/` (COM6) via `p4test/panic_symbols.py`.
 

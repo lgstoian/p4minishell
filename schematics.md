@@ -235,7 +235,8 @@ hardware by comparing amp-on vs amp-off mic levels.
 ### 3.4 Display timing (ST7123/ST7121, native portrait)
 Native 720x1280, **rotation 90** (logical 1280x720). PCLK 70 MHz, HSYNC 1360,
 HBP 40, HFP 40, VSYNC 730, VBP 8, VFP 220. 2 DSI lanes, 1000 Mbps.
-Refresh ~70 Hz (not dynamically changeable). Draw buffer `width*50` = 36000 B,
+Refresh ~70 Hz (not dynamically changeable). Draw buffer `width*100` total
+(2 x 36000 B, double-buffered),
 single-buffered, DMA + PSRAM. Panel auto-detected (probe TDDI at I2C 0x55);
 `BOARD_CFG_LCD_FORCE_VERSION` can pin a revision. Screen driver changed
 ST7123 → **ST7121** in units after 2026-04-28.

@@ -626,7 +626,7 @@ void gfx_surface_blit_scaled_smooth(gfx_surface_t *dst, const gfx_surface_t *src
                                     bool use_transparent, uint16_t transparent);
 
 /*
- * Mode 13h-style indexed canvas (v1.7.1, additive).
+ * Mode 13h-style indexed canvas (v1.7.0, additive).
  *
  * Geometry/palette limits come from p4minishell_config.h. The fallbacks keep
  * this leaf compilable against older host stubs of that header; the real

@@ -102,7 +102,7 @@ Notes:
 - After capturing, reference the image from the docs, e.g. in `readme.md`:
 
 ```markdown
-![Shell idle](docs/assets/shell-idle.png)
+![Shell idle](shell-idle.png)
 ```
 
 ## Linking rule

@@ -679,7 +679,7 @@ Historical fixed findings and quirks below remain for the record.
   couples weakly into the onboard mics in some acoustics, so the audit
   defaults to 880 Hz.
 
-### F27. Transient crash in long mixed sweeps — **RESOLVED (v1.3.0)**
+### F27. Transient crash in long mixed sweeps — **REOPENED (recurrence 2026-11-03; exit gate open)**
 
 - **Resolution (2026-09-30, v1.3.0 hardware pass):** two deterministic faults
   were found and fixed, and they account for the F27 class:

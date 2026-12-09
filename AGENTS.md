@@ -104,7 +104,7 @@ gates — `tools/config_yaml_gate.py --check/--self-test`,
 `tools/host_tui_gate.py --check`, `tools/host_modal_gate.py --check`,
 `tools/gfx_toolkit_test.py --host`, `tools/indexed_proof_gate.py --check/--self-test`
 (320x200x256 canvas proofs), `tools/host_apps_gate.py --check`,
-`tools/host_app_coverage_gate.py --check` (21 apps / 14 rendered proofs / 7 documented non-headless),
+`tools/host_app_coverage_gate.py --check` (29 launch apps + APPLIB / 14 rendered proofs / 16 documented non-headless),
 `tools/host_js_gate.py --check` (real QuickJS), `tools/host_mcp_gate.py --check`,
 `tools/host_power_ext_gate.py --check`, `tools/host_usb_gate.py --check`,
 `tools/host_pim_gate.py --check`, `tools/host_spreadsheet_gate.py --check`

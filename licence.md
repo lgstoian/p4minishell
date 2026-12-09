@@ -84,8 +84,20 @@ below lists the components that ship in this repository and their licenses.
 | `espressif__esp_lcd_touch` | Apache License 2.0 |
 | `espressif__esp_lcd_touch_gt911` | Apache License 2.0 |
 | `espressif__cmake_utilities` | Apache License 2.0 |
+| `espressif__esp_cam_sensor` | Apache License 2.0 |
+| `espressif__esp_h264` | Apache License 2.0 |
+| `espressif__esp_io_expander` | Apache License 2.0 |
+| `espressif__esp_io_expander_pi4ioe5v6408` | Apache License 2.0 |
+| `espressif__esp_ipa` | ESPRESSIF MIT License |
+| `espressif__esp_lcd_st7123` | Apache License 2.0 |
+| `espressif__esp_lcd_touch_st7123` | Apache License 2.0 |
+| `espressif__esp_sccb_intf` | Apache License 2.0 |
+| `espressif__esp_video` | ESPRESSIF MIT License |
+| `espressif__expat` | MIT License (Expat) |
+| `espressif__usb_host_uvc` | Apache License 2.0 |
+| `espressif__zlib` | zlib License |
 | `lvgl__lvgl` | MIT License |
-| `espressif__esp_hosted/common/protobuf-c` | BSD-style license (protobuf-c project) |
+| `espressif__esp_hosted/common/serializers/third_party/msg_codec/protobuf-c` | BSD-style license (protobuf-c project) |
 
 `components/imgdec/` decodes PNG with **LodePNG** and JPEG with **TJpgDec** —
 both ship inside the vendored `lvgl__lvgl` component (`src/libs/lodepng`,

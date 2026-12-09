@@ -34,7 +34,7 @@ device - the live Wikipedia article is fetched and rendered whole. The showcase 
 Two evidence-backed views of the same DOM/CSS engine: a deterministic **host
 proof** of the saved ESP32 article fixture, and an **archived live board
 capture** of the real HTTPS article from the v1.4.4 hardware campaign. The
-host image is **not a device capture**; the live image is **not a new v1.6.0
+host image is **not a device capture**; the live image is **not a new v1.7.0
 hardware result** — board recapture for this cycle is still pending. Full
 tutorial: [`web.md`](web.md).
 
@@ -136,11 +136,12 @@ python tools/host_browser_gate.py --self-test # 111 red canaries, no board
 
 These gates open no serial port and are **pre-gates only** — never hardware
 sign-off (`harness.md` §0 and §2.2). On a board, `webapp open
-sd:/WEB/INDEX.HTML` (or `launch WEBAPP`) renders the shipped showcase page
+sd:/WEB/INDEX.HTML` renders the shipped showcase page
 through the same engine; `webapp event`/`webapp tick` drive JS handlers/timers.
 
-All other screenshots are captured live from the device over USB serial
-(`python tools/capture_docs.py <COM_PORT>`); the full set is in
+All other app screenshots are captured live from the device over USB serial
+(`python tools/capture_docs.py <COM_PORT>`; the P4Sync GUI captures are mock-mode
+and the `apps-proof/` set is host-generated); the full set is in
 [`docs/assets/`](docs/assets/README.md), and every visual app has a captured main screen in the
 [`app gallery`](docs/apps.md); headless services and one-shot transcript emitters
 are verified by markers instead. `screenshots/` is git-ignored scratch except
@@ -184,13 +185,12 @@ background jobs, and a C app ABI included.
 
 ## Current state (v1.7.0)
 
-v1.7.0 is the current **board-free release candidate**: it has not been tested
-on hardware, and this cycle's gates are host-only (see
-[`harness.md`](harness.md) §2.2). It is an **additive expansion** over v1.6.0: a
-single signed-native-payload loader path, gfx AA/gradient/atlas/composite, a
-double-buffered TUI with widgets/focus/layout/scroll, modal picker/progress/
-form/session-stack surfaces, batch `func`/`for /K`/`trap /on`, richer HTML5/CSS/
-JS, and host gates for batch/webapp/gfx/tui/modal. The first public release was v1.0.0
+v1.7.0 is the current **board-free release candidate**: no full hardware
+sign-off is claimed for it, and this cycle's gates are host/static (see
+[`harness.md`](harness.md) §2.2). It is an **additive expansion** over v1.6.0:
+browser transport honesty and DOM/CSS fidelity, PIM completion, the SHEET/CALC
+apps, the Mode 13h indexed canvas, the QuickJS host tier, richer graphics on the
+one raster path, and the MCP/power/USB hardening. The first public release was v1.0.0
 (2026-09-18). Earlier firmware was hardware-verified on the
 ESP32-P4 Function EV Board (JC1060P470C, JD9165 panel, GT911 touch, SD card)
 and on the M5Stack Tab5 (ILI9881C/ST7123 720x1280 DSI, ES8388 audio, hosted C6
@@ -264,13 +264,13 @@ host gates are wired into CI for this candidate. See
   networking seam; extended power-wake and USB MSC host checks are board-free,
   with physical USB attach an explicit SKIP. CAS/ZIP/math stubs are implemented
   or report an honest "not implemented".
-- **Verification.** `tools/host_all_gates.py` runs **87 gates / 41 canaries**;
-  `green_guard.py --strict` reports **861 tests, 0 errors, 0 warnings**; the host
+- **Verification.** `tools/host_all_gates.py` runs **94 gates / 44 canaries**;
+  `green_guard.py --strict` reports **862 tests, 0 errors, 0 warnings**; the host
   Unity lane has **393 cases**; the app proof gate covers **21 apps / 680 host
   assertions / 47 honest SKIPs**. All are board-free pre-gates; no hardware
   sign-off is claimed.
 
-**Visual redesign (in progress, board-free).** Alongside v1.6.0, the reference
+**Visual redesign (in progress, board-free).** Alongside the v1.7.0 expansion, the reference
 apps are being redrawn as distinct DOS dashboards (boxed panels, status bars,
 ASCII/CP437 charts, one flagship showcase), and the HTML fixtures above are
 rendered into DOS-style browser screenshots. These are host-generated proofs
@@ -365,7 +365,7 @@ section and the [app gallery](docs/apps.md).
   document templates (`sd:/TEMPLATES/`, push with
   `python apps/push_templates.py <COM_PORT>`), proportional/serif *reading*
   typography for `view`/preview (vendored `DejaVuSerif`, push with
-  `python push_fonts.py <COM_PORT>`), offline spelling underlines from an SD
+  `python apps/push_fonts.py <COM_PORT>`), offline spelling underlines from an SD
   wordlist (`sd:/DICTS/`, push the `apps/dicts/` sample with
   `python apps/push_dicts.py <COM_PORT>`), a learnable user dictionary
   (`spell learn`, editor `AddWord` key), dirty-buffer autosave with `recover`,
@@ -482,7 +482,7 @@ reference. `about` prints the build identity and license.
 | `PKGS/<APP>/` | Installable package bundles for `pkg install` |
 | `DBS/` | `db` record stores (`DBS/<name>.DB/`) |
 | `ALARMS/` | Persisted alarms and calendar events |
-| `FONTS/` | Optional SD TrueType fonts (`font set`); the vendored reading serif (`DejaVuSerif`) is pushed by `push_fonts.py` and auto-selected for `view`/preview |
+| `FONTS/` | Optional SD TrueType fonts (`font set`); the vendored reading serif (`DejaVuSerif`) is pushed by `apps/push_fonts.py` and auto-selected for `view`/preview |
 | `TEMPLATES/` | Writerdeck new-file seeds (`edit <file> /template <name>`); pushed by `apps/push_templates.py` |
 | `DICTS/` | Writerdeck spell wordlists (`<name>.words`, default `en`); the `apps/dicts/` sample is pushed by `apps/push_dicts.py`; without one `Spell` stays off |
 | `WIFI.KNOWN` | Saved Wi-Fi networks |
@@ -503,7 +503,7 @@ python apps/companion/push_sd.py <COM_PORT>   # the Companion app
 python apps/push_apps.py <COM_PORT>           # tcmd/snake/elite/adventure/...
 python apps/push_assets.py <COM_PORT>         # demo BMP sprites + manifests
 python apps/push_pkgs.py <COM_PORT>           # build + push PKGS/ bundles
-python push_fonts.py <COM_PORT>               # optional SD fonts (incl. the reading serif)
+python apps/push_fonts.py <COM_PORT>          # optional SD fonts (incl. the reading serif)
 python apps/push_templates.py <COM_PORT>      # writerdeck document templates -> sd:/TEMPLATES/
 python apps/push_dicts.py <COM_PORT>          # writerdeck spell wordlists -> sd:/DICTS/
 ```
@@ -891,7 +891,7 @@ of truth is `sdkconfig.defaults`). Adding a board is documented in
   `python tools/host_tui_gate.py --check`,
   `python tools/host_modal_gate.py --check`, `python tools/gfx_toolkit_test.py
   --host`, `python tools/host_apps_gate.py --check` (21 apps, consolidated),
-  `python tools/host_app_coverage_gate.py --check` (21 apps / 14 rendered proofs),
+  `python tools/host_app_coverage_gate.py --check` (29 launch apps + APPLIB / 14 rendered proofs),
   `python tools/p4sync_gate.py --check` / `--self-test` (51 checks, 22 canaries;
   the Windows GUI build/tests run on a `windows-latest` job),
   the new v1.6.0 subsystem gates `python tools/host_os_gate.py --check`,
@@ -901,7 +901,7 @@ of truth is `sdkconfig.defaults`). Adding a board is documented in
   `gallery_audit.py`, `gallery_audit_selftest.py`) and the visual proof gates
   (`python tools/make_web_screenshots.py --check`,
   `python tools/visual_proof_gate.py --check` / `--self-test`).
-  `python tools/host_all_gates.py` runs 87 gates / 41 canaries; a pass is never
+  `python tools/host_all_gates.py` runs 94 gates / 44 canaries; a pass is never
   hardware sign-off (`harness.md` §0/§2.2); the app transcript goldens await a
   board rebaseline.
 

@@ -12,7 +12,7 @@ the one DOM/CSS/canvas engine.
 > the real firmware render path: no board, no network, no hardware sign-off. A
 > **live board proof** is a panel capture taken on a device over USB serial.
 > The live capture linked below is an **archived v1.4.4 campaign capture**; it
-> is not a new v1.6.0 board result. The v1.6 DOS-redesign live recapture is
+> is not a new v1.7.0 board result. The v1.7 DOS-redesign live recapture is
 > still pending (`harness.md` §0/§2.2).
 
 ## Wikipedia in our browser
@@ -27,7 +27,7 @@ fetch and not the full page the device can hold in PSRAM:
 `https://en.wikipedia.org/wiki/ESP32` fetched over HTTPS on the device, with
 the browser address bar, status header and on-screen input row visible. The
 capture predates the v1.6 DOS-redesign markers; it is evidence of an earlier
-hardware campaign, **not** v1.6.0 sign-off. The matching `tui dump` transcript
+hardware campaign, **not** v1.7.0 sign-off. The matching `tui dump` transcript
 is [`wikipedia_live.txt`](docs/assets/proof/wikipedia_live.txt).
 
 ![Live on-device Wikipedia render from the v1.4.4 campaign](docs/assets/proof/wikipedia_live.png)
@@ -427,7 +427,7 @@ size-cap degradation is not accepted), and stages
 A skipped live leg **fails** the suite. `tools/publish_proof.py` is the only
 publish path into `docs/assets/proof/`. The committed
 [`docs/assets/proof/wikipedia_live.png`](docs/assets/proof/wikipedia_live.png)
-is the archived v1.4.4 result; a v1.6.0 recapture is pending. See
+is the archived v1.4.4 result; a v1.7.0 recapture is pending. See
 [`harness.md`](harness.md) "Live-browser proof (hard gate)" and
 [`docs/assets/README.md`](docs/assets/README.md).
 

@@ -177,7 +177,7 @@ Verification (Windows, no board): `py_compile` clean; gate `--check` **51 PASS**
 host registry); `p4sync_release_gate.py --self-test` **5 PASS**; CLI mock smoke
 for `status`, `shell`, `screenshot`,
 `full-image` (plus `shot` alias) all exit 0 with one JSON object; failed
-`verify` exits 1; `green_guard --strict` reports **861 unity tests, 0 errors,
+`verify` exits 1; `green_guard --strict` reports **862 unity tests, 0 errors,
 0 warnings**. Exact commands are in `README.md` §4.
 
 Remaining limitations: no board was accessed, so real BMPX/PIMX/SDFX parity and

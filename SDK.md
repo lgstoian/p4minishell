@@ -209,7 +209,8 @@ closes. The pieces an app needs:
    tools use.
 
 Built-in surfaces in `components/modal/modal_surf.c` — `dialog`, `list`, `ask`,
-`browse`/`filebrowser`, `view`, and `hexview` (6 surfaces) — are exposed as
+`browse`/`filebrowser`, `view`, and `hexview` (the original six; the runtime now
+hosts twelve ready-made surfaces plus the editor) — are exposed as
 batch commands and demonstrate the contract. A third-party `.app` can register
 its own `modal_surface_t` instead of duplicating the session/input plumbing.
 
@@ -954,7 +955,7 @@ process model"):
 | argv | `%0` = script name, `%1`..`%9` = caller arguments, `%*` = everything from `%1`. `call`/`call :label`/`gosub :label` push a fresh frame; `shift` slides it. |
 | cwd | RAM-only current working directory owned by `components/storage/` (`storage_set_cwd()` / `shell_get_cwd()`); relative paths resolve against it at run time. |
 | PATH | RAM-only `PATH` environment variable (default `sd:/`); `shell_resolve_batch_path()` tries the literal name, `name.bat`, then each `;`-separated PATH entry with both forms. |
-| environment | The 64-slot RAM table is session-global; `set`/`set /a`/`set /p`/`calc` mutate it, `call` hands it to the callee, `setlocal`/`endlocal` snapshot/restore it (a scope left open is unwound when its frame returns). |
+| environment | The class-tagged RAM pool (64 globals + 32 frame-locals + 256 array + 64 map slots) is session-global; `set`/`set /a`/`set /p`/`calc` mutate it, `call` hands it to the callee, `setlocal`/`endlocal` snapshot/restore it (a scope left open is unwound when its frame returns). A `start`ed job writes a private overlay instead. |
 | errorlevel | `batch_get_errorlevel()` / `batch_set_errorlevel()`, read by `if errorlevel N` and `&&`/`||`. |
 
 There is no process isolation: the file shares the worker task, the
@@ -1032,9 +1033,10 @@ step. Host-side rules that make a file behave correctly on the firmware:
   written carefully — a lone `&`/`|` splits the chain/pipeline before the
   command runs, so arithmetic `set /a` and `calc` expressions using those
   operators must be quoted.
-- **Environment hygiene.** Variables are capped at `P4_CONFIG_ENV_VAR_MAX`
-  (64) with names `[A-Za-z0-9_\[\]]` (upper-cased; `NAME[i]` indexed arrays
-  are ordinary slots); a `setlocal` block that creates variables should
+- **Environment hygiene.** Variables draw from the class-tagged pool
+  (`P4_CONFIG_ENV_VAR_MAX` global slots plus separate frame-local, array and
+  map classes) with names `[A-Za-z0-9_\[\]]` (upper-cased; `NAME[i]` indexed
+  arrays are ordinary slots); a `setlocal` block that creates variables should
   close with `endlocal` so the 64-slot table is not exhausted by long
   scripts. Game loops use `for /L`, `while`, and `gfx blitmany` — see the
   single-file authoring spec [`batch.md`](batch.md).
@@ -1142,11 +1144,19 @@ static void shell_input_line_event_cb(lv_event_t *event)
     }
 
     if (code == LV_EVENT_READY) {
-        char command[P4_CONFIG_COMMAND_BYTES];
-        char transcript_command[P4_CONFIG_COMMAND_BYTES];
+        /* Command-sized buffers are NEVER stack locals on this path (the
+         * batch pipeline re-enters here recursively). Heap-allocate and free
+         * on every exit path. */
+        char *command = malloc(P4_CONFIG_COMMAND_BYTES);
+        char *transcript_command = malloc(P4_CONFIG_COMMAND_BYTES);
 
-        shell_extract_input_text(command, sizeof(command));
-        shell_format_command_for_transcript(command, transcript_command, sizeof(transcript_command));
+        if (command == NULL || transcript_command == NULL) {
+            free(command);
+            free(transcript_command);
+            return;
+        }
+        shell_extract_input_text(command, P4_CONFIG_COMMAND_BYTES);
+        shell_format_command_for_transcript(command, transcript_command, P4_CONFIG_COMMAND_BYTES);
         shell_transcript_appendf("%s%s\n", P4_CONFIG_SHELL_PROMPT, transcript_command);
 
         if (shell_command_should_store_history(command)) {
@@ -1155,8 +1165,11 @@ static void shell_input_line_event_cb(lv_event_t *event)
         shell_reset_history_cursor();
         shell_input_line_reset();
 
-        /* Async so heavy commands never run on the LVGL callback stack. */
+        /* Async so heavy commands never run on the LVGL callback stack; it
+         * copies the line into its own queue slot. */
         shell_execute_command_async(command);
+        free(command);
+        free(transcript_command);
 
         /* Jump to the output of the submitted command even when the user was
          * reading earlier history. Use shell_history_transcript_scroll_to_end()
@@ -1213,7 +1226,7 @@ static void shell_input_line_event_cb(lv_event_t *event)
 - `display_get_lvgl_handle()` is available if direct LVGL access is needed (e.g., for `lv_display_get_vertical_resolution()`).
 - `display_get_info()` provides comprehensive diagnostics for `sysinfo` output.
 - Thread safety: all display manager state is protected by critical sections; safe to call from any task context.
-- Dynamic refresh rate change is noted as not supported on the current JD9165 panel (fixed 80 MHz pixel clock).
+- Dynamic refresh-rate changes are not supported on the current JD9165 panel (fixed 80 MHz pixel clock); the setter was removed in v1.7.0 rather than left as a stub (bugs.md C5).
 - The display manager does NOT own LVGL widgets or UI layout — that remains the shell's responsibility.
 
 ## Header integration notes

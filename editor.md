@@ -265,8 +265,8 @@ window, so opening a big file stays responsive. Above the snapshot threshold
 undo is unavailable for the session (editing a large file would otherwise copy
 the whole document per keystroke); the byte budget bounds undo memory.
 
-Since v1.4.1 the SD bounce buffer falls back from 4 KB to 512/256/128-byte
-internal DMA blocks when the pool is fragmented; if even 128 bytes do not fit
+Since v1.4.1 the SD bounce buffer falls back from 4 KB to 512/256/128/32-byte
+internal DMA blocks when the pool is fragmented; if even 32 bytes do not fit
 the load fails gracefully (no LVGL/timer corruption). The blink timer is
 persistent (created once, paused on close), and every worker/serial
 `lv_async_call` is issued under the recursive LVGL port lock, so editor
@@ -306,8 +306,9 @@ modal runtime in `components/modal/`; input routes through the generic
 `modal_handle_usb_key`, `modal_handle_serial_line`), the same ops-table
 pattern used by `dialog`, `list`, and `ask`.
 
-> **Note:** `edit` is one of six `modal_surface_t` surfaces on the shared
-> runtime (`dialog`, `list`, `ask`, `browse`/`filebrowser`, `view`, `hexview`).
+> **Note:** `edit` is one of the surfaces on the shared modal runtime, alongside
+> the 12 ready-made ones (`dialog`, `list`, `ask`, `browse`/`filebrowser`,
+> `view`, `hexview`, `image`, `form`, `form-ex`, `picker`, `progress`, `html`).
 > The TUI cell buffer (`components/tui/`) and the `gfx` RGB565 canvas are
 > separate surfaces reached through the `draw`/`gfx` batch verbs; all render
 > into the live transcript region (80x25) via

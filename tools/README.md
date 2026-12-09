@@ -167,7 +167,7 @@ These are the host-side systems behind [`AGENTS.md`](../AGENTS.md),
   58 assertions over the Q16 math and one `gfx_surface` raster path;
   `--self-test` runs 16 red canaries. Gate ids `engine3d`/`engine3d_canary`.
 
-`python tools/host_all_gates.py` now runs **87 gates / 41 canaries**; a pass is
+`python tools/host_all_gates.py` now runs **94 gates / 44 canaries**; a pass is
 a board-free pre-gate only, never hardware sign-off (`harness.md` §0/§2.2).
 
 The p4test runner also treats a zero-assertion `Checklist`/`SuiteResult` as a
@@ -450,8 +450,8 @@ holder per port.
 - `host_app_coverage_gate.py` — the coverage gate for the consolidated app
   suite: for every app in `host_apps_gate.py` it asserts a `tools/suites/*.py`
   driver, a dynamic dogfood path (`launch /list`), a rendered proof or an
-  explicit `NON_HEADLESS` reason, and a `docs/apps.md` entry (21 apps / 14
-  rendered proofs / 7 documented non-headless, 7 canaries). Board-free
+  explicit `NON_HEADLESS` reason, and a `docs/apps.md` entry (29 launch apps +
+  APPLIB / 14 rendered proofs / 16 documented non-headless, 12 canaries). Board-free
   pre-gate only.
 - `host_browser_app_gate.py` — the browser app scene plus 15 static wiring
   checks (9 canaries); board-free pre-gate only.

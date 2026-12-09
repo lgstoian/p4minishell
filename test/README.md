@@ -12,7 +12,7 @@ Last recorded hardware baseline (v1.4.3): **699 tests, 0 failures, 2 ignored**
 on COM3 and COM6 (before the new trap/native-payload cases). The host lane has
 **393 generated cases** awaiting its next green run; the previously recorded
 285/285 run predates the interpreter-in-host expansion. The current static
-case count is **861** (what `tools/green_guard.py` sees in
+case count is **862** (what `tools/green_guard.py` sees in
 `test/main/test_*.c`: `RUN_TEST` registrations + self-registering `TEST_CASE`s,
 including the v1.6 native-payload/loader, gfx toolkit, TUI frame/widget, modal
 and HTML/JS cases), and the generated host runner expects **393** cases
@@ -203,7 +203,7 @@ serial port:
 - `tools/host_app_coverage_gate.py --check` is the coverage gate: for every
   gated app it asserts a `tools/suites/*.py` driver, a dynamic dogfood path, a
   rendered proof or an explicit `NON_HEADLESS` reason, and a `docs/apps.md`
-  entry (21 apps / 14 rendered proofs / 7 documented non-headless, 7 canaries).
+  entry (29 launch apps + APPLIB / 14 rendered proofs / 16 documented non-headless, 7 canaries).
 - `tools/make_native_payload.py check|selftest` verifies the signed test
   envelope in `tools/host/fixtures/native/` with a throwaway key; no bytes are
   mapped or executed, and the key is never installed on a board.
@@ -238,7 +238,7 @@ serial port:
   saved fixture, not live HTTPS or the 2000-row device page. Live input and
   glass taps remain DEVICE-ONLY. `tools/host_browser_app_gate.py --check` adds
   the browser app scene + 15 wiring checks (9 canaries).
-  `python tools/host_all_gates.py` now reports **87 gates, 41 canaries**
+  `python tools/host_all_gates.py` now reports **94 gates, 44 canaries**
   (`browser`/`browser_canary`, `browser_app`, `visual`/`visual_canary`,
   `p4sync`/`p4sync_canary` and the new `os`/`power`/`audio`/`video`/
   `engine3d` gates plus their canaries included).
@@ -260,7 +260,7 @@ gate does (`release.md`). See `docs/comment-tags.md` for the header tags and
 The committed `test/sdkconfig` is a generated file; if a test knob (e.g.
 `CONFIG_LV_FONT_UNSCII_16`) silently reverts, re-check `test/sdkconfig.defaults`
 and regenerate (see `bugs.md` M42). The unit image uses a custom partition
-table (`test/partitions.csv`, 2 MB app) because the suite links every component
+table (`test/partitions.csv`, 3 MB app) because the suite links every component
 and the default 1 MB single-app partition ran out of room.
 
 ## Coverage notes

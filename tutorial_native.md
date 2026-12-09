@@ -82,7 +82,7 @@ void native_apps_register(void)
 }
 ```
 
-`native_apps_register()` is called from `command_init()` (see
+`native_apps_register()` is called from `app_main()` in `main/main.c` (see
 `main/main.c` / `main/native_apps.c`). Add your registration there (or in a new
 `*_register()` function called alongside it).
 

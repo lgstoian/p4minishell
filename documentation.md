@@ -367,7 +367,7 @@ Every hook is NULL-checked before use, so a missing module simply skips that sta
 
 ### Application Layer (main/main.c)
 
-Intentionally thin (~400 lines). It owns only:
+Intentionally thin (~980 lines). It owns only:
 
 - **Boot sequencing**: `shell_init()`, `command_init()`, `display_init()`, UART console,
   UI construction, then the c6ota, networking, usb, and clock modules
@@ -386,7 +386,7 @@ local functions.
 
 Owns the shell's runtime surface and output plumbing:
 
-**File layout.** The component is five translation units, split so the pure
+**File layout.** The component is seven translation units, split so the pure
 logic can run without a board (`harness.md` §2.2):
 
 - `shell.c` — the view and console: LVGL transcript label, click regions,
@@ -404,6 +404,8 @@ logic can run without a board (`harness.md` §2.2):
 - `shell_log.c` — the debug-log ring, the warning counter and
   `shell_record_{error,warning,info}f`. It schedules transcript output through
   the model's optional `on_schedule` sink, so it needs no LVGL either.
+- `shell_debug.c` — the structured debug-event ring and its formatters.
+- `locale.c` — locale-aware date/time/number formatting.
 
 Objects crossing a seam are defined once and declared in
 `shell_core_internal.h` / `shell_transcript_internal.h`; neither internal
@@ -414,8 +416,8 @@ header is part of the public API (`shell.h` is unchanged).
   (`s_transcript_len`/`s_transcript_ansi_len`) and a scrollback **epoch** (bumped whenever the
   buffer head moves: reset/trim/truncation), so no `strlen` scan is needed per line and the
   render detects truncation in O(1); the
-  memory-pressure guard trims the oldest scrollback (keeping the newest three quarters) and a
-  `[history truncated]` / `[history trimmed under memory pressure]` marker is inserted. New output
+  memory-pressure guard trims the oldest scrollback silently (keeping the newest three
+  quarters; the on-screen marker was removed in v1.4.1). New output
   auto-follows the view only while it is
   near the bottom (`P4_CONFIG_TRANSCRIPT_SCROLL_FOLLOW_PX`); submitting a command forces a
   jump to the newest output so the user always sees the result of what they ran.
@@ -1024,7 +1026,7 @@ filesystem or the batch language:
 - **Heap-backed line buffers**: the expansion and chain buffers are heap-allocated because this
   function sits on the batch recursion path — a batch file re-enters the pipeline for every
   line, and stack buffers here would overflow the worker task at nesting depth.
-- **Dispatcher**: `shell_execute_command_core()` — 156 distinct `argv[0]` spellings (aliases included) with family routing
+- **Dispatcher**: `shell_execute_command_core()` — 273 distinct `argv[0]` spellings (aliases included) with family routing
   (wifi, bluetooth, usb, c6ota, sd) that receive the original unsplit command text
 - **Serial file transfer** (`receive` / `send`, plus the `screenshot` stream)
   and **serial PIM sync** (`pim get` / `pim put`):
@@ -1139,7 +1141,7 @@ Central display controller owning all display hardware state and operations:
 
 - **Rotation control**: 0/90/180/270 degree rotation with automatic GT911 touch remapping
 - **Resolution queries**: Native panel resolution (1024x600) and current effective resolution (accounting for rotation)
-- **Refresh rate**: Query current refresh rate (~60 Hz from panel timing); dynamic rate change API exists but is noted as not supported on JD9165 panel
+- **Refresh rate**: Query current refresh rate (~60 Hz from panel timing); dynamic rate changes are not supported on the JD9165 panel (the setter was removed in v1.7.0, bugs.md C5)
 - **Backlight brightness**: 0-100% PWM brightness control through BSP LEDC path
 - **Power management**: Display on/sleep/off power state transitions with backlight control
 - **Idle display-off** (`power idle` + CONFIG.SYS `DISPLAY_TIMEOUT=`): the backlight turns
@@ -1580,7 +1582,8 @@ Owns the full ESP32-C6 firmware update workflow:
 Shared session loop and input-routing layer for every native modal surface
 that takes over the shell display area. The editor was the first surface;
 `dialog`, `list`, `ask`, `browse`/`filebrowser`, `view`, and `hexview` are
-built on the same runtime (v0.35.0: 6 surfaces).
+built on the same runtime (v0.35.0: 6 surfaces; now 12 ready-made surfaces
+plus the editor).
 
 - **`modal.c`** owns the active surface pointer, the event group used for
   open/service/close handoffs, and the USB/serial input dispatch. Only one
