@@ -249,7 +249,9 @@ bool editor_spell_user_remove(const char *norm)
     if (pool == NULL) {
         return false;
     }
-    kept = p4heap_alloc_psram(got + 1);
+    /* The rewrite adds one '\n' per surviving line, so the output can be one
+     * byte longer than the input, plus the terminator. */
+    kept = p4heap_alloc_psram(got + 2);
     if (kept == NULL) {
         heap_caps_free(pool);
         return false;

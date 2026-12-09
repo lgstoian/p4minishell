@@ -14,9 +14,10 @@
  *
  * Fixed-capacity storage is allocated once, lazily, from PSRAM (internal RAM
  * as a fallback) rather than BSS, keeping the scarce boot-time internal RAM
- * free. ISR-safe via critical sections. Topic matching is exact string
- * compare. Subscribers get a small queue; events are dropped (oldest first)
- * when a subscriber's queue is full.
+ * free. Task-context only: the critical sections are the task variants, not
+ * the ISR ones, and the pools are lazily heap-allocated. Topic matching is
+ * exact string compare. Subscribers get a small queue; events are dropped
+ * (oldest first) when a subscriber's queue is full.
  */
 
 #ifndef P4MINISHELL_EVENT_BUS_H

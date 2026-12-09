@@ -125,6 +125,11 @@ bool zip_parse_central_dir(const uint8_t *buf, size_t len,
     if (len < ZIP_CENTRAL_DIR_SIZE) return false;
     if (le32(buf) != ZIP_CENTRAL_DIR_SIG) return false;
 
+    /* The name follows the fixed record; reject a buffer that cannot hold the
+     * declared name before reading name[nlen - 1] or copying it. */
+    uint16_t declared_nlen = le16(buf + 28);
+    if (declared_nlen > 0 && len < (size_t)ZIP_CENTRAL_DIR_SIZE + declared_nlen) return false;
+
     uint16_t method = le16(buf + 10);
     uint32_t crc32 = le32(buf + 16);
     uint32_t csize = le32(buf + 20);
@@ -293,10 +298,12 @@ static bool zip_read_central_dir(zip_handle_t *h)
         uint16_t extra_len = le16(buf + 30);
         uint16_t comment_len = le16(buf + 32);
 
-        if (name_len > ZIP_MAX_NAME_LEN) {
-            /* Skip over-long name */
-            fseek(h->file, extra_len + comment_len, SEEK_CUR);
-            h->entry_count--;
+        if (name_len > ZIP_MAX_NAME_LEN || extra_len > ZIP_MAX_EXTRA_LEN ||
+            comment_len > ZIP_MAX_COMMENT_LEN) {
+            /* Skip the whole variable tail (name included) and keep the loop
+             * bound: decrementing h->entry_count here dropped the last entry
+             * and the old seek skipped the name bytes. */
+            fseek(h->file, (long)name_len + extra_len + comment_len, SEEK_CUR);
             continue;
         }
 
@@ -431,12 +438,18 @@ static esp_err_t zip_extract_stored(FILE *f, const zip_entry_internal_t *e, cons
         size_t read = fread(buf, 1, to_read, f);
         if (read != to_read) { free(buf); fclose(out); return ESP_FAIL; }
         crc = strutil_crc32_update(crc, buf, read);
-        fwrite(buf, 1, read, out);
+        if (fwrite(buf, 1, read, out) != read) {
+            /* A full card used to produce a truncated file that still passed
+             * the CRC (computed over the source bytes, not the written ones). */
+            free(buf);
+            fclose(out);
+            return ESP_FAIL;
+        }
         remaining -= read;
     }
 
     free(buf);
-    fclose(out);
+    if (fclose(out) != 0) return ESP_FAIL;
 
     if ((~crc) != e->crc32) {
         ESP_LOGW(ZIP_TAG, "CRC mismatch for %s: expected 0x%08x, got 0x%08x", e->path,
@@ -470,6 +483,7 @@ static esp_err_t zip_extract_deflate(FILE *f, const zip_entry_internal_t *e, con
 
     uint32_t remaining = e->compressed_size;
     uint32_t crc = 0xFFFFFFFFu;   /* ZIP CRC-32 seed (inverted below) */
+    uint32_t written = 0;
     int ret = Z_OK;
 
     while (remaining > 0 || strm.avail_in > 0) {
@@ -485,15 +499,27 @@ static esp_err_t zip_extract_deflate(FILE *f, const zip_entry_internal_t *e, con
         strm.avail_out = ZIP_CHUNK_SIZE;
         strm.next_out = out_buf;
         ret = inflate(&strm, Z_NO_FLUSH);
-        if (ret == Z_STREAM_ERROR) break;
 
         size_t have = ZIP_CHUNK_SIZE - strm.avail_out;
         if (have > 0) {
+            /* Never expand past the declared size (zip bomb) and never
+             * report success on a short write. */
+            written += (uint32_t)have;
+            if (written > e->uncompressed_size) {
+                ret = Z_DATA_ERROR;
+                break;
+            }
             crc = strutil_crc32_update(crc, out_buf, have);
-            fwrite(out_buf, 1, have, out);
+            if (fwrite(out_buf, 1, have, out) != have) {
+                ret = Z_ERRNO;
+                break;
+            }
         }
 
-        if (ret == Z_STREAM_END) break;
+        /* Any error (including Z_DATA_ERROR and no-progress Z_BUF_ERROR) must
+         * stop the loop: zlib makes no progress on it and the old code spun
+         * forever while avail_in stayed non-zero. */
+        if (ret != Z_OK) break;
     }
 
     free(in_buf);

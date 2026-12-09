@@ -273,16 +273,44 @@ esp_err_t mcp_list_tools(mcp_client_t *client, char *out, size_t out_size)
     return err;
 }
 
+/** Emit sink for json_escape_span(): copies escaped text, bounded. */
+typedef struct {
+    char *out;
+    size_t size;
+    size_t pos;
+} mcp_escape_t;
+
+static void mcp_escape_emit(void *ctx, const char *piece, size_t len)
+{
+    mcp_escape_t *e = (mcp_escape_t *)ctx;
+
+    if (e->pos + len >= e->size) {
+        return;   /* truncate rather than overflow */
+    }
+    memcpy(e->out + e->pos, piece, len);
+    e->pos += len;
+    e->out[e->pos] = '\0';
+}
+
 esp_err_t mcp_call_tool(mcp_client_t *client, const char *tool,
                         const char *args_json, char *out, size_t out_size)
 {
     char params[384];
+    char escaped[128];
+    mcp_escape_t esc = { escaped, sizeof(escaped), 0 };
+    int n;
 
     if (tool == NULL || tool[0] == '\0') {
         return ESP_ERR_INVALID_ARG;
     }
-    snprintf(params, sizeof(params), "{\"name\":\"%s\",\"arguments\":%s}",
-             tool,
-             (args_json != NULL && args_json[0] != '\0') ? args_json : "{}");
+    escaped[0] = '\0';
+    /* The tool name is interpolated into JSON: use the ONE string escaper. */
+    json_escape_span(tool, strlen(tool), mcp_escape_emit, &esc);
+    n = snprintf(params, sizeof(params), "{\"name\":\"%s\",\"arguments\":%s}",
+                 escaped,
+                 (args_json != NULL && args_json[0] != '\0') ? args_json : "{}");
+    if (n < 0 || (size_t)n >= sizeof(params)) {
+        return ESP_ERR_INVALID_SIZE;
+    }
     return mcp_run(client, 2, "tools/call", params, out, out_size);
 }

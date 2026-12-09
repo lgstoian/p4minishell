@@ -1044,19 +1044,14 @@ run_autoexec:
     file = fopen(path, "r");
     if (file == NULL) {
         ESP_LOGI(BOOT_TAG, "No AUTOEXEC.BAT to run");
-        /* Services are independent of AUTOEXEC.BAT: autostart entries run
-         * from their own registry. */
-        batch_svc_boot();
-        shell_sd_end(&session, "boot");
-        return;
+        goto boot_tail;
     }
     fclose(file);
     file = NULL;
 
     if (!P4_CONFIG_BOOT_RUN_ON_STARTUP) {
         ESP_LOGI(BOOT_TAG, "AUTOEXEC.BAT skipped (P4_CONFIG_BOOT_RUN_ON_STARTUP=0)");
-        shell_sd_end(&session, "boot");
-        return;
+        goto boot_tail;
     }
 
     ESP_LOGI(BOOT_TAG, "Running AUTOEXEC.BAT: %s", path);
@@ -1085,6 +1080,11 @@ run_autoexec:
      * LAUNCH_APP offer, before services: foreground apps with boot
      * privilege, pre-lock. */
     boot_run_startup_apps();
+
+boot_tail:
+    /* This tail runs on EVERY path - AUTOEXEC present or not, RUN_ON_STARTUP
+     * on or off. An early return here used to skip the boot lock entirely,
+     * so a card without AUTOEXEC.BAT booted unlocked. */
 
     /* Load the persisted security/owner state now that the card is mounted
      * (security_init left it at defaults so init never mounts the SD ahead of

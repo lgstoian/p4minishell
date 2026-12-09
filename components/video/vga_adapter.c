@@ -19,18 +19,16 @@
 bool vga_adapter_decode(const uint8_t *bytes, size_t len,
                         int max_w, int max_h, gfx_surface_t *out)
 {
-    gfx_surface_t decoded;
-    gfx_surface_t canvas;
+    /* Both are handed to gfx helpers that free every field they know about
+     * (gfx_vga_init() starts by closing the passed surface), so the whole
+     * struct must be zeroed - not just px/w/h - or uninitialised vga tail
+     * pointers reach heap_caps_free(). */
+    gfx_surface_t decoded = {0};
+    gfx_surface_t canvas = {0};
 
     if (bytes == NULL || len < 4 || out == NULL || max_w < 1 || max_h < 1) {
         return false;
     }
-    decoded.px = NULL;
-    decoded.w = 0;
-    decoded.h = 0;
-    canvas.px = NULL;
-    canvas.w = 0;
-    canvas.h = 0;
 
     /* The ONE imagefile decoder, at the largest aspect-preserving size that
      * fits the indexed canvas. The native image is never materialised. */

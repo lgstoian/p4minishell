@@ -128,6 +128,9 @@ void shell_command_str(int argc, char **argv)
     bool is_rev = (strcasecmp(argv[1], "/rev") == 0);
     /* `/pad` shares P with `/split`: match its full switch text too. */
     bool is_pad = (strcasecmp(argv[1], "/pad") == 0);
+    /* `/lower` shares L with `/len`; the length branch below would otherwise
+     * catch it first (the old `flag == 'W'` test could never match). */
+    bool is_lower = (strcasecmp(argv[1], "/lower") == 0);
 
     if (is_pad && argc >= 5) {
         char *dest = malloc(STR_VALUE_BYTES);
@@ -162,7 +165,7 @@ void shell_command_str(int argc, char **argv)
     }
 
     /* /len VAR — length of variable value */
-    if (flag == 'L' && argc >= 3) {
+    if (flag == 'L' && !is_lower && argc >= 3) {
         const char *val = str_read_var(argv[2]);
         char numbuf[12];
         snprintf(numbuf, sizeof(numbuf), "%d", (int)strlen(val));
@@ -235,7 +238,7 @@ void shell_command_str(int argc, char **argv)
     }
 
     /* /lower VAR DEST — lowercase */
-    if (flag == 'W' && argc >= 4) {
+    if (is_lower && argc >= 4) {
         const char *val = str_read_var(argv[2]);
         size_t vlen = strlen(val);
         char *dest = malloc(STR_VALUE_BYTES);

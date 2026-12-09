@@ -532,7 +532,9 @@ static bool json_descent(json_parser_t *p, char *out, size_t out_size,
 {
     bool ok = json_parse_value(p, out, out_size, out_len, 0);
 
-    if (ok && p->visit == NULL) {
+    /* Trailing data is invalid in every mode: the walker must accept exactly
+     * the same documents as validate/pretty. */
+    if (ok) {
         json_skip_ws(p);
         if (p->pos < p->len) {
             json_fail(p, "trailing data");

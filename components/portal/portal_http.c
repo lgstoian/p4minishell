@@ -404,12 +404,29 @@ static esp_err_t portal_api_scan_handler(httpd_req_t *req)
         bool locked = (records[i].authmode != WIFI_AUTH_OPEN);
 
         portal_json_escape(ssid, esc, sizeof(esc));
-        o += (size_t)snprintf(body + o, sizeof(body) - o,
-                              "%s{\"ssid\":\"%s\",\"rssi\":%d,\"locked\":%s}",
-                              (i > 0) ? "," : "", esc, (int)records[i].rssi,
-                              locked ? "true" : "false");
+        int n = snprintf(body + o, sizeof(body) - o,
+                         "%s{\"ssid\":\"%s\",\"rssi\":%d,\"locked\":%s}",
+                         (i > 0) ? "," : "", esc, (int)records[i].rssi,
+                         locked ? "true" : "false");
+        if (n < 0) break;
+        /* snprintf returns the would-be length: an entry that does not fit
+         * still advances o past the buffer, and the next sizeof(body) - o
+         * would underflow. Clamp and stop instead. */
+        o += (size_t)n;
+        if (o >= sizeof(body)) {
+            o = sizeof(body) - 1;
+            break;
+        }
     }
-    o += (size_t)snprintf(body + o, sizeof(body) - o, "]");
+    if (o < sizeof(body)) {
+        int n = snprintf(body + o, sizeof(body) - o, "]");
+        if (n > 0) {
+            o += (size_t)n;
+            if (o >= sizeof(body)) {
+                o = sizeof(body) - 1;
+            }
+        }
+    }
 
     httpd_resp_set_type(req, "application/json");
     httpd_resp_send(req, body, (ssize_t)o);

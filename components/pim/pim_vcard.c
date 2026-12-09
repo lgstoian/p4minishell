@@ -77,12 +77,17 @@ void pim_vcf_build_payload(const pim_card_t *c, const char *uid,
     payload[0] = '\0';
     n = snprintf(payload, size, "name=%s", key);
     if (n > 0) {
-        used = (size_t)n;
+        /* snprintf returns the would-be length: clamp so a truncated field
+         * cannot push `used` past the buffer and hide every later field. */
+        used = ((size_t)n >= size) ? size - 1 : (size_t)n;
     }
 #define PIM_VCF_FIELD(f, v) do { \
         if ((v)[0] != '\0' && used + 1 < size) { \
             int m = snprintf(payload + used, size - used, ";" #f "=%s", (v)); \
-            if (m > 0) { used += (size_t)m; } \
+            if (m > 0) { \
+                used += (size_t)m; \
+                if (used >= size) { used = size - 1; } \
+            } \
         } \
     } while (0)
     PIM_VCF_FIELD(tel, c->tel);
@@ -97,6 +102,7 @@ void pim_vcf_build_payload(const pim_card_t *c, const char *uid,
                              (long long)mtime);
             if (m > 0) {
                 used += (size_t)m;
+                if (used >= size) { used = size - 1; }
             }
         }
     }

@@ -1170,8 +1170,11 @@ int ansi_vformat(char *dst, size_t dst_size, const char *format, va_list args)
                 /* Capture the full format specifier, including any flags,
                  * width, precision, and length modifiers. */
                 size_t fmt_len = (size_t)(p - fmt_start) + 1;
-                if (fmt_len < sizeof(temp)) {
-                    char spec_buf[32];
+                char spec_buf[32];
+                /* The specifier is copied into spec_buf, so it is the binding
+                 * limit (a 32-255 byte "%000...d" would smash the stack when
+                 * only the output buffer size was checked). */
+                if (fmt_len < sizeof(spec_buf)) {
                     char spec;
                     int written;
                     bool is_long = false;

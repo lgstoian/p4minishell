@@ -2533,7 +2533,7 @@ void usb_handle_command(char *command)
             }
             return;
         }
-        if (strutil_text_equals_ignore_case(argv[2], "click")) {
+        if (argc >= 3 && strutil_text_equals_ignore_case(argv[2], "click")) {
             /* `usb mouse click [ms]`: one synthesized click at the cursor
              * (`on`/`off` returned above, so anything left is a hold time
              * or a bare click defaulting to 80 ms). */

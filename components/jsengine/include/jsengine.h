@@ -1,3 +1,7 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Stoian Alexandru
+ * SPDX-License-Identifier: MIT
+ */
 /**
  * @file jsengine.h
  * @module jsengine
@@ -6,6 +10,7 @@
  * @provides QuickJS engine + shell/TUI/FS/batch bindings
  * @status stable
  * @hard-rule ai-context.md#module-layering-rules
+ * @test test/main/test_jsengine.c, test/main/test_js_canvas.c
  * @brief QuickJS engine + shell/TUI/FS/batch bindings.
  */
 #ifndef JSENGINE_H

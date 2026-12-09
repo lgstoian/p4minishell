@@ -1185,6 +1185,7 @@ void display_mouse_report(int dx, int dy, uint8_t buttons)
     display_resolution_t native;
     bool right = (buttons & 0x02u) != 0;
     bool fire_secondary = false;
+    lv_obj_t *unhide_cursor = NULL;
 
     /* The right button is a deliberate press, not motion: track its edge even
      * with the cursor/click switches off, so a second button is never silently
@@ -1206,10 +1207,11 @@ void display_mouse_report(int dx, int dy, uint8_t buttons)
      * cursor back; a wheel report arrives as motion too. */
     if ((dx != 0 || dy != 0 || buttons != 0) && s_mouse.from_touch) {
         s_mouse.from_touch = false;
-        if (s_mouse.cursor_enabled && s_mouse.cursor_obj != NULL &&
-            lvgl_port_lock(10)) {
-            lv_obj_set_hidden(s_mouse.cursor_obj, false);
-            lvgl_port_unlock();
+        /* Defer the LVGL work until after the mutex is released: the LVGL
+         * task takes this mutex while holding the port lock, so taking the
+         * port lock here would invert the order (ABBA). */
+        if (s_mouse.cursor_enabled) {
+            unhide_cursor = s_mouse.cursor_obj;
         }
     }
     if (s_mouse.cursor_enabled || s_mouse.click_enabled) {
@@ -1231,6 +1233,10 @@ void display_mouse_report(int dx, int dy, uint8_t buttons)
                                             portTICK_PERIOD_MS);
     }
     xSemaphoreGive(s_mouse_mutex);
+    if (unhide_cursor != NULL && lvgl_port_lock(10)) {
+        lv_obj_set_hidden(unhide_cursor, false);
+        lvgl_port_unlock();
+    }
     if (fire_secondary && lvgl_port_lock(10)) {
         if (lv_async_call(display_mouse_secondary_async, NULL) != LV_RESULT_OK) {
             ESP_LOGW(DISPLAY_TAG, "secondary-click dispatch failed");

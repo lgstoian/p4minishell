@@ -2057,12 +2057,9 @@ static bool editor_doc_deserialize(editor_doc_t *doc, const char *data)
         p = nl != NULL ? nl + 1 : p + len;
     }
 
-    /* Remove the phantom empty tail line when the snapshot ended with '\n'. */
-    if (ok && count > 1 && data[strlen(data) - 1] == '\n' &&
-        new_count > 0 && new_lines[new_count - 1].length == 0) {
-        editor_line_free(&new_lines[new_count - 1]);
-        new_count--;
-    }
+    /* No phantom-tail removal: the serializer joins lines with '\n' and never
+     * appends a terminator, so a trailing '\n' means the last line really is
+     * empty ("a\n" is ["a", ""]) and dropping it lost a line on undo. */
 
     if (!ok) {
         for (i = 0; i < new_count; i++) {
@@ -2111,7 +2108,11 @@ static void editor_undo_push(editor_doc_t *doc)
     doc->content_bytes = snap_len;
 
     if (state->undo_count < P4_CONFIG_EDITOR_UNDO_DEPTH) {
-        slot = &state->undo[state->undo_count];
+        /* The next free slot is after the newest entry, not index `count`:
+         * once the ring has wrapped or evicted, undo_head is non-zero and
+         * undo[count] may still hold a live snapshot. */
+        size_t next = (state->undo_head + state->undo_count) % P4_CONFIG_EDITOR_UNDO_DEPTH;
+        slot = &state->undo[next];
         state->undo_count++;
     } else {
         /* Ring full: overwrite the oldest. */

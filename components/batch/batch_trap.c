@@ -59,8 +59,11 @@ static trap_bg_state_t *s_trap_bg = NULL;
 static trap_bg_state_t *trap_state(void)
 {
     int slot = batch_bg_current_slot();
-    if (slot > 0 && s_trap_bg != NULL && slot < P4_CONFIG_BG_TASKS) {
-        return &s_trap_bg[slot];
+    /* Pool slots are 1-based (1..P4_CONFIG_BG_TASKS); the table is 0-based.
+     * The old `slot < P4_CONFIG_BG_TASKS` check made the last job share the
+     * foreground state and left entry 0 unused. */
+    if (slot >= 1 && s_trap_bg != NULL && slot <= P4_CONFIG_BG_TASKS) {
+        return &s_trap_bg[slot - 1];
     }
     /* Use a slot-0 wrapper static (fg) */
     static trap_bg_state_t fg_wrap;

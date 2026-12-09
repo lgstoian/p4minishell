@@ -171,12 +171,50 @@ static const char *dim_target_name(const char *name)
  * VERB IMPLEMENTATION
  * ======================================================================== */
 
+
+/** The documented /switches of the dim verb. The old dispatch keyed on the
+ *  second letter only ("/pop" and "/push" are both P, "/rem" and "/ref" and
+ *  "/set" are E...), so several switches ran another switch's body. Match the
+ *  full text instead. */
+typedef enum {
+    DIM_SW_NONE = 0,
+    DIM_SW_LEN, DIM_SW_INFO, DIM_SW_PUSH, DIM_SW_POP, DIM_SW_SHIFT,
+    DIM_SW_UNSHIFT, DIM_SW_INS, DIM_SW_REM, DIM_SW_SLICE, DIM_SW_COPY,
+    DIM_SW_FILL, DIM_SW_REVERSE, DIM_SW_SORT, DIM_SW_FIND, DIM_SW_SUM,
+    DIM_SW_AVG, DIM_SW_MIN, DIM_SW_MAX, DIM_SW_CMP, DIM_SW_REF, DIM_SW_GET,
+    DIM_SW_SET, DIM_SW_DEL,
+} dim_switch_t;
+
+static dim_switch_t dim_switch_parse(const char *arg)
+{
+    static const struct { const char *name; dim_switch_t id; } table[] = {
+        {"/len", DIM_SW_LEN}, {"/info", DIM_SW_INFO}, {"/push", DIM_SW_PUSH},
+        {"/pop", DIM_SW_POP}, {"/shift", DIM_SW_SHIFT}, {"/unshift", DIM_SW_UNSHIFT},
+        {"/ins", DIM_SW_INS}, {"/rem", DIM_SW_REM}, {"/slice", DIM_SW_SLICE},
+        {"/copy", DIM_SW_COPY}, {"/fill", DIM_SW_FILL}, {"/reverse", DIM_SW_REVERSE},
+        {"/sort", DIM_SW_SORT}, {"/find", DIM_SW_FIND}, {"/sum", DIM_SW_SUM},
+        {"/avg", DIM_SW_AVG}, {"/min", DIM_SW_MIN}, {"/max", DIM_SW_MAX},
+        {"/cmp", DIM_SW_CMP}, {"/ref", DIM_SW_REF}, {"/get", DIM_SW_GET},
+        {"/set", DIM_SW_SET}, {"/del", DIM_SW_DEL},
+    };
+
+    if (arg == NULL) {
+        return DIM_SW_NONE;
+    }
+    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+        if (strcasecmp(arg, table[i].name) == 0) {
+            return table[i].id;
+        }
+    }
+    return DIM_SW_NONE;
+}
+
 void shell_command_dim(int argc, char **argv)
 {
     if (argc < 2) {
         shell_print_usage(
             "Usage: dim NAME SIZE [DEFAULT]\n"
-            "       dim NAME ROWS COLS [DEFAULT]\n"
+            "       dim NAME ROWS COLS DEFAULT   (the 4-arg form is 1D)\n"
             "       dim /len NAME\n"
             "       dim /info NAME\n"
             "       dim /push NAME VALUE\n"
@@ -211,10 +249,10 @@ void shell_command_dim(int argc, char **argv)
 
     /* Switch forms */
     if (argv[1][0] == '/' && argv[1][1] != '\0') {
-        char flag = (char)toupper((unsigned char)argv[1][1]);
+        dim_switch_t sw = dim_switch_parse(argv[1]);
 
         /* /len — report current length */
-        if (flag == 'L' && argc >= 3) {
+        if (sw == DIM_SW_LEN && argc >= 3) {
             name = argv[2];
             len = dim_get_length(name);
             if (len < 0) {
@@ -228,7 +266,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /info — report array metadata */
-        if (flag == 'I' && argc >= 3) {
+        if (sw == DIM_SW_INFO && argc >= 3) {
             name = argv[2];
             len = dim_get_length(name);
             if (len < 0) {
@@ -248,7 +286,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /push NAME VALUE — append at first free slot (auto-grows) */
-        if (flag == 'P' && argc >= 4) {
+        if (sw == DIM_SW_PUSH && argc >= 4) {
             name = argv[2];
             len = dim_get_length(name);
             if (len < 0) len = 0;
@@ -264,7 +302,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /pop NAME [TARGET] — remove last, optionally store in TARGET */
-        if (flag == 'U' && argc >= 3) {
+        if (sw == DIM_SW_POP && argc >= 3) {
             name = argv[2];
             len = dim_get_length(name);
             if (len <= 0) {
@@ -283,7 +321,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /shift NAME [TARGET] — remove first element, shift left */
-        if (flag == 'H' && argc >= 3) {
+        if (sw == DIM_SW_SHIFT && argc >= 3) {
             name = argv[2];
             len = dim_get_length(name);
             if (len <= 0) {
@@ -306,7 +344,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /unshift NAME VALUE — insert at beginning, shift right */
-        if (flag == 'N' && argc >= 4) {
+        if (sw == DIM_SW_UNSHIFT && argc >= 4) {
             name = argv[2];
             len = dim_get_length(name);
             if (len < 0) len = 0;
@@ -326,7 +364,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /ins NAME INDEX VALUE — insert at index, shift right */
-        if (flag == 'E' && argc >= 5) {
+        if (sw == DIM_SW_INS && argc >= 5) {
             name = argv[2];
             len = dim_get_length(name);
             if (len < 0) {
@@ -351,7 +389,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /rem NAME INDEX — remove at index, shift left */
-        if (flag == 'R' && argc >= 4) {
+        if (sw == DIM_SW_REM && argc >= 4) {
             name = argv[2];
             len = dim_get_length(name);
             if (len <= 0) {
@@ -376,7 +414,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /slice NAME START COUNT DEST — copy elements into DEST array */
-        if (flag == 'S' && argc >= 6) {
+        if (sw == DIM_SW_SLICE && argc >= 6) {
             name = argv[2];
             len = dim_get_length(name);
             if (len < 0) {
@@ -403,7 +441,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /copy SRC DST — duplicate an array */
-        if (flag == 'C' && argc >= 4) {
+        if (sw == DIM_SW_COPY && argc >= 4) {
             src = argv[2];
             len = dim_get_length(src);
             if (len < 0) {
@@ -428,7 +466,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /fill NAME VALUE [START COUNT] — set elements to value */
-        if (flag == 'F' && argc >= 4) {
+        if (sw == DIM_SW_FILL && argc >= 4) {
             name = argv[2];
             len = dim_get_length(name);
             if (len < 0) {
@@ -438,10 +476,11 @@ void shell_command_dim(int argc, char **argv)
             }
             start = 0;
             count = len;
-            if (argc >= 5) {
-                start = (int)strtol(argv[3], NULL, 10);
-                count = (int)strtol(argv[4], NULL, 10);
-                val = argv[5];
+            if (argc >= 6) {
+                /* /fill NAME VALUE START COUNT: START/COUNT are argv[4]/[5]. */
+                start = (int)strtol(argv[4], NULL, 10);
+                count = (int)strtol(argv[5], NULL, 10);
+                val = argv[3];
             } else {
                 val = argv[3];
             }
@@ -458,7 +497,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /reverse NAME — reverse element order in place */
-        if (flag == 'V' && argc >= 3) {
+        if (sw == DIM_SW_REVERSE && argc >= 3) {
             name = argv[2];
             len = dim_get_length(name);
             if (len <= 1) {
@@ -476,7 +515,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /sort NAME [/n] [/d] — sort in place */
-        if (flag == 'O' && argc >= 3) {
+        if (sw == DIM_SW_SORT && argc >= 3) {
             name = argv[2];
             len = dim_get_length(name);
             if (len < 0) {
@@ -504,7 +543,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /find NAME VALUE [IDX_VAR] — find value, return index or -1 */
-        if (flag == 'A' && argc >= 4) {
+        if (sw == DIM_SW_FIND && argc >= 4) {
             name = argv[2];
             len = dim_get_length(name);
             if (len < 0) {
@@ -530,7 +569,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /sum NAME DEST — sum of numeric elements */
-        if (flag == 'M' && argc >= 4) {
+        if (sw == DIM_SW_SUM && argc >= 4) {
             name = argv[2];
             len = dim_get_length(name);
             if (len < 0) {
@@ -551,7 +590,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /avg NAME DEST — average of numeric elements */
-        if (flag == 'G' && argc >= 4) {
+        if (sw == DIM_SW_AVG && argc >= 4) {
             name = argv[2];
             len = dim_get_length(name);
             if (len <= 0) {
@@ -572,7 +611,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /min NAME DEST — minimum numeric element */
-        if (flag == 'X' && argc >= 4) {
+        if (sw == DIM_SW_MIN && argc >= 4) {
             name = argv[2];
             len = dim_get_length(name);
             if (len <= 0) {
@@ -597,7 +636,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /max NAME DEST — maximum numeric element */
-        if (flag == 'W' && argc >= 4) {
+        if (sw == DIM_SW_MAX && argc >= 4) {
             name = argv[2];
             len = dim_get_length(name);
             if (len <= 0) {
@@ -622,7 +661,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /cmp ARR1 ARR2 — compare arrays element by element */
-        if (flag == 'K' && argc >= 4) {
+        if (sw == DIM_SW_CMP && argc >= 4) {
             const char *a1 = argv[2];
             const char *a2 = argv[3];
             int l1 = dim_get_length(a1);
@@ -644,7 +683,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /ref PTR ARR — make PTR a reference to ARR */
-        if (flag == 'E' && argc >= 4) {
+        if (sw == DIM_SW_REF && argc >= 4) {
             const char *ptr = argv[2];
             const char *arr = argv[3];
             int arr_len = dim_get_length(arr);
@@ -661,7 +700,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /get PTR IDX [SUB] DEST — read through pointer (1D or 2D) */
-        if (flag == 'T' && argc >= 5) {
+        if (sw == DIM_SW_GET && argc >= 5) {
             const char *ptr = argv[2];
             const char *target = dim_target_name(ptr);
             len = dim_get_length(target);
@@ -683,7 +722,7 @@ void shell_command_dim(int argc, char **argv)
             int linear;
             if (rows > 0 && cols > 0 && sub >= 0) {
                 /* 2D access: PTR ROW COL DEST */
-                if (idx >= rows || sub >= cols) {
+                if (idx < 0 || sub < 0 || idx >= rows || sub >= cols) {
                     shell_print_error("dim /get: [%d][%d] out of range [%d][%d]", idx, sub, rows, cols);
                     batch_set_errorlevel(1);
                     return;
@@ -704,7 +743,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /set PTR IDX [SUB] VALUE — write through pointer (1D or 2D) */
-        if (flag == 'Z' && argc >= 5) {
+        if (sw == DIM_SW_SET && argc >= 5) {
             const char *ptr = argv[2];
             const char *target = dim_target_name(ptr);
             len = dim_get_length(target);
@@ -725,7 +764,7 @@ void shell_command_dim(int argc, char **argv)
             }
             int linear;
             if (rows > 0 && cols > 0 && sub >= 0) {
-                if (idx >= rows || sub >= cols) {
+                if (idx < 0 || sub < 0 || idx >= rows || sub >= cols) {
                     shell_print_error("dim /set: [%d][%d] out of range [%d][%d]", idx, sub, rows, cols);
                     batch_set_errorlevel(1);
                     return;
@@ -750,7 +789,7 @@ void shell_command_dim(int argc, char **argv)
         }
 
         /* /del NAME — free all slots */
-        if (flag == 'D' && argc >= 3) {
+        if (sw == DIM_SW_DEL && argc >= 3) {
             name = argv[2];
             len = dim_get_length(name);
             if (len >= 0) {
@@ -789,8 +828,9 @@ void shell_command_dim(int argc, char **argv)
             batch_set_errorlevel(1);
             return;
         }
-        if (rows * cols > P4_CONFIG_DIM_MAX_SIZE) {
-            shell_print_error("dim: %dx%d = %d exceeds max %d", rows, cols, rows * cols, P4_CONFIG_DIM_MAX_SIZE);
+        /* Divide instead of multiplying: rows * cols can wrap int and pass. */
+        if (rows > P4_CONFIG_DIM_MAX_SIZE / cols) {
+            shell_print_error("dim: %dx%d exceeds max %d", rows, cols, P4_CONFIG_DIM_MAX_SIZE);
             batch_set_errorlevel(1);
             return;
         }

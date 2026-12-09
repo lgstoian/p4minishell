@@ -222,8 +222,11 @@ static esp_err_t storage_ini_resolve(const char *path, char *resolved, size_t re
     return shell_fs_resolve_path(path, resolved, resolved_size);
 }
 
-/** Read a text file into a heap buffer (INI_MAX_BYTES+1, NUL-terminated). */
-static char *storage_ini_read_file(const char *resolved, size_t *out_len)
+/** Read a text file into a heap buffer (INI_MAX_BYTES+1, NUL-terminated).
+ *  @p truncated (optional) is set when the file is larger than the buffer, so
+ *  a caller that rewrites the file can refuse instead of dropping the tail. */
+static char *storage_ini_read_file(const char *resolved, size_t *out_len,
+                                   bool *truncated)
 {
     shell_sd_session_t session;
     FILE *file = NULL;
@@ -245,10 +248,14 @@ static char *storage_ini_read_file(const char *resolved, size_t *out_len)
     }
     {
         size_t got = fread(buffer, 1, INI_MAX_BYTES, file);
+        bool more = (fgetc(file) != EOF);
 
         buffer[got] = '\0';
         if (out_len != NULL) {
             *out_len = got;
+        }
+        if (truncated != NULL) {
+            *truncated = more;
         }
     }
     fclose(file);
@@ -316,17 +323,34 @@ esp_err_t storage_write_text_file(const char *path, const char *text)
 
 esp_err_t storage_replace_file(const char *tmp, const char *dest)
 {
+    char backup[SHELL_SD_PATH_BYTES + 8];
+    int n;
+
     if (tmp == NULL || dest == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    /* FATFS f_rename refuses to overwrite an existing target. */
-    if (rename(tmp, dest) != 0) {
-        remove(dest);
-        if (rename(tmp, dest) != 0) {
-            remove(tmp);
-            return ESP_FAIL;
-        }
+    /* POSIX rename replaces atomically; FATFS f_rename refuses an existing
+     * target, so the swap below is the portable path. */
+    if (rename(tmp, dest) == 0) {
+        return ESP_OK;
     }
+
+    n = snprintf(backup, sizeof(backup), "%s.p4bak", dest);
+    if (n < 0 || n >= (int)sizeof(backup)) {
+        return ESP_FAIL;
+    }
+    /* A leftover backup is an older copy of this destination (the swap was
+     * interrupted); the destination itself is authoritative, so drop it. */
+    (void)remove(backup);
+    if (rename(dest, backup) != 0) {
+        return ESP_FAIL;   /* nothing moved: the old file is intact */
+    }
+    if (rename(tmp, dest) != 0) {
+        /* Put the old file back; keep tmp so the new data is never lost. */
+        (void)rename(backup, dest);
+        return ESP_FAIL;
+    }
+    (void)remove(backup);
     return ESP_OK;
 }
 
@@ -342,7 +366,7 @@ esp_err_t storage_ini_file_get(const char *path, const char *key,
     if (error != ESP_OK) {
         return error;
     }
-    text = storage_ini_read_file(resolved, NULL);
+    text = storage_ini_read_file(resolved, NULL, NULL);
     if (text == NULL) {
         return ESP_ERR_NOT_FOUND;
     }
@@ -424,7 +448,19 @@ esp_err_t storage_ini_file_set(const char *path, const char *key, const char *va
         }
     }
 
-    text = storage_ini_read_file(resolved, NULL);
+    {
+        bool truncated = false;
+
+        text = storage_ini_read_file(resolved, NULL, &truncated);
+        if (text != NULL && truncated) {
+            /* A rewrite would drop everything past the cap: refuse. */
+            free(text);
+            shell_transcript_appendf(
+                "storage: %s is larger than %d bytes; refusing to modify it\n",
+                resolved, (int)INI_MAX_BYTES);
+            return ESP_ERR_INVALID_SIZE;
+        }
+    }
     if (text == NULL) {
         /* Missing file: create it holding just this key. */
         text = malloc(INI_MAX_BYTES + 1);
@@ -454,7 +490,18 @@ esp_err_t storage_ini_file_delete(const char *path, const char *key)
     if (error != ESP_OK) {
         return error;
     }
-    text = storage_ini_read_file(resolved, NULL);
+    {
+        bool truncated = false;
+
+        text = storage_ini_read_file(resolved, NULL, &truncated);
+        if (text != NULL && truncated) {
+            free(text);
+            shell_transcript_appendf(
+                "storage: %s is larger than %d bytes; refusing to modify it\n",
+                resolved, (int)INI_MAX_BYTES);
+            return ESP_ERR_INVALID_SIZE;
+        }
+    }
     if (text == NULL) {
         return ESP_ERR_NOT_FOUND;
     }
@@ -485,7 +532,7 @@ esp_err_t storage_ini_file_foreach(const char *path,
     if (error != ESP_OK) {
         return error;
     }
-    text = storage_ini_read_file(resolved, NULL);
+    text = storage_ini_read_file(resolved, NULL, NULL);
     if (text == NULL) {
         return ESP_ERR_NOT_FOUND;
     }

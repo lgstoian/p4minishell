@@ -150,7 +150,10 @@ static void epub_xml_start(void *user_data, const char *name, const char **atts)
                 p->current_chapter->linear = (strcasecmp(attr_value, "no") != 0);
             }
         } else if (p->in_nav_point && p->in_nav_content) {
-            if (strcmp(attr_name, "src") == 0) {
+            /* current_toc is NULL once the TOC table is full (or a nested
+             * navPoint was closed), so the attribute must never be trusted
+             * to have a target. */
+            if (strcmp(attr_name, "src") == 0 && p->current_toc != NULL) {
                 strlcpy(p->current_toc->href, attr_value, sizeof(p->current_toc->href));
             }
         } else if (p->in_nav_content) {

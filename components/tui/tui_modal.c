@@ -728,11 +728,21 @@ int modal_scope_list(const char *mode_name, char *buf, size_t buf_size)
     if (mode_name == NULL || buf == NULL || buf_size == 0) return 0;
     for (int i = 0; i < P4_CONFIG_MODAL_MAX_SCOPES; i++) {
         if (s_scopes[i].used && strcmp(s_scopes[i].mode_name, mode_name) == 0) {
-            int off = 0;
+            size_t off = 0;
             for (int v = 0; v < s_scopes[i].var_count; v++) {
-                if (v > 0) off += snprintf(buf + off, buf_size - off, " ");
-                off += snprintf(buf + off, buf_size - off, "%s=%s",
-                                s_scopes[i].vars[v].name, s_scopes[i].vars[v].value);
+                if (off >= buf_size - 1) break;
+                if (v > 0) {
+                    int n = snprintf(buf + off, buf_size - off, " ");
+                    if (n < 0) break;
+                    off += (size_t)n;
+                    if (off >= buf_size) { off = buf_size - 1; break; }
+                }
+                if (off >= buf_size - 1) break;
+                int n = snprintf(buf + off, buf_size - off, "%s=%s",
+                                 s_scopes[i].vars[v].name, s_scopes[i].vars[v].value);
+                if (n < 0) break;
+                off += (size_t)n;
+                if (off >= buf_size) { off = buf_size - 1; break; }
             }
             return s_scopes[i].var_count;
         }

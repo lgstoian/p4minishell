@@ -442,18 +442,52 @@ bool jsengine_call(const char *path, const char *func,
         return false;
     }
 
-    char wrapper[512];
+    /* The wrapper embeds the whole script, so a fixed 512-byte buffer
+     * truncated any real file into a syntax error. Size it from the parts,
+     * and escape the path before interpolating it into a JS string literal. */
+    size_t esc_cap = strlen(path) * 2 + 1;
+    char *esc_path = malloc(esc_cap);
+    size_t need;
+    char *wrapper;
+
+    if (esc_path == NULL) {
+        free(code);
+        snprintf(result, result_size, "Error: out of memory");
+        return false;
+    }
+    {
+        size_t o = 0;
+
+        for (const char *p = path; *p != '\0' && o + 3 < esc_cap; p++) {
+            if (*p == '\\' || *p == '\'') {
+                esc_path[o++] = '\\';
+            }
+            esc_path[o++] = *p;
+        }
+        esc_path[o] = '\0';
+    }
+    need = strlen(code) + strlen(esc_path) + strlen(func) * 2 +
+           ((args_json != NULL) ? strlen(args_json) : 0) + 256;
+    wrapper = malloc(need);
+    if (wrapper == NULL) {
+        free(esc_path);
+        free(code);
+        snprintf(result, result_size, "Error: out of memory");
+        return false;
+    }
     if (args_json && args_json[0]) {
-        snprintf(wrapper, sizeof(wrapper),
+        snprintf(wrapper, need,
                  "(function(){var module={exports:{}};(function(exports,require,module,__filename,__dirname){%s\n})({exports:module.exports},null,module,'%s','');return typeof %s!=='undefined'?%s(%s):null;})()",
-                 code, path, func, func, args_json);
+                 code, esc_path, func, func, args_json);
     } else {
-        snprintf(wrapper, sizeof(wrapper),
+        snprintf(wrapper, need,
                  "(function(){var module={exports:{}};(function(exports,require,module,__filename,__dirname){%s\n})({exports:module.exports},null,module,'%s','');return typeof %s!=='undefined'?%s():null;})()",
-                 code, path, func, func);
+                 code, esc_path, func, func);
     }
 
     bool ok = js_eval_internal(wrapper, path, result, result_size);
+    free(wrapper);
+    free(esc_path);
     free(code);
     return ok;
 }
@@ -552,9 +586,10 @@ uint32_t jsengine_timer_add_named(JSContext *ctx, const void *callback_value,
                                   const char *name)
 {
     js_timer_t *slot = NULL;
-    JSValueConst callback = *(const JSValue *)callback_value;
+    JSValueConst callback;
 
     if (ctx == NULL || callback_value == NULL) return 0;
+    callback = *(const JSValue *)callback_value;
     if (!JS_IsFunction(ctx, callback)) return 0;
     for (int i = 0; i < JS_TIMER_MAX; i++) {
         if (!s_timers[i].active) { slot = &s_timers[i]; break; }
@@ -656,6 +691,11 @@ int jsengine_timers_run_due(int64_t now_ms)
          * working after the first tick. */
         slot->callback = JS_UNDEFINED;
         held = repeat ? JS_DupValue(ctx, callback) : JS_UNDEFINED;
+        /* The interrupt handler measures from s_start_time, which the last
+         * eval set. Without re-anchoring, any callback firing more than the
+         * timeout after that eval is aborted and its error swallowed. */
+        s_interrupt_flag = false;
+        s_start_time = esp_timer_get_time();
         this_val = JS_GetGlobalObject(ctx);
         result = JS_Call(ctx, callback, this_val, 0, NULL);
         JS_FreeValue(ctx, this_val);
@@ -673,7 +713,12 @@ int jsengine_timers_run_due(int64_t now_ms)
             slot->due_ms = now_ms + (int64_t)delay_ms;
         } else {
             JS_FreeValue(ctx, held);
-            slot->active = false;
+            /* The callback may have cancelled itself and scheduled a new
+             * timer, which can reuse this very slot. Only deactivate when the
+             * slot still holds the timer we just ran, or the new one dies. */
+            if (slot->id == id) {
+                slot->active = false;
+            }
         }
         jsengine_run_microtasks();  /* checkpoint after every task */
         if (fired >= JS_TIMER_MAX) break;   /* one bounded batch per pump */

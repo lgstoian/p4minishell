@@ -1856,6 +1856,7 @@ void app_main(void)
     RUN_TEST(test_rss_opml_parse_rejects);
     RUN_TEST(test_rss_opml_parse_bounds);
     RUN_TEST(test_rss_opml_write_null_safe);
+    UNITY_END();
 
     /* Browser PSRAM caches: image round-trip/miss/LRU/clear and the page cache's
      * no-page degradation path. */
@@ -1868,7 +1869,6 @@ void app_main(void)
     RUN_TEST(test_browser_page_cache_degrades_without_a_page);
     /* Needs a live page: runs after the no-page cache test above. */
     RUN_TEST(test_tui_page_shot_bounds);
-    UNITY_END();
     UNITY_END();
 
     /* Image decode probe (imgdec component). */
@@ -1973,6 +1973,7 @@ void app_main(void)
     RUN_TEST(test_archive_header_rejects);
     RUN_TEST(test_archive_entry_fits);
     RUN_TEST(test_archive_path_safe);
+    UNITY_END();
 
     /* Pure video / EPUB-nav / archive-machine cores (components/video). */
     UNITY_BEGIN();

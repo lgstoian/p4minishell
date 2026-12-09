@@ -240,15 +240,18 @@ esp_err_t chat_stop(chat_handle_t h)
         ESP_LOGW(CHAT_TAG, "TX power restore failed (non-fatal)");
     }
 
+    /* Switch back to station-only mode, exactly like portal_stop(): the stack
+     * does NOT revert on its own, and leaving APSTA configured keeps the
+     * SoftAP alive after `chat host off`. */
+    if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK) {
+        ESP_LOGW(CHAT_TAG, "STA mode restore failed (non-fatal)");
+    }
+
     /* Destroy AP netif (also stops DHCP server). */
     if (h->ap_netif != NULL) {
         esp_netif_destroy_default_wifi(h->ap_netif);
         h->ap_netif = NULL;
     }
-
-    /* Return to STA-only mode if station is connected or configured. */
-    /* The portal does this implicitly by just destroying the AP netif;
-     * the Wi-Fi stack reverts to the previous mode. We mirror that. */
 
     /* Free resources. */
     if (h->mutex != NULL) {
@@ -259,6 +262,7 @@ esp_err_t chat_stop(chat_handle_t h)
     free(h->log);
     h->inbox = NULL;
     h->log = NULL;
+    free(h);
 
     ESP_LOGI(CHAT_TAG, "chat host stopped");
     return ESP_OK;

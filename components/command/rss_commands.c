@@ -29,6 +29,7 @@
  */
 
 #include "command.h"
+#include "browser_engine.h"
 #include "html.h"
 #include "markdown.h"
 #include "p4minishell_config.h"
@@ -347,7 +348,6 @@ static esp_err_t rss_cmd_open(int argc, char **argv)
     rss_item_t *item;
     int want;
     int index;
-    char *command;
 
     if (argc < 2) {
         shell_print_usage("Usage: rss open <name> [n]");
@@ -370,17 +370,12 @@ static esp_err_t rss_cmd_open(int argc, char **argv)
         return 1;
     }
 
-    command = malloc(strlen(item->link) + 16);
-    if (command == NULL) {
-        shell_print_error("rss: out of memory");
-        free(item);
-        return 1;
-    }
-    sprintf(command, "browser %s", item->link);
-    shell_execute_command(command);
-    free(command);
+    /* Call the ONE browser URL path directly. Building a shell line out of a
+     * feed-controlled link let `&`, `|` or `>` in the URL execute arbitrary
+     * commands. */
+    int rc = browser_engine_open(item->link);
     free(item);
-    return 0;
+    return rc == 0 ? 0 : 1;
 }
 
 /* ---- reset ---- */

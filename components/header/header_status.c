@@ -87,7 +87,8 @@ header_tone_t header_status_mem_tone(uint32_t free_bytes, uint32_t total_bytes)
     if (total_bytes == 0) {
         return HEADER_TONE_MUTED;
     }
-    percent = (int)((free_bytes * 100u) / total_bytes);
+    /* 64-bit math: free_bytes * 100 overflows uint32 past ~42 MB free. */
+    percent = (int)(((uint64_t)free_bytes * 100u) / total_bytes);
     if (percent <= P4_CONFIG_HEADER_MEM_CRIT_PCT) {
         return HEADER_TONE_ERR;
     }

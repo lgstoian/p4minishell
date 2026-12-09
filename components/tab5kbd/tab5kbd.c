@@ -307,8 +307,12 @@ esp_err_t tab5kbd_init(void)
 void tab5kbd_deinit(void)
 {
     s_tab5kbd.ready = false;
-    if (s_tab5kbd.task != NULL) {
-        vTaskDelay(pdMS_TO_TICKS(P4_CONFIG_TAB5KBD_POLL_PERIOD_MS + 10));
+    /* Wait for the poll task to finish any in-flight I2C drain and
+     * self-delete (it clears `task` right before). One poll period is not
+     * enough when a drain is retrying timeouts; deleting the device/bus
+     * underneath it would be a use-after-free. */
+    for (int waited = 0; s_tab5kbd.task != NULL && waited < 2000; waited += 10) {
+        vTaskDelay(pdMS_TO_TICKS(10));
     }
     if (s_tab5kbd.dev != NULL) {
         i2c_master_bus_rm_device(s_tab5kbd.dev);

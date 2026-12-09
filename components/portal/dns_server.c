@@ -138,9 +138,13 @@ void dns_server_task(void *arg)
         }
         qname_end += 5; /* +1 for the null terminator + 2 for QTYPE + 2 for QCLASS */
 
-        if (qname_end > len) {
-            /* Malformed query; just echo it back. */
-            memcpy(resp + resp_len, buf + resp_len, len - resp_len);
+        if (qname_end > len ||
+            qname_end + (int)sizeof(dns_answer_prefix) + 4 > (int)sizeof(resp)) {
+            /* Malformed query, or one whose question section leaves no room
+             * for the A-record answer: echo it back with no answer instead of
+             * writing past resp[]. */
+            rhdr->ancount = 0;
+            memcpy(resp + resp_len, buf + resp_len, (size_t)len - (size_t)resp_len);
             resp_len = len;
         } else {
             /* Copy the question section verbatim. */

@@ -1572,9 +1572,6 @@ esp_err_t archive_list_zip(const char *archive_path, archive_list_cb_t cb, void 
     return err;
 }
 
-/** Temporary file used to re-read one member while verifying its CRC. */
-#define ARCHIVE_VERIFY_TMP "sd:/tmp/.archive-verify.tmp"
-
 esp_err_t archive_verify_zip(const char *archive_path, archive_stats_t *stats)
 {
     void *handle = NULL;
@@ -1582,6 +1579,7 @@ esp_err_t archive_verify_zip(const char *archive_path, archive_stats_t *stats)
     esp_err_t err;
     int count;
     int i;
+    bool mismatch = false;
 
     if (stats == NULL) {
         memset(&local, 0, sizeof(local));
@@ -1595,8 +1593,11 @@ esp_err_t archive_verify_zip(const char *archive_path, archive_stats_t *stats)
     count = zip_get_count(handle);
     for (i = 0; i < count; i++) {
         zip_entry_t entry;
+        char tmp_path[P4_CONFIG_SD_PATH_BYTES];
         FILE *f;
-        uint32_t crc = 0;
+        /* strutil_crc32_update() is the zlib contract: seed 0xFFFFFFFF and
+         * invert the result. Seeding 0 made every member mismatch. */
+        uint32_t crc = 0xFFFFFFFFu;
         uint8_t *chunk;
 
         if (zip_get_entry(handle, i, &entry) != ESP_OK) {
@@ -1612,20 +1613,26 @@ esp_err_t archive_verify_zip(const char *archive_path, archive_stats_t *stats)
             continue;
         }
         /* The zip reader exposes no raw-member read, so materialize the
-         * member once and CRC the bytes actually written. */
-        if (zip_extract_entry(handle, &entry, ARCHIVE_VERIFY_TMP) != ESP_OK) {
+         * member once and CRC the bytes actually written. The path must be a
+         * resolved VFS path (sd:/ is a storage alias, not a mount). */
+        if (storage_temp_path(tmp_path, sizeof(tmp_path), "azv") != ESP_OK) {
             stats->skipped++;
             continue;
         }
-        f = fopen(ARCHIVE_VERIFY_TMP, "rb");
+        if (zip_extract_entry(handle, &entry, tmp_path) != ESP_OK) {
+            stats->skipped++;
+            continue;
+        }
+        f = fopen(tmp_path, "rb");
         if (f == NULL) {
+            remove(tmp_path);
             stats->skipped++;
             continue;
         }
         chunk = malloc(P4_CONFIG_ARCHIVE_CHUNK_BYTES);
         if (chunk == NULL) {
             fclose(f);
-            remove(ARCHIVE_VERIFY_TMP);
+            remove(tmp_path);
             zip_close(handle);
             return ESP_ERR_NO_MEM;
         }
@@ -1639,15 +1646,16 @@ esp_err_t archive_verify_zip(const char *archive_path, archive_stats_t *stats)
         }
         free(chunk);
         fclose(f);
-        remove(ARCHIVE_VERIFY_TMP);
+        remove(tmp_path);
 
-        if (crc != entry.crc32) {
+        if (~crc != entry.crc32) {
             stats->skipped++;
+            mismatch = true;
         } else {
             stats->files++;
             stats->bytes += entry.uncompressed_size;
         }
     }
     zip_close(handle);
-    return ESP_OK;
+    return mismatch ? ESP_FAIL : ESP_OK;
 }

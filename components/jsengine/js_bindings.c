@@ -94,6 +94,52 @@ static JSValue js_md(JSContext *ctx, JSValueConst this_val,
     return r;
 }
 
+/** Bounded append: clamps the position to cap - 1 so a truncated write can
+ *  never underflow the next size argument. */
+static int rss_json_append(char *buf, size_t cap, int pos, const char *format, ...)
+{
+    va_list args;
+    int n;
+
+    if (pos < 0 || (size_t)pos >= cap) {
+        return (int)cap - 1;
+    }
+    va_start(args, format);
+    n = vsnprintf(buf + pos, cap - (size_t)pos, format, args);
+    va_end(args);
+    if (n < 0) {
+        return pos;
+    }
+    pos += n;
+    return (pos >= (int)cap) ? (int)cap - 1 : pos;
+}
+
+/** Append one string escaped for JSON (no surrounding quotes). */
+static int rss_json_append_escaped(char *buf, size_t cap, int pos, const char *text)
+{
+    if (text == NULL) {
+        return pos;
+    }
+    for (; *text != '\0'; text++) {
+        unsigned char c = (unsigned char)*text;
+
+        if (c == '"' || c == '\\') {
+            pos = rss_json_append(buf, cap, pos, "\\%c", c);
+        } else if (c == '\n') {
+            pos = rss_json_append(buf, cap, pos, "\\n");
+        } else if (c == '\r') {
+            pos = rss_json_append(buf, cap, pos, "\\r");
+        } else if (c == '\t') {
+            pos = rss_json_append(buf, cap, pos, "\\t");
+        } else if (c < 0x20) {
+            pos = rss_json_append(buf, cap, pos, "\\u%04x", c);
+        } else {
+            pos = rss_json_append(buf, cap, pos, "%c", c);
+        }
+    }
+    return pos;
+}
+
 static JSValue js_rss_parse(JSContext *ctx, JSValueConst this_val,
                              int argc, JSValueConst *argv)
 {
@@ -108,23 +154,33 @@ static JSValue js_rss_parse(JSContext *ctx, JSValueConst this_val,
         return JS_NewString(ctx, "Error: RSS parse failed");
     }
     JS_FreeCString(ctx, data);
-    char *json = malloc(P4_CONFIG_RSS_ITEM_CAPACITY * 64);
+    size_t cap = (size_t)P4_CONFIG_RSS_ITEM_CAPACITY * 64;
+    char *json = malloc(cap);
     if (!json) { rss_feed_free(&feed); return JS_NewString(ctx, "Error: out of memory"); }
     int pos = 0;
-    pos += snprintf(json + pos, P4_CONFIG_RSS_ITEM_CAPACITY * 64 - pos,
-                    "{\"title\":\"%s\",\"link\":\"%s\",\"description\":\"%s\",\"items\":[",
-                    feed.title[0] ? feed.title : "", feed.link[0] ? feed.link : "",
-                    feed.description[0] ? feed.description : "");
+    pos = rss_json_append(json, cap, pos, "{\"title\":\"");
+    pos = rss_json_append_escaped(json, cap, pos, feed.title);
+    pos = rss_json_append(json, cap, pos, "\",\"link\":\"");
+    pos = rss_json_append_escaped(json, cap, pos, feed.link);
+    pos = rss_json_append(json, cap, pos, "\",\"description\":\"");
+    pos = rss_json_append_escaped(json, cap, pos, feed.description);
+    pos = rss_json_append(json, cap, pos, "\",\"items\":[");
     for (int i = 0; i < feed.item_count && i < 20; i++) {
         rss_item_t *item = &feed.items[i];
-        if (i > 0) pos += snprintf(json + pos, P4_CONFIG_RSS_ITEM_CAPACITY * 64 - pos, ",");
-        pos += snprintf(json + pos, P4_CONFIG_RSS_ITEM_CAPACITY * 64 - pos,
-                        "{\"title\":\"%s\",\"link\":\"%s\",\"summary\":\"%s\",\"author\":\"%s\",\"date\":\"%s\"}",
-                        item->title[0] ? item->title : "", item->link[0] ? item->link : "",
-                        item->summary[0] ? item->summary : "", item->author[0] ? item->author : "",
-                        item->published[0] ? item->published : "");
+        if (i > 0) pos = rss_json_append(json, cap, pos, ",");
+        pos = rss_json_append(json, cap, pos, "{\"title\":\"");
+        pos = rss_json_append_escaped(json, cap, pos, item->title);
+        pos = rss_json_append(json, cap, pos, "\",\"link\":\"");
+        pos = rss_json_append_escaped(json, cap, pos, item->link);
+        pos = rss_json_append(json, cap, pos, "\",\"summary\":\"");
+        pos = rss_json_append_escaped(json, cap, pos, item->summary);
+        pos = rss_json_append(json, cap, pos, "\",\"author\":\"");
+        pos = rss_json_append_escaped(json, cap, pos, item->author);
+        pos = rss_json_append(json, cap, pos, "\",\"date\":\"");
+        pos = rss_json_append_escaped(json, cap, pos, item->published);
+        pos = rss_json_append(json, cap, pos, "\"}");
     }
-    pos += snprintf(json + pos, P4_CONFIG_RSS_ITEM_CAPACITY * 64 - pos, "]}");
+    pos = rss_json_append(json, cap, pos, "]}");
     JSValue r = JS_NewString(ctx, json);
     free(json); rss_feed_free(&feed);
     return r;
@@ -158,7 +214,9 @@ static JSValue js_tui_box(JSContext *ctx, JSValueConst this_val,
     int32_t x, y, w, h;
     JS_ToInt32(ctx, &x, argv[0]); JS_ToInt32(ctx, &y, argv[1]);
     JS_ToInt32(ctx, &w, argv[2]); JS_ToInt32(ctx, &h, argv[3]);
-    const char *style = (argc >= 5) ? JS_ToCString(ctx, argv[4]) : "single";
+    /* Only a JS_ToCString() result may reach JS_FreeCString(); the default
+     * "single" is a string literal. */
+    const char *style = (argc >= 5) ? JS_ToCString(ctx, argv[4]) : NULL;
     const char *title = (argc >= 6) ? JS_ToCString(ctx, argv[5]) : NULL;
     tui_draw_box(x, y, w, h, style ? style : "single", 16, 16, title);
     if (style) JS_FreeCString(ctx, style);
@@ -174,7 +232,7 @@ static JSValue js_tui_line(JSContext *ctx, JSValueConst this_val,
     int32_t x1, y1, x2, y2;
     JS_ToInt32(ctx, &x1, argv[0]); JS_ToInt32(ctx, &y1, argv[1]);
     JS_ToInt32(ctx, &x2, argv[2]); JS_ToInt32(ctx, &y2, argv[3]);
-    const char *style = (argc >= 5) ? JS_ToCString(ctx, argv[4]) : "single";
+    const char *style = (argc >= 5) ? JS_ToCString(ctx, argv[4]) : NULL;
     tui_draw_line(x1, y1, x2, y2, style ? style : "single", 16, 16);
     if (style) JS_FreeCString(ctx, style);
     return JS_UNDEFINED;

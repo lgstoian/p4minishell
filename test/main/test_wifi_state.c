@@ -38,8 +38,14 @@ void test_wifi_state_transitions(void)
 
     /* Connected should be false initially (or reflect actual state) */
     bool connected = networking_wifi_is_connected();
-    /* Just verify it returns a valid bool — actual value depends on HW */
-    TEST_ASSERT_TRUE(connected == true || connected == false);
+    /* The flag and the state must agree: a station can only be associated
+     * once the runtime is starting or started. The actual value depends on
+     * the hardware/AP, so assert the invariant, not a fixed answer. */
+    networking_wifi_state_t st = networking_wifi_state();
+    if (connected) {
+        TEST_ASSERT_TRUE(st == NETWORKING_WIFI_STATE_STARTED ||
+                         st == NETWORKING_WIFI_STATE_STARTING);
+    }
 
     /* Last error should be valid */
     esp_err_t err = networking_wifi_last_error();

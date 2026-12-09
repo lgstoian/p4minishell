@@ -830,7 +830,13 @@ static JSValue canvas_get_image_data(JSContext *ctx, JSValueConst this_val,
     (void)JS_ToInt32(ctx, &y, argv[1]);
     (void)JS_ToInt32(ctx, &w, argv[2]);
     (void)JS_ToInt32(ctx, &h, argv[3]);
-    if (w < 1 || h < 1) return JS_NULL;
+    /* The rectangle is later clamped to the canvas, so the read can fill up to
+     * canvas_w * canvas_h * 4 bytes. Bound w/h first: on 32-bit size_t the
+     * product below wraps for large JS values and would allocate a few bytes. */
+    if (w < 1 || h < 1 || w > JS_CANVAS_MAX_W || h > JS_CANVAS_MAX_H ||
+        (size_t)w > SIZE_MAX / 4u / (size_t)h) {
+        return JS_NULL;
+    }
     pixels = malloc((size_t)w * (size_t)h * 4u);
     if (pixels == NULL) return JS_NULL;
     if (!js_canvas_read_rect_rgba(canvas, x, y, w, h, pixels)) {

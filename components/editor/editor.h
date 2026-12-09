@@ -183,11 +183,17 @@ typedef struct {
 
     /**
      * Opaque undo/redo ring storage. Sized for two rings of
-     * P4_CONFIG_EDITOR_UNDO_DEPTH snapshot descriptors (each ~72 bytes of
-     * metadata; the document bytes themselves live on the heap). Owned by
-     * editor_doc.c; never touched outside this module.
+     * P4_CONFIG_EDITOR_UNDO_DEPTH snapshot descriptors (metadata only; the
+     * document bytes themselves live on the heap). Owned by editor_doc.c;
+     * never touched outside this module. The union forces pointer alignment:
+     * editor_doc.c casts this storage to editor_undo_state_t, which contains
+     * pointers, and a plain byte array at this struct offset would be
+     * misaligned on 64-bit hosts.
      */
-    unsigned char undo_storage[P4_CONFIG_EDITOR_UNDO_DEPTH * 2 * 80];
+    union {
+        max_align_t align;
+        unsigned char bytes[P4_CONFIG_EDITOR_UNDO_DEPTH * 2 * 80];
+    } undo_storage;
 } editor_doc_t;
 
 /* ========================================================================

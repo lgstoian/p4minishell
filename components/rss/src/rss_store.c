@@ -591,14 +591,24 @@ static esp_err_t store_write_subs_unlocked(void)
         return ESP_ERR_NOT_FOUND;
     }
 
-    fputs(RSS_RECORD_HEADER, file);
+    bool write_ok = (fputs(RSS_RECORD_HEADER, file) >= 0);
     for (int i = 0; i < s_count; i++) {
         if (!rss_store_render_record(&s_subs[i], s_line, P4_CONFIG_RSS_STORE_LINE_BYTES)) {
             continue;
         }
-        fprintf(file, "%s\n", s_line);
+        if (fprintf(file, "%s\n", s_line) < 0) {
+            write_ok = false;
+        }
     }
-    fclose(file);
+    if (fclose(file) != 0) {
+        write_ok = false;
+    }
+    if (!write_ok) {
+        /* Never swap a truncated temp over the good subscription list. */
+        remove(resolved_tmp);
+        shell_sd_end(&session, "rss save");
+        return ESP_ERR_INVALID_STATE;
+    }
 
     if (storage_replace_file(resolved_tmp, resolved) != ESP_OK) {
         shell_sd_end(&session, "rss save");

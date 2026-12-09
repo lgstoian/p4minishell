@@ -156,8 +156,17 @@ static void shell_mouse_scroll_cb(void *user_data)
 void usb_host_scroll_transcript(int32_t pixels)
 {
     /* The USB module task is not the LVGL task; queue the scroll onto the LVGL
-     * task exactly like the USB keyboard injection path does. */
-    if (lv_async_call(shell_mouse_scroll_cb, (void *)(intptr_t)pixels) != LV_RESULT_OK) {
+     * task exactly like the USB keyboard injection path does. lv_async_call()
+     * mutates LVGL's timer list, so it must run under the recursive port lock
+     * (the same rule editor_async_call() follows) - without it a scroll can
+     * corrupt the timer list the LVGL task is walking. */
+    if (!bsp_display_lock(0)) {
+        shell_record_warningf("usb", "mouse scroll dispatch failed");
+        return;
+    }
+    esp_err_t rc = lv_async_call(shell_mouse_scroll_cb, (void *)(intptr_t)pixels);
+    bsp_display_unlock();
+    if (rc != LV_RESULT_OK) {
         shell_record_warningf("usb", "mouse scroll dispatch failed");
     }
     /* A USB mouse scroll is user activity for the power idle clock. */

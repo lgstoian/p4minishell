@@ -15,11 +15,35 @@
 #include <stdio.h>
 #include <math.h>
 #include <ctype.h>
+#include <stdarg.h>
 
 /* Forward declarations: the entry points above dispatch to these
  * helpers, which are defined further down the file. */
 static cas_node_t *cas_pool_alloc(cas_expr_t *expr);
 static double cas_eval_num_internal(const cas_expr_t *expr, const cas_node_t *node);
+
+/** Bounded append for the serializer: clamps *pos so a truncated write can
+ *  never make the next (buf_size - *pos) underflow and write out of bounds. */
+static void cas_buf_append(char *buf, size_t buf_size, size_t *pos,
+                           const char *format, ...)
+{
+    va_list args;
+    int n;
+
+    if (buf == NULL || pos == NULL || buf_size == 0 || *pos >= buf_size - 1) {
+        return;
+    }
+    va_start(args, format);
+    n = vsnprintf(buf + *pos, buf_size - *pos, format, args);
+    va_end(args);
+    if (n > 0) {
+        *pos += (size_t)n;
+        if (*pos > buf_size - 1) {
+            *pos = buf_size - 1;
+        }
+    }
+}
+
 static void cas_node_to_string_rec(const cas_expr_t *expr, const cas_node_t *node, bool latex, char *buf, size_t *pos, size_t buf_size);
 static int64_t cas_gcd(int64_t a, int64_t b);
 
@@ -359,42 +383,35 @@ static void cas_node_to_string_rec(const cas_expr_t *expr, const cas_node_t *nod
 
     switch (node->type) {
         case CAS_NODE_NUMBER: {
-            int n = snprintf(buf + *pos, buf_size - *pos, "%g", node->value.v.d);
-            if (n > 0) *pos += n;
+            cas_buf_append(buf, buf_size, pos, "%g", node->value.v.d);
             break;
         }
         case CAS_NODE_RATIONAL: {
-            int n = snprintf(buf + *pos, buf_size - *pos, "%" PRId64 "/%" PRId64,
+            cas_buf_append(buf, buf_size, pos, "%" PRId64 "/%" PRId64,
                             node->value.v.rat.num, node->value.v.rat.den);
-            if (n > 0) *pos += n;
             break;
         }
         case CAS_NODE_VARIABLE: {
             if (node->value.v.str) {
-                int n = snprintf(buf + *pos, buf_size - *pos, "%s", node->value.v.str);
-                if (n > 0) *pos += n;
+                cas_buf_append(buf, buf_size, pos, "%s", node->value.v.str);
             }
             break;
         }
         case CAS_NODE_TEXT: {
             if (node->value.v.str) {
                 if (latex) {
-                    int n = snprintf(buf + *pos, buf_size - *pos, "\\text{%s}", node->value.v.str);
-                    if (n > 0) *pos += n;
+                    cas_buf_append(buf, buf_size, pos, "\\text{%s}", node->value.v.str);
                 } else {
-                    int n = snprintf(buf + *pos, buf_size - *pos, "\"%s\"", node->value.v.str);
-                    if (n > 0) *pos += n;
+                    cas_buf_append(buf, buf_size, pos, "\"%s\"", node->value.v.str);
                 }
             }
             break;
         }
         case CAS_NODE_NEGATE: {
             if (latex) {
-                int n = snprintf(buf + *pos, buf_size - *pos, "-");
-                if (n > 0) *pos += n;
+                cas_buf_append(buf, buf_size, pos, "-");
             } else {
-                int n = snprintf(buf + *pos, buf_size - *pos, "-");
-                if (n > 0) *pos += n;
+                cas_buf_append(buf, buf_size, pos, "-");
             }
             if (node->child_count >= 1) {
                 cas_node_to_string_rec(expr, node->children[0], latex, buf, pos, buf_size);
@@ -419,8 +436,7 @@ static void cas_node_to_string_rec(const cas_expr_t *expr, const cas_node_t *nod
             }
 
             if (need_parens && node->child_count >= 1) {
-                int n = snprintf(buf + *pos, buf_size - *pos, "(");
-                if (n > 0) *pos += n;
+                cas_buf_append(buf, buf_size, pos, "(");
             }
 
             if (node->child_count >= 1) {
@@ -428,26 +444,22 @@ static void cas_node_to_string_rec(const cas_expr_t *expr, const cas_node_t *nod
             }
 
             if (node->type == CAS_NODE_POW) {
-                int n = snprintf(buf + *pos, buf_size - *pos, "%s", op);
-                if (n > 0) *pos += n;
+                cas_buf_append(buf, buf_size, pos, "%s", op);
                 if (node->child_count >= 2) {
                     cas_node_to_string_rec(expr, node->children[1], latex, buf, pos, buf_size);
                 }
                 if (latex) {
-                    int n = snprintf(buf + *pos, buf_size - *pos, "}");
-                    if (n > 0) *pos += n;
+                    cas_buf_append(buf, buf_size, pos, "}");
                 }
             } else {
-                int n = snprintf(buf + *pos, buf_size - *pos, "%s", op);
-                if (n > 0) *pos += n;
+                cas_buf_append(buf, buf_size, pos, "%s", op);
                 if (node->child_count >= 2) {
                     cas_node_to_string_rec(expr, node->children[1], latex, buf, pos, buf_size);
                 }
             }
 
             if (need_parens && node->child_count >= 1) {
-                int n = snprintf(buf + *pos, buf_size - *pos, ")");
-                if (n > 0) *pos += n;
+                cas_buf_append(buf, buf_size, pos, ")");
             }
             break;
         }
@@ -485,34 +497,27 @@ static void cas_node_to_string_rec(const cas_expr_t *expr, const cas_node_t *nod
                     break;
             }
 
-            int n = snprintf(buf + *pos, buf_size - *pos, "%s", func);
-            if (n > 0) *pos += n;
+            cas_buf_append(buf, buf_size, pos, "%s", func);
 
             if (node->child_count >= 1) {
                 if (latex && node->type == CAS_NODE_SQRT) {
-                    n = snprintf(buf + *pos, buf_size - *pos, "{");
-                    if (n > 0) *pos += n;
+                    cas_buf_append(buf, buf_size, pos, "{");
                 } else {
-                    n = snprintf(buf + *pos, buf_size - *pos, "(");
-                    if (n > 0) *pos += n;
+                    cas_buf_append(buf, buf_size, pos, "(");
                 }
                 cas_node_to_string_rec(expr, node->children[0], latex, buf, pos, buf_size);
                 if (latex && node->type == CAS_NODE_SQRT) {
-                    n = snprintf(buf + *pos, buf_size - *pos, "}");
-                    if (n > 0) *pos += n;
+                    cas_buf_append(buf, buf_size, pos, "}");
                 } else if (latex && node->type == CAS_NODE_ABS) {
-                    n = snprintf(buf + *pos, buf_size - *pos, "|");
-                    if (n > 0) *pos += n;
+                    cas_buf_append(buf, buf_size, pos, "|");
                 } else {
-                    n = snprintf(buf + *pos, buf_size - *pos, ")");
-                    if (n > 0) *pos += n;
+                    cas_buf_append(buf, buf_size, pos, ")");
                 }
             }
             break;
         }
         default: {
-            int n = snprintf(buf + *pos, buf_size - *pos, "?");
-            if (n > 0) *pos += n;
+            cas_buf_append(buf, buf_size, pos, "?");
             break;
         }
     }

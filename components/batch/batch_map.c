@@ -115,7 +115,19 @@ static esp_err_t map_store_slot(const char *map_name, const char *key, const cha
         char slot[MAP_NAME_BYTES];
         map_slot_name(map_name, h, i, slot, sizeof(slot));
         const char *existing = shell_env_get(slot);
-        if (existing == NULL || strcmp(existing, key) == 0) {
+        /* Slots store "key=value", so the stored entry must be parsed before
+         * its key can be compared (the old whole-entry compare never matched
+         * an existing key and appended a duplicate). */
+        bool same_key = false;
+        if (existing != NULL) {
+            char stored_key[MAP_KEY_BYTES];
+            char stored_value[MAP_VALUE_BYTES];
+            if (map_parse_entry(existing, stored_key, sizeof(stored_key),
+                                stored_value, sizeof(stored_value))) {
+                same_key = (strcmp(stored_key, key) == 0);
+            }
+        }
+        if (existing == NULL || same_key) {
             /* Store as "key=value" (separator is '=') */
             char entry[MAP_VALUE_BYTES];
             snprintf(entry, sizeof(entry), "%.*s=%.*s",
@@ -271,9 +283,11 @@ void shell_command_map(int argc, char **argv)
     }
 
     char flag = (char)toupper((unsigned char)argv[1][1]);
+    /* `/size` shares S with `/set`: match the full text so both work. */
+    bool is_size = (strcasecmp(argv[1], "/size") == 0);
 
     /* /set MAPNAME KEY VALUE */
-    if (flag == 'S' && argc >= 5) {
+    if (flag == 'S' && !is_size && argc >= 5) {
         char key[MAP_KEY_BYTES];
         snprintf(key, sizeof(key), "%s", argv[3]);
         /* Value may contain spaces - join remaining args */
@@ -434,7 +448,7 @@ void shell_command_map(int argc, char **argv)
     }
 
     /* /size MAPNAME */
-    if (flag == 'Z' && argc >= 3) {
+    if (is_size && argc >= 3) {
         char numbuf[12];
         snprintf(numbuf, sizeof(numbuf), "%d", map_size(map_name));
         shell_transcript_appendf("%s\n", numbuf);

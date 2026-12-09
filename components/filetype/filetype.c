@@ -87,6 +87,7 @@ const char *filetype_name(filetype_t type)
     case FILETYPE_HTML: return "html";
     case FILETYPE_XHTML: return "xhtml";
     case FILETYPE_XML: return "xml";
+    case FILETYPE_SCRIPT: return "script";
     default: return "unknown";
     }
 }

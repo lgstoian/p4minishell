@@ -205,7 +205,9 @@ esp_err_t himem_peek(int h, size_t offset, size_t count,
             return ESP_ERR_INVALID_ARG;
         }
         count = 0;
-    } else if (count == 0 || offset + count > s_himem[h].size) {
+    } else if (count == 0 || count > s_himem[h].size - offset) {
+        /* Compare without adding: offset + count would wrap size_t and a
+         * wrapped request would leave `count` huge for the caller. */
         count = s_himem[h].size - offset;
     }
     if (ptr_out != NULL) {
