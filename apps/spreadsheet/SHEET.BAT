@@ -54,10 +54,11 @@ echo [M-SHEET-RECALC] rows=%SR% cols=%SC%
 echo [M-DOS-SHEET] screen=SHEET-GRID panels=2 head="MICROSHEET" theme=amber bars=0 table=Y spark=0 status=Y
 
 :keys
-choice /C:ijklneq /N "Move IJKL / edit E / save S / quit Q"
+rem Key order defines the ERRORLEVEL: i=1 j=2 k=3 l=4 s=5 e=6 q=7.
+choice /C:ijklseq /N "Move IJKL / edit E / save S / quit Q"
 if errorlevel 7 goto :quit
-if errorlevel 6 goto :save
-if errorlevel 5 goto :edit
+if errorlevel 6 goto :edit
+if errorlevel 5 goto :save
 if errorlevel 4 goto :right
 if errorlevel 3 goto :left
 if errorlevel 2 goto :down

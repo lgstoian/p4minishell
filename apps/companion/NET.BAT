@@ -80,7 +80,7 @@ ask /v:pass "Password" /p
 if errorlevel 1 goto main
 if "%ssid%"=="" goto main
 draw text 5 10 "Connecting to %ssid%..." 14
-wifi connect %ssid% %pass%
+wifi connect "%ssid%" "%pass%"
 if errorlevel 1 dialog "Wi-Fi" "Connection failed." "OK"
 if not errorlevel 1 dialog "Wi-Fi" "Connected to %ssid%!" "OK"
 goto main
@@ -94,7 +94,7 @@ if errorlevel 1 goto main
 if "%ssid%"=="" goto main
 ask /v:pass "Password" /p
 if errorlevel 1 goto main
-wifi connect %ssid% %pass%
+wifi connect "%ssid%" "%pass%"
 if errorlevel 1 dialog "Wi-Fi" "Connection failed." "OK"
 goto main
 

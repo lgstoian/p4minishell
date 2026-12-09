@@ -39,7 +39,7 @@ rem app drive through a temporary cd, then restore the caller's directory.
 set OLDDIR=%CD%
 cd %APPDRIVE%/
 set lines=0
-for /f %%a in (MEMLOG.CSV) do set /a lines+=1
+for /f %%a in (MEMLOG.CSV) do set /a lines+=1 > NUL
 cd %OLDDIR%
 set OLDDIR=
 if %lines% GTR 200 copy %APPDRIVE%/MEMLOG.CSV %APPDRIVE%/MEMLOG.OLD > NUL

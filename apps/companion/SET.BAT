@@ -270,17 +270,19 @@ gosub %APPROOT%/APPLIB.BAT::page single
 draw text 34 2 "SECURITY" 14
 draw text 5 5 "Owner info, passcode lock, private records."
 list "Security" "Owner info" "Conceal: show" "Conceal: mask" "Conceal: hide" "Boot lock on" "Boot lock off" "Set passcode" "Clear passcode" "Lock now" "Back"
+rem `list` returns the 0-based item index: 0 owner, 1 show, 2 mask, 3 hide,
+rem 4 boot on, 5 boot off, 6 setpass, 7 clearpass, 8 lock, 9 back.
 if errorlevel 255 goto :main
-if errorlevel 10 goto :main
-if errorlevel 9 security lock & goto :sec_done
-if errorlevel 8 security clearpass & goto :sec_wait
-if errorlevel 7 security setpass & goto :sec_wait
-if errorlevel 6 security bootlock off & goto :sec_done
-if errorlevel 5 security bootlock on & goto :sec_done
-if errorlevel 4 security conceal hide & goto :sec_done
-if errorlevel 3 security conceal mask & goto :sec_done
-if errorlevel 2 security conceal show & goto :sec_done
-if errorlevel 1 goto :sec_owner
+if errorlevel 9 goto :main
+if errorlevel 8 security lock & goto :sec_done
+if errorlevel 7 security clearpass & goto :sec_wait
+if errorlevel 6 security setpass & goto :sec_wait
+if errorlevel 5 security bootlock off & goto :sec_done
+if errorlevel 4 security bootlock on & goto :sec_done
+if errorlevel 3 security conceal hide & goto :sec_done
+if errorlevel 2 security conceal mask & goto :sec_done
+if errorlevel 1 security conceal show & goto :sec_done
+rem index 0 falls through to the owner prompts
 ask /v:val "Owner name"
 if errorlevel 1 goto :security
 if not "%val%"=="" owner name %val%
