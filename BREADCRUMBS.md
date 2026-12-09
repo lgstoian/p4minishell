@@ -68,7 +68,7 @@ invert the only upward edges. Never add a trampoline.
 | imagefmt | leaf | media | image format caps and validation | - | `ai-context.md#image-support-rules` | `components/imagefmt` |
 | imgdec | leaf | media | the ONE PNG + JPEG decoder (LodePNG / TJpgDec, the libs LVGL already compiles) | [t](test/main/test_imgdec.c) | `ai-context.md#image-support-rules` | `components/imgdec` |
 | imu | leaf | platform | BMI270 accelerometer/gyro + orientation | [t](test/main/test_hardware.c) | `ai-context.md#module-layering-rules` | `components/imu` |
-| jsengine | leaf | app | QuickJS engine + shell/TUI/FS/batch bindings | - | `ai-context.md#module-layering-rules` | `components/jsengine` |
+| jsengine | leaf | app | QuickJS engine + shell/TUI/FS/batch bindings | [t](test/main/test_jsengine.c), [t](test/main/test_js_canvas.c) | `ai-context.md#module-layering-rules` | `components/jsengine` |
 | json | leaf | data | the ONE JSON reader: validate, pretty, walk, unescape | [t](test/main/test_json.c) | `ai-context.md#module-layering-rules` | `components/json` |
 | keyboard | leaf | ui | on-screen keyboard pages + external input state | [t](test/main/test_keyboard.c) | `ai-context.md#module-layering-rules` | `components/keyboard` |
 | led | leaf | platform | WS2812 status/notification LED engine | - | `ai-context.md#module-layering-rules` | `components/led` |
@@ -331,30 +331,30 @@ Every source file's trail (also in `breadcrumbs.json`):
 - `components/imu/src/bmi270_maximum_fifo.c` :: module=imu :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_hardware.c :: rules=ai-context.md#module-layering-rules
 - `components/imu/src/bmi2_ois.c` :: module=imu :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_hardware.c :: rules=ai-context.md#module-layering-rules
 - `components/imu/src/imu.c` :: module=imu :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_hardware.c :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/cutils.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/cutils.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/dtoa.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/dtoa.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/include/js_canvas.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/include/jsengine.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/js_bindings.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/js_bindings_core.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/js_canvas.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/js_canvas_js.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/js_canvas_js.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/js_dom.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/jsengine.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/libregexp-opcode.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/libregexp.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/libregexp.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/libunicode-table.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/libunicode.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/libunicode.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/list.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/quickjs-atom.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/quickjs-opcode.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/quickjs.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
-- `components/jsengine/quickjs.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/cutils.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/cutils.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/dtoa.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/dtoa.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/include/js_canvas.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/include/jsengine.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/js_bindings.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/js_bindings_core.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/js_canvas.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/js_canvas_js.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/js_canvas_js.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/js_dom.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/jsengine.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/libregexp-opcode.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/libregexp.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/libregexp.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/libunicode-table.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/libunicode.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/libunicode.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/list.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/quickjs-atom.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/quickjs-opcode.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/quickjs.c` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
+- `components/jsengine/quickjs.h` :: module=jsengine :: layer=leaf :: domain=app :: status=stable :: tests=test/main/test_jsengine.c,test/main/test_js_canvas.c :: rules=ai-context.md#module-layering-rules
 - `components/json/include/json.h` :: module=json :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_json.c :: rules=ai-context.md#module-layering-rules
 - `components/json/json.c` :: module=json :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_json.c :: rules=ai-context.md#module-layering-rules
 - `components/keyboard/keyboard.c` :: module=keyboard :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_keyboard.c :: rules=ai-context.md#module-layering-rules

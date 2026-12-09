@@ -797,7 +797,10 @@
         "ai-context.md#module-layering-rules"
       ],
       "status": "stable",
-      "tests": []
+      "tests": [
+        "test/main/test_jsengine.c",
+        "test/main/test_js_canvas.c"
+      ]
     },
     "json": {
       "domain": "data",
