@@ -1846,6 +1846,94 @@ void tui_alt_leave(void)
     tui_flush();
 }
 
+/* ---- serial mirror ------------------------------------------------------
+ * The TUI draws into the LVGL surface, so a serial-only session saw nothing
+ * of it. Mirror each presented frame to the UART console as ANSI: the same
+ * live cell grid, rewritten row by row in place (cursor addressing), so an
+ * animation costs its dirty rows. There is no second renderer: the cells come
+ * from the one frame buffer and the colours from the one DOS palette. The
+ * mirror stays silent while a binary transfer owns the stream.
+ */
+static bool s_serial_mirror = (P4_CONFIG_TUI_SERIAL_MIRROR != 0);
+
+void tui_set_serial_mirror(bool enabled)
+{
+    if (enabled && !s_serial_mirror) {
+        /* Start from a known screen so stale terminal content cannot mix with
+         * the mirrored grid. */
+        shell_uart_console_write_text("\x1b[2J\x1b[H");
+    }
+    s_serial_mirror = enabled;
+}
+
+bool tui_get_serial_mirror(void)
+{
+    return s_serial_mirror;
+}
+
+static void tui_mirror_rows(const tui_dirty_t *dirty)
+{
+    size_t cap;
+    char *line;
+
+    if (dirty == NULL || !dirty->any || !s_serial_mirror ||
+        shell_uart_console_rx_is_suspended()) {
+        return;
+    }
+    /* Worst case per cell: two 19-byte true-colour SGRs + a 3-byte glyph. */
+    cap = (size_t)s_cols * 48u + 64u;
+    line = p4heap_alloc_psram(cap);
+    if (line == NULL) {
+        return;
+    }
+    for (int row = dirty->min_row; row <= dirty->max_row && row <= s_rows; row++) {
+        size_t pos = 0;
+        int last_fg = -1;
+        int last_bg = -1;
+
+        if (row < 1) {
+            continue;
+        }
+        pos += (size_t)snprintf(line + pos, cap - pos, "\x1b[%d;1H\x1b[0m", row);
+        for (int col = 1; col <= s_cols && pos + 48 < cap; col++) {
+            const tui_cell_t *cell = tui_frame_cell(&s_frame, col, row);
+            size_t l;
+
+            if (cell == NULL) {
+                break;
+            }
+            if ((int)cell->fg != last_fg || (int)cell->bg != last_bg) {
+                uint32_t fg = tui_dos_color_rgb(cell->fg);
+                uint32_t bg = tui_dos_color_rgb(cell->bg);
+
+                pos += (size_t)snprintf(line + pos, cap - pos,
+                                        "\x1b[38;2;%u;%u;%um\x1b[48;2;%u;%u;%um",
+                                        (unsigned)((fg >> 16) & 0xFF), (unsigned)((fg >> 8) & 0xFF),
+                                        (unsigned)(fg & 0xFF),
+                                        (unsigned)((bg >> 16) & 0xFF), (unsigned)((bg >> 8) & 0xFF),
+                                        (unsigned)(bg & 0xFF));
+                last_fg = cell->fg;
+                last_bg = cell->bg;
+                if (pos + 8 >= cap) {
+                    break;
+                }
+            }
+            l = strlen(cell->utf8);
+            if (l > sizeof(cell->utf8) - 1) {
+                l = sizeof(cell->utf8) - 1;
+            }
+            if (pos + l + 8 >= cap) {
+                break;
+            }
+            memcpy(line + pos, cell->utf8, l);
+            pos += l;
+        }
+        (void)snprintf(line + pos, cap - pos, "\x1b[0m\x1b[K");
+        shell_uart_console_write_text(line);
+    }
+    p4heap_free(line);
+}
+
 void tui_flush(void)
 {
     size_t cap;
@@ -1899,6 +1987,7 @@ void tui_flush(void)
     lvgl_port_unlock();
     heap_caps_free(buf);
     tui_frame_commit(&s_frame);
+    tui_mirror_rows(&dirty);
     /* Present point for the TUI frame-pacing stats (`tui stats`). */
     gfx_frame_stats_sample(&s_tui_stats, (uint64_t)esp_timer_get_time());
 }

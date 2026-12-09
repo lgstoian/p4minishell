@@ -1132,7 +1132,9 @@ void tui_fill(int x, int y, int w, int h, char ch, uint8_t fg, uint8_t bg);
 void tui_set_default_color(uint8_t fg, uint8_t bg); /* 16 = default, backs color */
 void tui_get_default_color(uint8_t *fg_out, uint8_t *bg_out);
 void tui_alt_enter(void); void tui_alt_leave(void); /* ESC[?1049h/l save/restore heap copy */
-void tui_flush(void);                         /* coalesce per fg run, emit #RRGGBB per run via ansi_get_palette_color (PowerShell palette, no duplicate), lv_label recolor on s_tui_label */
+void tui_flush(void);                         /* diff the frame, render through the ONE cell renderer (tui_frame.h), lv_label recolor on s_tui_label; mirrors dirty rows to serial when enabled */
+void tui_set_serial_mirror(bool enabled);      /* default P4_CONFIG_TUI_SERIAL_MIRROR; enabling clears the terminal; `tui mirror on|off` */
+bool tui_get_serial_mirror(void);              /* true while TUI frames are mirrored to the serial console */
 void tui_refresh_surface(void);               /* windows_refresh_tui_surface + flush on rotation/keyboard */
 void tui_enter_fullscreen(void); void tui_exit_fullscreen(void); bool tui_is_fullscreen(void);
                                              /* hide/restore header via windows_set_fullscreen/header_set_visible, keep header visible by default, dynamic keyboard scaling via windows_notify_keyboard_visibility */
@@ -1193,7 +1195,7 @@ int modal_progress_run(const char *title, const char *label, uint32_t total,
   `draw bar`/`draw image`; `tui_draw_table_ex` carries the cursor/selection
   state for `draw table`/`draw list`.
 
-- `tui_draw_box`/`tui_draw_line` honor style and title via `tui_cell_set` (`components/tui/tui.c`) with full UTF-8 `SH_BOX_*`; `tui_flush` (`components/tui/tui.c`) renders fg/bg via `lv_label` recolor `#RRGGBB` per fg run using `ansi_get_palette_color`.
+- `tui_draw_box`/`tui_draw_line` honor style and title via `tui_cell_set` (`components/tui/tui.c`) with full UTF-8 `SH_BOX_*`; `tui_flush` (`components/tui/tui.c`) diffs the double-buffered frame, renders it through the ONE cell renderer (`tui_frame.h`) into the `lv_label` recolor markup, and mirrors dirty rows to the serial console when `tui mirror` is on.
 - `tui status` (command layer) reports `transcript rect`, the `app viewport` the grid is resolved against, `cols/rows`, `fullscreen`, `grid fit`, and `cell font WxH (slot N of M)` or `(unbound)`, `tui clear`/`tui fullscreen on|off`/`tui refresh`/`tui selftest` dispatch here.
 - `draw` batch verb (`components/command/command.c`) auto-enters TUI via `tui_init` when no TUI/modal surface is active, otherwise reuses the active buffer; batch verbs `draw box`/`line`/`fill`/`text`/`clear`/`window`/`fullscreen` map directly to these primitives.
 - Prompt fixed: `main/main.c` input line and `components/modal/modal_surf.c` `ask` placeholder use `shell_prompt_render_plain()` (`components/shell/shell.c`); screenshot debug loop `grab_screenshot.py --port COM11 --out out.png --crop-transcript` + `capture_tui.py` crops to transcript rect for pixel-perfect verification.

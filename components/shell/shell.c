@@ -260,6 +260,10 @@ static portMUX_TYPE s_async_transcript_lock = portMUX_INITIALIZER_UNLOCKED;
 static SemaphoreHandle_t s_uart_console_lock;
 static bool s_uart_console_running;
 static TaskHandle_t s_uart_console_task_handle;
+/* Nesting depth of shell_uart_console_rx_begin()/rx_end(): while non-zero the
+ * console's raw byte stream belongs to a binary transfer and nothing else may
+ * write to it (the TUI serial mirror checks this). */
+static volatile int s_console_rx_suspended;
 /* Timestamp (us) of the first "disconnected" observation in the current streak;
  * 0 while the SOF monitor reports connected. Used to tolerate transient false
  * disconnects without blocking on-device when no host is attached. */
@@ -3598,6 +3602,11 @@ void shell_uart_console_write_text(const char *text)
     }
 }
 
+bool shell_uart_console_rx_is_suspended(void)
+{
+    return s_console_rx_suspended > 0;
+}
+
 void shell_uart_console_rx_begin(void)
 {
     /* Suspend the console reader so it cannot consume stdin while this caller
@@ -3608,6 +3617,7 @@ void shell_uart_console_rx_begin(void)
      * runs there so a modal can be captured while the worker is blocked), it
      * must not suspend itself: it is already busy and cannot read stdin until
      * the stream finishes. A self-suspend would never be resumed. */
+    s_console_rx_suspended++;
     if (s_uart_console_task_handle != NULL &&
         s_uart_console_task_handle != xTaskGetCurrentTaskHandle()) {
         vTaskSuspend(s_uart_console_task_handle);
@@ -3616,6 +3626,9 @@ void shell_uart_console_rx_begin(void)
 
 void shell_uart_console_rx_end(void)
 {
+    if (s_console_rx_suspended > 0) {
+        s_console_rx_suspended--;
+    }
     if (s_uart_console_task_handle != NULL &&
         s_uart_console_task_handle != xTaskGetCurrentTaskHandle()) {
         vTaskResume(s_uart_console_task_handle);

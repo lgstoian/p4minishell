@@ -567,6 +567,11 @@
 /** Logical TUI grid rows (DOS 25 is the default). */
 #define P4_CONFIG_TUI_ROWS                      25
 
+/** Mirror every presented TUI frame to the serial console as ANSI text, so a
+ *  serial-only session sees what the TUI shows. Runtime-togglable with
+ *  `tui mirror on|off`; suppressed while a binary transfer owns the stream. */
+#define P4_CONFIG_TUI_SERIAL_MIRROR             1
+
 /** Maximum items `list` will show (truncates with a warning). */
 #define P4_CONFIG_TUI_LIST_MAX_ITEMS            64
 

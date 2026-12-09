@@ -1906,7 +1906,7 @@ void shell_command_locate(int argc, char **argv)
 void shell_command_tui(int argc, char **argv)
 {
     if (argc < 2) {
-        shell_print_usage("Usage: tui fullscreen <on|off> | tui status | tui stats | tui clear | tui selftest | tui dump [from] [to] [/a] | tui frame status|diff|flush|reset | tui focus <name|next|prev> | tui layout <row|column|grid> ... | tui scroll <name> <viewport> <content> [delta] | tui route <key>");
+        shell_print_usage("Usage: tui fullscreen <on|off> | tui status | tui stats | tui clear | tui selftest | tui dump [from] [to] [/a] | tui mirror [on|off] | tui frame status|diff|flush|reset | tui focus <name|next|prev> | tui layout <row|column|grid> ... | tui scroll <name> <viewport> <content> [delta] | tui route <key>");
         batch_set_errorlevel(2);
         return;
     }
@@ -1935,6 +1935,25 @@ void shell_command_tui(int argc, char **argv)
             batch_set_errorlevel(0);
             return;
         }
+    } else if (shell_text_equals_ignore_case(argv[1], "mirror")) {
+        /* Serial mirror of the TUI output (it is otherwise invisible on a
+         * serial-only session). Bare form reports the state. */
+        if (argc >= 3) {
+            if (shell_text_equals_ignore_case(argv[2], "on")) {
+                tui_set_serial_mirror(true);
+            } else if (shell_text_equals_ignore_case(argv[2], "off")) {
+                tui_set_serial_mirror(false);
+            } else {
+                shell_print_usage("Usage: tui mirror [on|off]");
+                batch_set_errorlevel(2);
+                return;
+            }
+        }
+        shell_transcript_appendf("tui.mirror=%s serial_owned=%s\n",
+                                 tui_get_serial_mirror() ? "on" : "off",
+                                 shell_uart_console_rx_is_suspended() ? "yes" : "no");
+        batch_set_errorlevel(0);
+        return;
     } else if (shell_text_equals_ignore_case(argv[1], "status")) {
         int cell_w = 0;
         int cell_h = 0;
@@ -2277,7 +2296,7 @@ void shell_command_tui(int argc, char **argv)
         batch_set_errorlevel(0);
         return;
     }
-    shell_print_usage("Usage: tui fullscreen <on|off> | tui status | tui stats | tui clear | tui selftest | tui dump [from] [to] [/a] | tui frame status|diff|flush|reset | tui focus <name|next|prev> | tui layout <row|column|grid> ... | tui scroll <name> <viewport> <content> [delta] | tui route <key>");
+    shell_print_usage("Usage: tui fullscreen <on|off> | tui status | tui stats | tui clear | tui selftest | tui dump [from] [to] [/a] | tui mirror [on|off] | tui frame status|diff|flush|reset | tui focus <name|next|prev> | tui layout <row|column|grid> ... | tui scroll <name> <viewport> <content> [delta] | tui route <key>");
     batch_set_errorlevel(2);
 }
 

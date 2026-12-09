@@ -1875,6 +1875,7 @@ the raster core + 8x8 font are `components/gfx/`
 - Prompt: all inputs MUST honor `shell_prompt_render_plain()` (`components/shell/shell.c`): `main/main.c` input line echo `SHELL_PROMPT` → `shell_prompt_render_plain()`, `components/modal/modal_surf.c` `ask` placeholder `shell_prompt_render_plain()` + `keyboard_bind_textarea`, shell echo situational `SH_PROMPT` color.
 - Screenshot debug loop (`grab_screenshot.py --port COM11 --out out.png --crop-transcript` + `capture_tui.py`) crops to transcript rect for pixel-perfect verification; use it during hardware bug hunting.
 - The cell buffer is heap-allocated (PSRAM `MALLOC_CAP_SPIRAM`); every `draw`/`locate`/`color` call clamps to `80×25` and `tui_flush` diffs into LVGL recolor runs. CSI sequences are handled by `components/ansi/ansi.c` (`ansi_process_text` / `ansi_vformat`), so SGR codes in batch `draw`/`color`/`ansi` share one parser. Alt-screen `ESC[?1049h/l` save/restore (`tui_alt_enter`/`tui_alt_leave` `components/tui/tui.c`) is unconditional. `draw` auto-enters TUI (`tui_init` `components/tui/tui.c`) when no TUI/modal surface is active.
+- The serial mirror in `tui_flush` is the ONE way TUI content reaches the UART console (`tui mirror on|off`, `P4_CONFIG_TUI_SERIAL_MIRROR`, default on). It reuses the live cell grid and the one DOS palette, rewrites only dirty rows with cursor addressing, and MUST stay silent while `shell_uart_console_rx_is_suspended()` (a binary `send`/`receive`/`screenshot` owns the stream). Never add a second TUI-to-text renderer.
 - New full-screen TUI surfaces MUST be `modal_surface_t` descriptors on the shared modal runtime (`components/modal/modal_surf.c`), never a private loop. They MUST accept `/t:secs` (auto-cancel via FreeRTOS one-shot timer firing `MODAL_EVENT_CLOSE_REQUEST`) and `/v:NAME` (store result variable; dialog/list/ask/browse all do), and MUST be routed through the generic `shell_command_ops_t.modal_*` hooks. `dialog`/`list`/`ask` dispatcher was missing from `command.c` — now wired; `browse`/`view`/`hexview` were `return -1` stubs — now restored on the same runtime. Companion testing (incl. `SVC.BAT`/`AGENDA.BAT`) is hardware-verified: deep 8/8. Window stack via nested `tui_draw_box` with title is the essential feature.
 
 ### TUI Workspace Rules (v1.4.0 - panes / widgets / HUD / events, `components/tui/tui_pane.{h,c}`)
@@ -2271,7 +2272,9 @@ the raster core + 8x8 font are `components/gfx/`
 - The user-facing browser guide (verbs, image-format matrix, limits, navigation
   and host-vs-live proof reproduction) is [`web.md`](web.md).
 - Not supported by design (do not paper over with a second engine): CSS layout
-  (flexbox/grid), cookies, sessions, tabs.
+  (flexbox/grid), `document.cookie` and browser sessions. The HTTP client keeps
+  a persisted cookie jar (`networking`), which page scripts cannot read. Browser
+  tabs are supported (`browser tab`).
 - **The network fetch is synchronous on the command worker, and that is
   deliberate.** babe32/mini_browser keep the fetch off the UI task because their
   UI *is* the thing that would block; here the LVGL task keeps running during a
@@ -2959,10 +2962,10 @@ Five features adapted from MS-DOS source code analysis, filtered for ESP32-P4 vi
   per load, so an unconditional alloc leaked a full 80x200 page per fetch.
 - **Locale number grouping is counted from the right** (`locale_format_number`); a left-anchored
   group is wrong (`1234,567`). Covered by `test_locale_number_thousands_separator`.
-- **Config drift found:** `P4_CONFIG_COMMAND_TASK_STACK` was 16384 in the header while
-  `p4minishell_config.yaml` documented 32768 ("raised 24576 -> 32768 for recursive dir /S and
-  deep batch+TUI stacks"). It is restored to 32768 (the browser fetch+DOM+render path needs
-  >24 KB). Keep the header and yaml in lockstep.
+- **Config drift found and fixed:** `P4_CONFIG_COMMAND_TASK_STACK` was once 16384 in the header
+  while `p4minishell_config.yaml` documented 32768. The current value is **28672 (28 KiB)** in
+  both, the size the browser fetch+DOM+render path and the C6 hosted bring-up were balanced
+  at; changing it needs high-water proof on both boards. Keep the header and yaml in lockstep.
 - **`CONFIG_ESP_TIMER_TASK_STACK_SIZE` is 4096.** IDF's 3584 B default overflows
   when the `esp_timer` task runs the c6ota progress bridge (`c6ota_host_*` -> `snprintf("%s")`);
   4096 keeps a margin over that default. `sdkconfig.defaults` and `test/sdkconfig.defaults`

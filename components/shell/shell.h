@@ -920,6 +920,13 @@ void shell_uart_console_rx_begin(void);
 /** Release the console's raw byte stream (paired with rx_begin). */
 void shell_uart_console_rx_end(void);
 
+/**
+ * True while a binary transfer owns the console's raw byte stream (between
+ * rx_begin and rx_end). Other writers - the TUI serial mirror - must stay
+ * silent while this holds, or they corrupt the framed stream.
+ */
+bool shell_uart_console_rx_is_suspended(void);
+
 /** Print the shell prompt on the UART console. */
 void shell_uart_console_print_prompt(void);
 

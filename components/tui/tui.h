@@ -239,6 +239,15 @@ void tui_alt_leave(void);
 /** Flush logical buffer to LVGL TUI label. Must run on LVGL task or via async. */
 void tui_flush(void);
 
+/** Enable/disable mirroring every presented TUI frame to the serial console
+ *  as ANSI text (default: P4_CONFIG_TUI_SERIAL_MIRROR). Enabling clears the
+ *  terminal first; the mirror is suppressed while a binary transfer owns the
+ *  console stream. */
+void tui_set_serial_mirror(bool enabled);
+
+/** True when TUI frames are mirrored to the serial console. */
+bool tui_get_serial_mirror(void);
+
 /** Reset the TUI frame-pacing statistics (also done on tui_init). */
 void tui_frame_stats_reset(void);
 
