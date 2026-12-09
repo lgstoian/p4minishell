@@ -53,7 +53,7 @@ distinction and how to reproduce both.
 
 The committed root set is those 15 PNGs plus the per-app gallery under
 `apps/`; `web/` mirrors the twelve browser proofs, `apps-proof/` holds the 14
-headless DOS dashboards, `p4sync/` the nine GUI captures, `indexed/` the two
+headless DOS dashboards, `p4sync/` the eleven GUI captures, `indexed/` the two
 Mode-13h proofs and `proof/` the live Wikipedia capture.
 
 `docs/assets/p4sync/` holds the eleven P4Sync desktop GUI captures
@@ -63,7 +63,7 @@ They are reproduced by
 and indexed in the [P4Sync guide](../../p4sync.md). A mock capture is a host
 demonstration, never hardware sign-off.
 
-`docs/assets/apps/` holds the per-app gallery captures (12 PNGs, 1024x600,
+`docs/assets/apps/` holds the per-app gallery captures (15 PNGs, 1024x600,
 `<app>.png`). They are produced by
 `python tools/p4test_run.py <COMx> --only s25_apps_gallery` stages into `screenshots/gallery/`; `python tools/publish_gallery.py --yes` is the only publish path, and
 `python tools/gen_apps_gallery.py` writes [`../apps.md`](../apps.md) from them. The browser shot is
