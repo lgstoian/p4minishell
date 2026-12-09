@@ -265,7 +265,8 @@ specificity (`id.class.type`), `!important` and source order; `color`,
 `rgba()`/`transparent`, units, gradients, shadows and rounded corners. The
 cascade is one ruleset shared with the ANSI reader. A bounded responsive
 `display:grid`-style column mapping is supported; **full flexbox/grid layout,
-cookies and sessions are not supported by design**. Browser tabs exist
+`document.cookie` and sessions are not supported by design** (the HTTP client
+keeps a persisted cookie jar that page scripts cannot read). Browser tabs exist
 (`browser tab`, up to `P4_CONFIG_BROWSER_TAB_MAX` = 8).
 
 ### JavaScript subset
@@ -315,7 +316,7 @@ the one TUI cell renderer:
 
 `components/imagefile/imagefile.c` is the one in-memory decoder: it routes
 PNG/JPEG to `imgdec` and BMP to `gfx`, then returns an RGB565 surface.
-`browser_load_image()` in `components/command/browser_commands.c` uses it for
+`browser_load_image()` in `components/browser/src/browser_engine.c` uses it for
 both `<img>` and CSS backgrounds, samples the surface into DOS cells and caches
 the result by resolved URL. Undecodable URLs are cached as bad so a page with
 dozens of references to the same broken image does not refetch it.
