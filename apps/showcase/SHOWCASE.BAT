@@ -50,7 +50,8 @@ draw text 58 14 "tile/pcl/layer" 11
 gosub %APPROOT%/APPLIB.BAT::statusbar 21 "80x25 CP437  ICE  panels=6" "1 batch 2 tui 3 modal 4 web 5 gfx 6 control 7 hybrid 8 palm  q quit"
 draw refresh
 echo [M-SHOWCASE-READY]
-list "DOS Showcase" "1 Batch language" "2 TUI cell grid" "3 Modal input" "4 Webapp DOM" "5 GFX canvas" "6 Control flow" "7 Hybrid app" "8 Palmtop layout" "q Back"
+rem `list` numbers its items itself: the labels must not carry a second number.
+list "DOS Showcase" "Batch language" "TUI cell grid" "Modal input" "Webapp DOM" "GFX canvas" "Control flow" "Hybrid app" "Palmtop layout" "Back"
 on %errorlevel%+1 goto :sc_batch,:sc_tui,:sc_modal,:sc_web,:sc_gfx,:sc_control,:sc_hybrid,:sc_palmtop,:sc_done
 goto :screen
 

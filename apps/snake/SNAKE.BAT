@@ -85,7 +85,8 @@ goto frame
 draw clear
 draw box 1 2 %TUICOLS% %SH% double "SNAKE ★"
 draw text 48 4 "Score %score%"
-draw run 48 2 "[M-RICH-SNAKE] v1.6" /fg 11 /bg 0
+rem Row 2 is the box title row: never draw a marker or version there.
+draw run 48 3 "v1.6" /fg 11 /bg 0
 draw text 48 6 "Length %len%"
 draw text 48 8 "wasd move"
 draw text 48 9 "Enter on serial"

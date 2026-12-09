@@ -94,19 +94,17 @@ if %PA%==L set LAC=15
 if %PA%==R set RAC=15
 rem Frame.
 set DOS_THEME=ice
-gosub %APPROOT%/APPLIB.BAT::header "COMMANDER" "[M-RICH-TCMD] dual-pane navigator"
+gosub %APPROOT%/APPLIB.BAT::header "COMMANDER" "dual-pane navigator"
 draw text 3 2 "dual-pane commander  (%APPNAME% on %APPDRIVE%)"
 draw text %HX% 2 "1:/ 2:/APPS"
-gosub %APPROOT%/APPLIB.BAT::statusbar %SY% "pane %PA%  L=%LN% R=%RN%" "j/k move  t pane  o open  q quit"
+rem The statusbar already draws the 3-row band (SY..SY+2) with both fields;
+rem drawing another status/hint on top of its border rows duplicated it.
+gosub %APPROOT%/APPLIB.BAT::statusbar %SY% "pane %PA%  L=%LN% R=%RN%  %ST%" "j/k move  t pane  o open  q quit"
 echo [M-DOS-TCMD] screen=TCMD-DUALPANE panels=4 head="COMMANDER" theme=ice bars=0 table=N spark=0 status=Y
 rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
 if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel TCMD
-rem [M-RICH-TCMD] styled status uses the v1.6 `draw run /fg /bg` colour path.
-draw run 40 2 "[M-RICH-TCMD] map/forK/str/func" /fg 11 /bg 1
 draw list 1 4 %LW% %LH% %APPDRIVE%/tmp/_LT.txt %LAC% 16 /top:%LTOP% /cursor:%LCUR% /title:%LD%
 draw list %RX% 4 %RW% %LH% %APPDRIVE%/tmp/_RT.txt %RAC% 16 /top:%RTOP% /cursor:%RCUR% /title:%RD%
-draw text 2 %SY% "pane %PA%  left=%LN% right=%RN%   status: %ST%"
-draw text 1 %HY% "j/k move  t pane  o open  x menu  s swap  1/2 root  p snap  q quit"
 draw refresh
 echo [M-TCMD-R]
 choice /C:jktosx12qzp /N /T:z,30 key?

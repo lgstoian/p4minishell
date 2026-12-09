@@ -19,13 +19,21 @@ set DOS_THEME=amber
 set SHEETFILE=%APPDRIVE%/SHEET.CSV
 if not "%1"=="" set SHEETFILE=%1
 
-if exist %SHEETFILE% goto :loaded
+rem A present-but-empty/corrupt file must be re-seeded too: `csv rows` on an
+rem empty file reports 0 rows with success, so test the row count, not
+rem `if exist` and not the errorlevel (a 0-byte SHEET.CSV used to skip seeding).
+set SR=0
+if exist %SHEETFILE% csv rows %SHEETFILE% /b /v:SR
+if %SR% GTR 0 goto :loaded
 rem First run: seed the shipped demo grid (literal, A1 and R1C1 formulas).
 rem DEMO.CSV is deployed to the drive root by apps/app_manifest.py; fall back
 rem to the same two rows if an older install has no demo file.
 copy %APPDRIVE%/DEMO.CSV %SHEETFILE% > NUL
-if not exist %SHEETFILE% echo 10,20,=A1+B1 > %SHEETFILE%
-if not exist %SHEETFILE% echo =SUM(A1:B1),data,=R1C1*2 >> %SHEETFILE%
+rem Re-read instead of trusting the copy: if the demo file is missing or the
+rem card refused the write, the literal rows still make a usable grid.
+csv rows %SHEETFILE% /b /v:SR
+if %SR% LSS 1 echo 10,20,=A1+B1 > %SHEETFILE%
+if %SR% LSS 1 echo =SUM(A1:B1),data,=R1C1*2 >> %SHEETFILE%
 
 :loaded
 csv rows %SHEETFILE% /b /v:SR
