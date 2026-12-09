@@ -354,6 +354,7 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V11 | The host `webapp`/`browser`/`web_screens` gates silently ran a stale `host_webapp_render.elf`, so a real baseline drift went unnoticed for a day | FIXED (rebaselined) - freshness guard OPEN |
 | V12 | COM3 floods `OKOKOK...` (~512 KB/s) after a **watchdog** reset, hanging every console read; the harness's `hard_reset` used that reset flavour - **fixed** (RTS reset + `console_state()` verification) | FIXED |
 | V13 | Screenshot while the browser app modal is open desyncs the console stream (raw BMPX bytes, then silence); `s20_website` cannot finish | OPEN - reproduced on both boards |
+| V14 | `s25_apps_gallery` CALC drive misses `[M-SHEET-CALC-CLOSE]`; the sent `q` reaches the shell as `Unknown command: q` (the modal closed first) | OPEN - needs a board repro |
 
 ### V8. `taskLVGL` watchdog while rendering a very large document
 
