@@ -1,10 +1,12 @@
 # P4MiniShell — v1.7.0 (board-free release candidate)
 
 **Status:** version frozen at v1.7.0 on ESP-IDF v5.5.6. All v1.7 tracks are
-integrated and green on the host/static pre-gates. No board verification is
-claimed for this cycle (`harness.md` §0/§2.2); COM3/COM6 suites, the app
-transcript rebaseline and live network proofs remain pending the next hardware
-session.
+integrated and green on the host/static pre-gates. A hardware session on
+2026-12-10 (COM3 JC1060P470C, COM6 M5Stack Tab5) verified the Wi-Fi, captive
+portal and bidirectional chat fixes listed below, but it is not full sign-off:
+the release ladder (`p4test` sweep, unit suite, appdiff, dogfood) is still
+being run, and the app transcript rebaseline and a live HTTPS capture remain
+open (`harness.md` §0/§2.2).
 
 ## What is in this release
 
@@ -53,6 +55,23 @@ session.
 
 - Mode 13h-style 320x200x256 canvas: one indexed facade over the shipped RGB565 surface, 256-entry palette (CGA slots 0-15), dynamic board scaling, opt-in gfx vga verbs and app adapters across batch, browser, video, gfx3d, modal/image, editor, EPUB and TUI. DOS 80x25 identity is unchanged.
 - Browser: responsive image selection, live browser live opt-in, PSRAM-probed caps, and 256-colour image/background/canvas presentation via the one quantiser. Live HTTPS remains a board-only proof.
+- **Hardware session fixes (2026-12-10, both boards).** Wi-Fi connect (V15)
+  did not reproduce after reflash: 5/5 connect cycles on COM3 and COM6. The
+  chat/portal connect path no longer re-runs Wi-Fi init while the stack is
+  started, the retry watchdog no longer aborts an in-progress connect, a
+  second captive-portal start no longer panics (DNS task stack and leaked
+  socket/task), the portal and file-sharing httpd no longer fight over port
+  80, the chat AP error path restores STA mode before destroying the netif,
+  `timesync` gets a 10 KB PSRAM stack when joining an AP without internet,
+  and `httpget` prints HTTP error statuses. New diagnostics: `wifi hwdiag`,
+  `wifi lastscan`, connect tuning (`bssid=`, `channel=`, `fast|allchan`,
+  `clearfast`, `dwell=`) and a C6-side diagnostic image. COM3 boot behaviour
+  is USB-Serial-JTAG line state (DTR/RTS release order), not a firmware boot
+  failure.
+- **Bidirectional board-to-board chat.** The chat service is split from the
+  SoftAP host, the peer runs its own service, the sender advertises its IPv4
+  in an `X-Chat-From` header, and the poll cursor is per instance. Verified
+  on hardware (COM3 peer / COM6 host) with 9/9 checks.
 
 ## Verification so far (board-free)
 

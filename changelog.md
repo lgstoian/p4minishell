@@ -103,6 +103,15 @@ open bugs see [`bugs.md`](bugs.md).
 - **Indexed proof family.** A separate gate commits the raw index digest,
   256 palette entries and 25 red canaries without weakening the DOS identity
   proofs.
+- **Wi-Fi diagnostics and connect tuning.** `wifi hwdiag` dumps the C6
+  mode/channel/country/PS/protocol/config, `wifi lastscan` reads the driver's
+  leftover AP list without starting a new scan, and `wifi connect` accepts
+  `bssid=`, `channel=`, `fast|allchan`, `clearfast` and `dwell=<min:max>`.
+  A C6-side diagnostic image rescans on the first reason-201 disconnect and
+  stores the result in the STA SSID for the host to read back via
+  `wifi hwdiag`; it deploys with `c6ota default`. The esp_hosted `esplab`
+  runs in WSL with esp-emu v0.51.0, so hosted-stack experiments run without
+  boards.
 ### Changed
 - ESP-IDF baseline v5.5.5 -> v5.5.6 in CI containers, toolchain examples,
   `sdkconfig*`, host tools, C6 lock file and current-state doc stamps.
@@ -117,6 +126,52 @@ open bugs see [`bugs.md`](bugs.md).
 - Replaced eight tautological C tests in `test_chat.c`, `test_epub.c`,
   `test_shell_history.c` and `test_wifi_state.c` with real assertions;
   `test_epub.c` had also asserted chat config constants in an EPUB test.
+- **Wi-Fi connect and retry (V15-V17).** V15 (`esp_wifi_connect()` always
+  reason 201 NO_AP_FOUND) did not reproduce on either board after reflash:
+  5/5 connect cycles on COM3 and COM6, board-to-board ping and HTTP working,
+  and a scan-drain-then-connect matrix in the WSL emulator (esp-emu v0.51.0
+  through esp_hosted `esplab`) also produced no 201. V16: `chat peer` and the
+  portal re-ran Wi-Fi runtime init while the stack was already started, so
+  `esp_wifi_init()` failed `ESP_ERR_INVALID_STATE` and Wi-Fi stayed `failed`;
+  a `runtime_ready` flag and an idempotent init guard now adopt the running
+  stack. V17: the retry watchdog called `esp_wifi_disconnect()` before every
+  attempt, aborting the connect in progress (only reason 8 ever surfaced,
+  never the real auth failure); it now disconnects only a live association.
+- **Captive portal, timesync and httpget (V18-V21).** A second portal start
+  panicked in `dns_srv` (3 KB stack overflow) after the first stop leaked its
+  UDP socket and a task that returned without self-deleting; the task now
+  owns its socket, answers in place, self-deletes from a 4 KB stack and
+  `dns_server_stop()` waits for it. The portal HTTP server could not bind
+  port 80 while the file-sharing httpd ran (yet reported "active" and served
+  nothing); the file server is parked for the portal/chat lifetime and
+  restored on stop, the start error propagates, and the chat AP error path
+  restores STA mode before destroying the AP netif (no use-after-free panic
+  in `esp_netif_set_mac_api`). `timesync` overflowed its 6 KB task stack in
+  newlib `vfprintf` when the station joined an AP without internet; it now
+  gets a 10 KB PSRAM stack. `httpget` prints the HTTP status or `esp_err_t`
+  name on a non-2xx response instead of only setting ERRORLEVEL.
+- **Bidirectional board-to-board chat (V22).** The chat service is split
+  from the SoftAP host instance (`chat_config_t.host_ap`), a peer-mode
+  service runs its HTTP server on the STA interface with port 80 parked, the
+  sender advertises its IPv4 in an `X-Chat-From` header so the receiver
+  learns the reply address, and the poll cursor is per instance (a fresh
+  instance lists the full bounded log first). Verified on hardware (COM3
+  peer / COM6 host, 9/9 checks): the peer joins and gets DHCP, both
+  directions deliver, both polls survive teardown and the host file server
+  is restored.
+- **Portal HTTP path and subsystem robustness.** The pending post-portal
+  join was cleared by `portal_stop()` before it could be consumed and the
+  HTTP path posted no wake event; request bodies were read with one
+  `httpd_req_recv`; two JSON responses used wrong fixed lengths. The httpd
+  now rejects `\` and control bytes after URL decoding and serves files
+  inside the guarded SD session. `netdiag` snapshots under the lwIP core
+  lock instead of printing under it, known-network autosave runs off the
+  Wi-Fi event task, and the MQTT SUBACK decode accepts a NULL granted buffer.
+- **COM3 boot behaviour.** A silent COM3 was root-caused to the
+  USB-Serial-JTAG line state, not a firmware boot failure: the DTR/RTS
+  release order decides whether the chip boots (DTR first then RTS is clean;
+  RTS first then DTR leaves it silent). `tools/shell_session.py open_port()`
+  pre-sets both lines low, so it never resets the board.
 
 ### Verified (host/static only)
 - `python tools/config_yaml_gate.py --check` and `--self-test`: PASS.
