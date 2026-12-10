@@ -16,7 +16,9 @@ or a bad type anywhere in ``components/``, ``main/`` or ``test/`` fails here
 before a board is touched.
 
 Run it inside WSL (the toolchain lives at ``/root/.espressif``); the build
-directory is read from ``build-gate-fw-com3`` by default.
+directory is the first default whose recorded cross compiler actually runs on
+this OS (a Windows-recorded database is unusable under WSL and would otherwise
+silently SKIP), or pass one explicitly with ``--build-dir``.
 
 This is a board-free pre-gate only; ``harness.md`` §0/§2.2 governs sign-off.
 
@@ -81,7 +83,30 @@ DEFAULT_BUILD_DIRS = (
     "build-gate-fw-com3",
     "build-gate-fw-tab5",
     "build-tab5",
+    # The WSL lane builds (Linux-recorded db + Linux toolchain); on a Windows
+    # host replayed under WSL these are the ones the sweep can actually run.
+    "build-wsl-556",
+    "build-wsl-556-tab5",
 )
+
+
+def db_toolchain_usable(db: Path) -> bool:
+    """True when the db's recorded cross compiler exists on this OS.
+
+    A database recorded on Windows names ``.../riscv32-esp-elf-gcc.exe``; under
+    WSL the extension-less path does not exist, so replaying it there would
+    silently SKIP every TU. Only a db whose compiler can actually run counts.
+    """
+    try:
+        with db.open("r", encoding="utf-8", errors="replace") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return False
+    entries = [e for e in data if is_project_tu(str(e.get("file", "")))]
+    if not entries:
+        return False
+    compiler = build_command(entries[0])[0][0]
+    return Path(compiler).is_file() and os.access(compiler, os.X_OK)
 
 
 def find_compile_db(build_dir: Optional[str]) -> Path:
@@ -92,10 +117,11 @@ def find_compile_db(build_dir: Optional[str]) -> Path:
         return path
     for name in DEFAULT_BUILD_DIRS:
         path = ROOT / name / "compile_commands.json"
-        if path.is_file():
+        if path.is_file() and db_toolchain_usable(path):
             return path
     raise SystemExit(
-        "no compile_commands.json found (looked in %s); run an idf.py build first"
+        "no compile_commands.json with a cross compiler usable on this OS found "
+        "(looked in %s); run an idf.py build on this OS first"
         % ", ".join(DEFAULT_BUILD_DIRS)
     )
 
@@ -313,7 +339,7 @@ def _idf_env(build_dir: Path) -> dict:
                 if tool.parent.name == "cmake" and tool.parent.parent.name == "tools":
                     idf_path = str(tool.parent.parent.parent)
     if idf_path:
-        env["IDF_PATH"] = idf_path
+        env["IDF_PATH"] = wsl_map(idf_path)
     return env
 
 
