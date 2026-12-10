@@ -14,6 +14,23 @@ See [`readme.md`](readme.md) for the feature tour and
 
 ## Deferred (after v1.7.0)
 
+### Open hardware verification (v1.7.0)
+
+The 2026-12-10 session on COM3/COM6 closed the Wi-Fi/portal/chat defects
+(V15-V22) and made the on-board Unity suite green on both boards, but no full
+sign-off is claimed. Still open:
+
+- **Full `p4test` sweep triage** - the first complete `--keep-going` sweep has
+  failing suites, tracked with triage direction in [`bugs.md`](bugs.md) V23
+  (the renderer text-joining bug is fixed; COM3 `wikipedia` H1 is
+  viewport-dependent, and `v16_features`, `gfx_web_rich`, `storage`, `perf`,
+  flaky `data`, `apps`/`apps_gallery` timing, `website` V13 and the `debug`
+  harness parse remain). V13 and V14 are still open defects.
+- **Deferred-hardware acceptance** - captive portal, TLS `CERTS` store, BLE HID
+  host, serial PIM sync and record editing have focused-path evidence but no
+  full acceptance gate ([`release.md`](release.md) §0); verify them or label
+  them experimental before release.
+
 ### Tear-free partial presents on the DSI panels
 
 v1.4.3 presents gfx animations by invalidating only the changed canvas
@@ -323,7 +340,7 @@ verifier (`components/nativepay`) free of file I/O or control transfer. The
 loader, both front doors and the packaging walk-through
 ([`docs/native_packaging.md`](docs/native_packaging.md) §2.1) all exist; what
 remains open is the on-device hardware proof, which is **not** claimed for the
-board-free release candidate.
+v1.7.0 release candidate.
 
 - **Workflow.** `payload=NATIVE/<APP>.P4X` is additive APPINFO metadata; the
   shim is still the only front door. Pure native = batch shim hands off to the
@@ -344,7 +361,8 @@ board-free release candidate.
 
 ### 18. DOS visual direction (in progress, board-free)
 
-**Status: host proofs only.** No hardware result is claimed for this work.
+**Status: host proofs regenerated after the inline-spacing fix; app-gallery
+hardware recapture pending.** No hardware result is claimed for this work.
 
 - **One explicit look:** a modern take on retro MS-DOS - an 80x25 CP437 cell
   grid, box-drawn panels, the DOS/CGA palette, a chunky bitmap cell font, status
@@ -364,11 +382,15 @@ board-free release candidate.
   borders, ink bands, distinct signatures, red canaries). Board-free pre-gates
   only; no device capture and no hardware sign-off (`harness.md` sections 0/2.2).
 
-### 19. v1.7.0 additive expansion (board-free RC)
+### 19. v1.7.0 additive expansion (shipped; verification open)
 
-**Status: all tracks integrated; board-free release candidate.** Every v1.7
-track is merged and green on the host/static pre-gates; **no hardware sign-off
-is claimed** (`harness.md` §0/§2.2). The on-board suites remain the authority.
+**Status: all tracks integrated; hardware verification open.** Every v1.7
+track is merged and green on the host/static pre-gates, and the 2026-12-10
+hardware session made the on-board Unity suite green on both boards (862
+tests, 0 failures, 2 ignored each), verified the Wi-Fi/portal/chat fixes and
+bidirectional board-to-board chat, but the full `p4test` sweep still has open
+failures ([`bugs.md`](bugs.md) V23). **No full hardware sign-off is claimed**
+([`harness.md`](harness.md) §0/§2.2); the on-board suites remain the authority.
 
 - **Browser transport honesty.** `browser <url>` uses the post-redirect URL as
   the render/link base, sends browser-like Accept headers, refuses compressed

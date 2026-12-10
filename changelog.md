@@ -12,15 +12,18 @@ release. For the current feature set see [`readme.md`](readme.md), for the
 grouped history and future direction see [`roadmap.md`](roadmap.md), and for
 open bugs see [`bugs.md`](bugs.md).
 
-## [v1.7.0] - 2026-11-28 (board-free release candidate)
+## [v1.7.0] - 2026-11-28 (release candidate)
 
-> **All tracks integrated; board-free RC.** Version frozen at v1.7.0 with
-> ESP-IDF v5.5.6. Browser transport honesty, PIM completion, spreadsheet/
-> calculator, the Mode 13h indexed canvas, the QuickJS host tier, stub cleanup
-> and the MCP/power/USB work are all merged. Every pass below is a
-> host/static pre-gate (`harness.md` §0/§2.2); **no hardware sign-off is
-> claimed** — COM3/COM6 suites, the app transcript rebaseline and live network
-> proofs remain pending the next hardware session.
+> **All tracks integrated; hardware session done, sign-off open.** Version
+> frozen at v1.7.0 with ESP-IDF v5.5.6. Browser transport honesty, PIM
+> completion, spreadsheet/calculator, the Mode 13h indexed canvas, the QuickJS
+> host tier, stub cleanup and the MCP/power/USB work are all merged. The
+> 2026-12-10 COM3/COM6 session made the on-board Unity suite green on both
+> boards (862 tests, 0 failures, 2 ignored each) and verified the Wi-Fi/
+> portal/chat fixes, but the full `p4test` sweep still has open failures
+> ([`bugs.md`](bugs.md) V23), so **no full hardware sign-off is claimed**; the
+> app transcript rebaseline and live network proofs remain open. Every host
+> pass below is a pre-gate (`harness.md` 0/2.2).
 
 ### Added
 - `tools/config_yaml_gate.py`: parses `p4minishell_config.yaml`, rejects
@@ -173,6 +176,29 @@ open bugs see [`bugs.md`](bugs.md).
   RTS first then DTR leaves it silent). `tools/shell_session.py open_port()`
   pre-sets both lines low, so it never resets the board.
 
+- **TUI serial mirror integrity.** Batch `set` no longer echoes assignments
+  into the serial mirror (DOS is silent for assignments, and the echo was
+  shredding the mirrored frame), and the mirror now owns the terminal's
+  alternate screen while a fullscreen app runs: transcript output accumulates
+  on the main screen and reappears on exit instead of painting over the TUI.
+  Verified on COM3 with TCMD (one `?1049h` entry, one `?1049l` exit, no
+  variable dumps).
+- **Inline-element spacing (V23).** The HTML tokenizer trimmed every text run,
+  gluing inline content together (`ESP32byEspressif`, `Guide:official`); it now
+  trims only run edges and keeps one separator cell, and the renderer drops a
+  leading space at line starts. The webapp/browser baselines and the DOS proof
+  PNGs were regenerated from the real renderer and re-signed (webapp 19
+  fixtures / 1040 assertions, browser 18 / 1003).
+- **Host renderer freshness (V11).** Host renderer discovery now prefers the
+  newest ELF, so a stale `host_webapp_render.elf` can no longer satisfy the
+  webapp/browser/visual gates; the V11 follow-up gap is closed.
+- **`p4test` runner.** The sweep summary unpacks the 4-field board result
+  tuples `(name, result, failed, skipped)` instead of raising `ValueError` on
+  every failing sweep; a board whose setup failed is excluded from the
+  board-vs-board differential instead of being counted as passing; and a boot
+  probe swallowed by a modal that ignores the foreground break now hard-resets
+  the board once after the third failed probe.
+
 ### Verified (host/static only)
 - `python tools/config_yaml_gate.py --check` and `--self-test`: PASS.
 - `python tools/green_guard.py --strict`: 861 tests, 0 errors, 0 warnings;
@@ -188,6 +214,17 @@ open bugs see [`bugs.md`](bugs.md).
 - The committed web baselines were re-checked against a freshly rebuilt
   `host_webapp_render.elf` (19 fixtures / 1040 assertions, 18 browser fixtures /
   1003 assertions): no rebaseline was needed.
+
+### Verified on hardware (2026-12-10 session - evidence, not sign-off)
+
+- On-board Unity: **862 tests, 0 failures, 2 ignored** on COM3 (JC1060P470C)
+  and COM6 (M5Stack Tab5), `=== All tests completed ===`.
+- Wi-Fi connect 5/5 on both boards after reflash (V15 not reproducible); two
+  captive-portal cycles without a panic (V18); portal and chat AP paths clean
+  (V19); board-to-board chat 9/9 bidirectional (V22).
+- Full `p4test` sweep: **not green** - open failures are tracked in
+  [`bugs.md`](bugs.md) V23; COM3's setup failure was recovered by the
+  boot-probe hard reset.
 
 ## [v1.6.0] - 2026-11-28
 

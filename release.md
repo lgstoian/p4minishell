@@ -391,7 +391,8 @@ Release is ready when **all** boxes below are true:
 - [ ] Version macros, `config_version`, all doc stamps, and `changelog.md`
       section updated; `bugs.md` header current.
 - [ ] Zero build warnings on both boards (firmware + `test/`).
-- [ ] Unit suite green on both boards; `test/README.md` count refreshed.
+- [x] Unit suite green on both boards (2026-12-10: 862 tests, 0 failures,
+      2 ignored each on COM3/COM6); `test/README.md` count refreshed.
 - [ ] v1.7 host gates green: `host_all_gates.py` **94 gates, 44 canaries**
       (batch/webapp/browser/browser-app/tui/modal/gfx/apps/app-coverage/p4sync **plus** `os`, `power`,
       `audio`, `video`, `engine3d` and their canaries; 21 apps incl. the

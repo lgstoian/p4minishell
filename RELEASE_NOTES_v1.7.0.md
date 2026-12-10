@@ -1,12 +1,13 @@
-# P4MiniShell — v1.7.0 (board-free release candidate)
+# P4MiniShell — v1.7.0 (release candidate)
 
 **Status:** version frozen at v1.7.0 on ESP-IDF v5.5.6. All v1.7 tracks are
 integrated and green on the host/static pre-gates. A hardware session on
-2026-12-10 (COM3 JC1060P470C, COM6 M5Stack Tab5) verified the Wi-Fi, captive
-portal and bidirectional chat fixes listed below, but it is not full sign-off:
-the release ladder (`p4test` sweep, unit suite, appdiff, dogfood) is still
-being run, and the app transcript rebaseline and a live HTTPS capture remain
-open (`harness.md` §0/§2.2).
+2026-12-10 (COM3 JC1060P470C, COM6 M5Stack Tab5) made the on-board Unity suite
+green on both boards (862 tests, 0 failures, 2 ignored each) and verified the
+Wi-Fi, captive portal and bidirectional chat fixes listed below, but it is not
+full sign-off: the full `p4test` sweep still has open failures (`bugs.md` V23),
+and the app transcript rebaseline and a live HTTPS capture remain open
+(`harness.md` §0/§2.2).
 
 ## What is in this release
 
@@ -72,8 +73,23 @@ open (`harness.md` §0/§2.2).
   SoftAP host, the peer runs its own service, the sender advertises its IPv4
   in an `X-Chat-From` header, and the poll cursor is per instance. Verified
   on hardware (COM3 peer / COM6 host) with 9/9 checks.
+- **TUI serial mirror integrity.** Batch `set` no longer echoes assignments
+  into the serial mirror, and a fullscreen app's mirror now owns the
+  terminal's alternate screen, so transcript output accumulates on the main
+  screen and reappears on exit instead of painting over the TUI.
+- **Inline-element spacing.** The HTML tokenizer trimmed every text run and
+  glued inline elements together (`ESP32byEspressif`); it now trims only run
+  edges and keeps one separator cell. The webapp/browser baselines and the DOS
+  proof PNGs were regenerated from the real renderer and re-signed.
+- **Host renderer freshness (V11).** Host renderer discovery now prefers the
+  newest ELF, so a stale `host_webapp_render.elf` can no longer satisfy the
+  webapp/browser/visual gates.
+- **`p4test` runner.** The sweep summary unpacks the 4-field board result
+  tuples; a board whose setup failed is excluded from the board-vs-board
+  differential; and a boot probe swallowed by a modal hard-resets the board
+  once after the third failed probe.
 
-## Verification so far (board-free)
+## Verification so far
 
 - `python tools/config_yaml_gate.py --check` / `--self-test`: PASS.
 - `python tools/green_guard.py --strict`: 862 tests, 0 errors, 0 warnings;
@@ -108,11 +124,17 @@ open (`harness.md` §0/§2.2).
 - Host gates added to CI: config YAML, green-guard, browser, browser verdict,
   JS, MCP, power-ext, USB, PIM, spreadsheet, webapp, screenshot and visual
   proof gates plus their canaries.
+- On-board Unity (2026-12-10, COM3 JC1060P470C + COM6 M5Stack Tab5):
+  **862 tests, 0 failures, 2 ignored** on each board,
+  `=== All tests completed ===`.
+- Full `p4test` sweep (2026-12-10): **not green** - open failures are tracked in
+  `bugs.md` V23.
 
 ## Explicitly not claimed
 
-- No full on-board sign-off for v1.7.0. Isolated on-board runs recorded in
-  `bugs.md` (e.g. the post-V10 Unity run on COM3) are evidence, not sign-off.
+- No full on-board sign-off for v1.7.0: the 2026-12-10 Unity run (862/0/2 on
+  both boards) and the Wi-Fi/portal/chat checks are evidence, not sign-off.
+  The full `p4test` sweep still has open failures (`bugs.md` V23).
 - No live HTTPS page capture, gallery recapture, or app transcript rebaseline.
 - No hardware sign-off for the graphics or browser work.
 

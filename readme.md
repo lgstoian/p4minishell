@@ -185,8 +185,13 @@ background jobs, and a C app ABI included.
 
 ## Current state (v1.7.0)
 
-v1.7.0 is the current **board-free release candidate**: no full hardware
-sign-off is claimed for it, and this cycle's gates are host/static (see
+v1.7.0 is frozen on **ESP-IDF v5.5.6**. A hardware session on 2026-12-10 ran
+both boards (COM3 JC1060P470C, COM6 M5Stack Tab5): the on-board Unity suite is
+green (**862 tests, 0 failures, 2 ignored** on each board), the Wi-Fi, captive
+portal and chat fixes were verified, and bidirectional board-to-board chat
+works. The full `p4test` sweep still has open failures tracked in
+[`bugs.md`](bugs.md) (V23), so **no full hardware sign-off is claimed** for
+v1.7.0; the host/static gates remain pre-gates only (see
 [`harness.md`](harness.md) §2.2). It is an **additive expansion** over v1.6.0:
 browser transport honesty and DOM/CSS fidelity, PIM completion, the SHEET/CALC
 apps, the Mode 13h indexed canvas, the QuickJS host tier, richer graphics on the
@@ -197,7 +202,7 @@ and on the M5Stack Tab5 (ILI9881C/ST7123 720x1280 DSI, ES8388 audio, hosted C6
 Wi-Fi + BLE, Tab5Keyboard input with two independent RGB LEDs, INA226 pack
 gauge with charging, RX8130CE RTC, BMI270 IMU with tilt auto-rotate, and an
 SC202CS MIPI-CSI camera that captures BMP stills) in the v1.4.x campaigns; the
-host gates are wired into CI for this candidate. See
+host gates are wired into CI for this release. See
 [`test/README.md`](test/README.md) for the current unit-test count and
 [`tools/README.md`](tools/README.md) for the hardware drivers.
 
