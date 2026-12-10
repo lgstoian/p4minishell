@@ -319,6 +319,13 @@ def _idf_env(build_dir: Path) -> dict:
     /tools/cmake/project.cmake``, which looks like a link failure but is an
     environment gap. Derive it from the build cache so the gate is
     self-contained (the recorded IDF, not whatever the caller exports).
+
+    ``ESP_IDF_VERSION`` matters as much: the vendored esp_wifi_remote Kconfig
+    resolves its version-pinned ``orsource "./Kconfig.idf_v$ESP_IDF_VERSION.in"``
+    from it, so a regeneration without the variable silently drops the
+    ``WIFI_RMT_*`` options from the regenerated sdkconfig and the relink dies
+    on ``undeclared`` identifiers in the esp_hosted wifi TU. idf_tools.py
+    exports MAJOR.MINOR from ``version.txt`` or the version header; mirror that.
     """
     env = dict(os.environ)
     cache = build_dir / "CMakeCache.txt"
@@ -340,6 +347,17 @@ def _idf_env(build_dir: Path) -> dict:
                     idf_path = str(tool.parent.parent.parent)
     if idf_path:
         env["IDF_PATH"] = wsl_map(idf_path)
+        version_header = (Path(env["IDF_PATH"]) / "components" / "esp_common" /
+                          "include" / "esp_idf_version.h")
+        if version_header.is_file():
+            header = version_header.read_text(encoding="utf-8", errors="replace")
+            version = re.search(
+                r"^#define\s+ESP_IDF_VERSION_MAJOR\s+(\d+).*?"
+                r"^#define\s+ESP_IDF_VERSION_MINOR\s+(\d+)",
+                header, re.DOTALL | re.MULTILINE)
+            if version:
+                env["ESP_IDF_VERSION"] = "%s.%s" % (version.group(1),
+                                                    version.group(2))
     return env
 
 
