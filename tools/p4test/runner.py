@@ -750,12 +750,15 @@ def run_boards(board_tokens: List[str], mods, quick: bool = False,
     # -- board-vs-board differential ------------------------------------
     print("\nBOARD DIFFERENTIAL (fails on exactly one board):")
     diff_found = False
+    # A board whose setup failed never ran a suite: it must not count as
+    # "passes" for the differential (that reported the opposite of the truth).
+    setup_failed = {label for label, _err in setup_failures}
+    ran = [label for label, _port in resolved if label not in setup_failed]
     for name in suite_names:
-        bad = [label for label, _port in resolved
-               if _board_failed(by_board.get(label), name)]
-        if 0 < len(bad) < len(resolved):
+        bad = [label for label in ran if _board_failed(by_board.get(label), name)]
+        if 0 < len(bad) < len(ran):
             diff_found = True
-            good = [label for label, _port in resolved if label not in bad]
+            good = [label for label in ran if label not in bad]
             print("  %s fails on %s, passes on %s"
                   % (name, ",".join(bad), ",".join(good)))
     if not diff_found:

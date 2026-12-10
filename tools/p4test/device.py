@@ -67,6 +67,7 @@ class Device:
             if self.session.read_for(0.3):
                 last = time.time()
         attempt = 0
+        reset_done = False
         while True:
             try:
                 self.session.run("echo P4BOOTPROBE", timeout=60)
@@ -83,6 +84,13 @@ class Device:
                         self.session.ser.write(b"\x03")
                     except Exception:  # noqa: BLE001
                         pass
+                elif attempt == 3 and not reset_done:
+                    # Some surfaces (an app's list widget) ignore the
+                    # foreground break entirely. One hard reset is the
+                    # documented recovery; give the boot a fresh budget.
+                    reset_done = True
+                    self.session.hard_reset()
+                    deadline = time.time() + 300.0
                 time.sleep(1.0)
 
     def reboot(self, settle_ms: int = 0) -> None:
