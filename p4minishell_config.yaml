@@ -3336,6 +3336,11 @@ browser:
     type: int
     description: "Tabs kept by the browser modal app; each reuses the one page cache (P4_CONFIG_BROWSER_TAB_MAX)"
     range: "1..16"
+  browser_live:
+    value: 1
+    type: int
+    description: "Allow browser live <url> to fetch over the real network (the named P4_WIFI_LIVE opt-in; a connected station is still required at run time)"
+    range: "0..1"
   dom_arena_block_bytes:
     value: 262144
     type: int

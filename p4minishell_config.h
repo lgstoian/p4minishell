@@ -623,6 +623,11 @@
 /** Tabs kept by the browser modal app; each tab reuses the one page cache. */
 #define P4_CONFIG_BROWSER_TAB_MAX               8
 
+/** Allow `browser live <url>` to fetch over the real network (0/1). This is the
+ *  named opt-in the docs call P4_WIFI_LIVE; it still requires a connected
+ *  station at run time. */
+#define P4_CONFIG_BROWSER_LIVE                  1
+
 /** Arena block size for parsed DOM nodes (PSRAM). A page builds hundreds of
  *  ~3.6 KB nodes; handing them from a few large blocks keeps the heap out of it. */
 #define P4_CONFIG_DOM_ARENA_BLOCK_BYTES         (256 * 1024)

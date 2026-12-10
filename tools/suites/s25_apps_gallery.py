@@ -46,6 +46,7 @@ import time
 
 from p4test.asserts import Checklist
 from p4test.session import PanicError
+from p4test.mirror import MirrorFeeder
 from p4test.screenshot import parse_bmp
 from p4test import theme_guard
 
@@ -522,6 +523,11 @@ def _drive(dev, c, spec, want):
     identity_ok = True
     shot = spec.get("shot")
     visual = app not in NON_VISUAL
+    # Every byte the session reads is fed to the mirror screen model, so the
+    # TUI the app presents over serial is assertable as text (the firmware
+    # mirrors each presented frame with `tui mirror on`). Non-visual apps have
+    # no screen to assert.
+    s.mirror = MirrorFeeder() if visual else None
     started = time.time()
     budget = spec.get("drive_budget", 180.0)
     deadline = started + budget
@@ -581,6 +587,18 @@ def _drive(dev, c, spec, want):
             c.check("%s reached step marker %s" % (app, wait_marker),
                     seen, _tail(got))
             identity_ok = identity_ok and seen
+
+    if visual:
+        m = s.mirror
+        lit = m.ever_lit() if m is not None else 0
+        # Modal-only surfaces are LVGL widgets, not TUI cells, so they never
+        # reach the mirror: frames == 0 is a NOTE, not a failure. When the app
+        # DID use the TUI, the mirror must have reconstructed its rows.
+        if m is not None and m.frames > 0:
+            c.check("%s: the TUI serial mirror reconstructed its screen" % app,
+                    lit >= 3, "frames=%d lit_rows=%d" % (m.frames, lit))
+        else:
+            c.note("%s: no TUI cells mirrored (LVGL modal-only surface?)" % app)
 
     bmp = None
     source = ""

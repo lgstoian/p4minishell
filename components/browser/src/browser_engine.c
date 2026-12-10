@@ -2604,13 +2604,15 @@ static int browser_live_load(const char *url)
         shell_print_usage("Usage: browser live <url>");
         return 2;
     }
-#if !defined(P4_WIFI_LIVE) || !P4_WIFI_LIVE
-    shell_print_error("browser live: this board has no P4_WIFI_LIVE Wi-Fi path");
-    shell_transcript_appendf(
-        "browser.open.verdict=fail:reason=p4_wifi_live_not_enabled "
-        "request=%s\n", url);
-    return 1;
-#endif
+    if (!P4_CONFIG_BROWSER_LIVE) {
+        /* The named opt-in (documented as P4_WIFI_LIVE) is a real config
+         * switch, not an undefined macro that refuses on every board. */
+        shell_print_error("browser live: disabled by P4_CONFIG_BROWSER_LIVE");
+        shell_transcript_appendf(
+            "browser.open.verdict=fail:reason=live_not_enabled "
+            "request=%s\n", url);
+        return 1;
+    }
     if (!networking_wifi_is_connected()) {
         shell_print_error("browser live: Wi-Fi is not connected");
         shell_transcript_appendf(

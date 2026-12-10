@@ -100,6 +100,8 @@ class DeviceSession:
         self._tag = 0
         self._script_retries = 0
         self.boot_causes: list = []
+        # Optional screen observer fed with every byte read (p4test.mirror).
+        self.mirror = None
         self.open()
 
     # -- lifecycle -------------------------------------------------------
@@ -158,6 +160,11 @@ class DeviceSession:
         while time.time() < end:
             chunk = self.ser.read(n)
             if chunk:
+                # Optional screen observer (p4test.mirror.MirrorFeeder): every
+                # byte the session reads passes through here, so a suite can
+                # assert what the TUI mirrored without touching the read paths.
+                if self.mirror is not None:
+                    self.mirror.feed_bytes(chunk)
                 return chunk
         return b""
 
