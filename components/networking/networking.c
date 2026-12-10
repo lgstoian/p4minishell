@@ -35,6 +35,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 #include "lwip/ip4_addr.h"
 #include "lwip/ip_addr.h"
 #include "lwip/inet.h"
@@ -88,10 +89,32 @@ _Static_assert(BOARD_CFG_HOSTED_SDIO_SLOT == CONFIG_ESP_HOSTED_HOST_SDIO_SLOT,
                "BOARD_CFG_HOSTED_SDIO_SLOT must mirror CONFIG_ESP_HOSTED_HOST_SDIO_SLOT");
 #endif
 
+/* Optional `wifi connect <ssid> <pass> [key=value|flag ...]` tuning. A zeroed
+ * struct (with scan_method = -1) is the historical behaviour: no BSSID or
+ * channel hint, the default all-channel scan, no fast-connect clear and the
+ * driver's default dwell times. */
+typedef struct {
+    bool bssid_set;
+    uint8_t bssid[6];
+    uint8_t channel;          /* 0 = no channel hint */
+    int scan_method;          /* -1 = keep the default; else wifi_scan_method_t */
+    bool clear_fast_connect;
+    bool dwell_set;
+    uint16_t dwell_min_ms;
+    uint16_t dwell_max_ms;
+} networking_wifi_connect_options_t;
+
 typedef struct {
     bool use_defaults;
+    /* True when the Wi-Fi runtime was already started when this request was
+     * queued. The task must then skip networking_wifi_runtime_init(): calling
+     * it again re-creates the netif and fails esp_wifi_init() with
+     * ESP_ERR_INVALID_STATE, wedging Wi-Fi into the failed state (seen from
+     * `chat peer` on hardware). */
+    bool runtime_ready;
     char ssid[NETWORKING_WIFI_SSID_BYTES];
     char password[NETWORKING_WIFI_PASSWORD_BYTES];
+    networking_wifi_connect_options_t options;
 } networking_wifi_connect_request_t;
 
 typedef struct {
@@ -185,6 +208,8 @@ static void networking_wifi_background_task(void *arg);
 static void networking_wifi_watchdog_task(void *arg);
 static void networking_wifi_start_watchdog(void);
 static esp_err_t networking_wifi_connect_with_credentials(const char *ssid, const char *password);
+static esp_err_t networking_wifi_connect_with_credentials_ex(const char *ssid, const char *password,
+                                                             const networking_wifi_connect_options_t *options);
 
 /* Create a Wi-Fi bring-up task, retrying briefly when internal RAM is
  * transiently held by the async boot-script task. That task's 16 KB stack is
@@ -383,6 +408,77 @@ static void networking_wifi_cleanup_runtime_artifacts(void)
     s_wifi_target_password[0] = '\0';
 }
 
+/* ---- Deferred known-network autosave ----
+ * The GOT_IP handler runs on the Wi-Fi event-loop task. Recording the network
+ * is a load-modify-save of the SD known-network file, and SD I/O there can
+ * stall event delivery (the same failure class as F17's NVS write on the lwIP
+ * thread). The handler only copies the credentials into a one-slot mailbox
+ * and starts a short-lived worker with a PSRAM-backed stack; the worker drains
+ * the mailbox and exits. */
+#define WIFI_KNOWN_RECORD_STACK_BYTES 8192
+
+static bool s_known_record_running;
+static bool s_known_record_pending;
+static char s_known_record_ssid[NETWORKING_WIFI_SSID_BYTES];
+static char s_known_record_password[NETWORKING_WIFI_PASSWORD_BYTES];
+
+static void networking_wifi_known_record_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        char ssid[NETWORKING_WIFI_SSID_BYTES];
+        char password[NETWORKING_WIFI_PASSWORD_BYTES];
+
+        wifi_lock();
+        if (!s_known_record_pending) {
+            s_known_record_running = false;
+            wifi_unlock();
+            break;
+        }
+        snprintf(ssid, sizeof(ssid), "%s", s_known_record_ssid);
+        snprintf(password, sizeof(password), "%s", s_known_record_password);
+        s_known_record_ssid[0] = '\0';
+        s_known_record_password[0] = '\0';
+        s_known_record_pending = false;
+        wifi_unlock();
+
+        networking_wifi_known_record_connect(ssid, password);
+    }
+    vTaskDeleteWithCaps(NULL);
+}
+
+/** Hand the connected network to the autosave worker without blocking the
+ *  event-loop task on SD I/O. */
+static void networking_wifi_known_record_queue(const char *ssid, const char *password)
+{
+    bool start = false;
+
+    wifi_lock();
+    snprintf(s_known_record_ssid, sizeof(s_known_record_ssid), "%s", ssid);
+    snprintf(s_known_record_password, sizeof(s_known_record_password), "%s",
+             password != NULL ? password : "");
+    s_known_record_pending = true;
+    if (!s_known_record_running) {
+        s_known_record_running = true;
+        start = true;
+    }
+    wifi_unlock();
+
+    if (!start) {
+        return;
+    }
+    if (xTaskCreateWithCaps(networking_wifi_known_record_task, "wifi_known",
+                            WIFI_KNOWN_RECORD_STACK_BYTES, NULL,
+                            tskIDLE_PRIORITY + 1, NULL,
+                            MALLOC_CAP_SPIRAM) != pdPASS) {
+        wifi_lock();
+        s_known_record_running = false;
+        s_known_record_pending = false;
+        wifi_unlock();
+        networking_record_warningf("Known-network autosave skipped: worker task could not start");
+    }
+}
+
 static void networking_wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
 {
     (void)arg;
@@ -426,14 +522,21 @@ static void networking_wifi_event_handler(void *arg, esp_event_base_t event_base
             led_notify(LED_EVENT_WIFI_CONNECTING);
             break;
 
-        case WIFI_EVENT_STA_DISCONNECTED:
+        case WIFI_EVENT_STA_DISCONNECTED: {
+            /* The reason code is the only clue for a failed association
+             * (15 = 4-way handshake timeout, 201 = AP not found, 204/205 =
+             * connect/timeout, 8 = deauth from the AP, ...). */
+            const wifi_event_sta_disconnected_t *disc =
+                (const wifi_event_sta_disconnected_t *)event_data;
+
             wifi_lock();
             s_wifi_connected = false;
             s_wifi_connect_requested = false;
             s_wifi_associated_at_us = 0;
             led_event = networking_wifi_idle_led_event_locked();
             wifi_unlock();
-            networking_schedulef_ansi("@C[wifi]@R event: @ydisconnected@R\n");
+            networking_schedulef_ansi("@C[wifi]@R event: @ydisconnected@R (reason @Z%d@R)\n",
+                                      disc != NULL ? (int)disc->reason : -1);
             networking_notify_headerf(4000, "WiFi disconnected");
             led_notify(led_event);
             /* The HTTP file server needs a reachable link; tear it down. */
@@ -441,6 +544,7 @@ static void networking_wifi_event_handler(void *arg, esp_event_base_t event_base
             /* Start the persistent watchdog to attempt reconnection */
             networking_wifi_start_watchdog();
             break;
+        }
 
         default:
             break;
@@ -466,9 +570,10 @@ static void networking_wifi_event_handler(void *arg, esp_event_base_t event_base
         networking_httpd_maybe_autostart();
 
         /* Remember this network on the SD known-list when autosave is on and
-         * the card is present. Fully safe (and silent) without a card. */
+         * the card is present. The SD write runs on the autosave worker, never
+         * on this event-loop task. */
         if (ssid_copy[0] != '\0' && P4_CONFIG_WIFI_KNOWN_AUTOSAVE) {
-            networking_wifi_known_record_connect(ssid_copy, pass_copy);
+            networking_wifi_known_record_queue(ssid_copy, pass_copy);
         }
     }
 }
@@ -582,7 +687,76 @@ static esp_err_t networking_wifi_validate_hosted_version(bool report_failure)
     return ESP_OK;
 }
 
-static esp_err_t networking_wifi_connect_with_credentials(const char *ssid, const char *password)
+/* Strict `xx:xx:xx:xx:xx:xx` BSSID parser (used by `wifi connect bssid=`). */
+static int networking_hex_nibble(char c)
+{
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+static bool networking_wifi_parse_bssid(const char *text, uint8_t out[6])
+{
+    int index;
+
+    if (text == NULL || strlen(text) != 17) {
+        return false;
+    }
+    for (index = 0; index < 6; index++) {
+        const char *pair = text + index * 3;
+        int hi = networking_hex_nibble(pair[0]);
+        int lo = networking_hex_nibble(pair[1]);
+
+        if (index < 5 && pair[2] != ':') {
+            return false;
+        }
+        if (hi < 0 || lo < 0) {
+            return false;
+        }
+        out[index] = (uint8_t)((hi << 4) | lo);
+    }
+    return true;
+}
+
+/* Strict `min:max` millisecond parser for `wifi connect ... dwell=`
+ * (0..1500 ms, max >= min and max > 0 - the driver caps a channel dwell at
+ * 1500 ms). */
+static bool networking_wifi_parse_dwell(const char *text, uint16_t *min_ms, uint16_t *max_ms)
+{
+    char *end = NULL;
+    long min_value;
+    long max_value;
+
+    if (text == NULL || min_ms == NULL || max_ms == NULL) {
+        return false;
+    }
+    min_value = strtol(text, &end, 10);
+    if (end == text || *end != ':') {
+        return false;
+    }
+    text = end + 1;
+    max_value = strtol(text, &end, 10);
+    if (end == text || *end != '\0') {
+        return false;
+    }
+    if (min_value < 0 || max_value < 0 || min_value > 1500 || max_value > 1500 ||
+        max_value < min_value || max_value == 0) {
+        return false;
+    }
+    *min_ms = (uint16_t)min_value;
+    *max_ms = (uint16_t)max_value;
+    return true;
+}
+
+static esp_err_t networking_wifi_connect_with_credentials_ex(const char *ssid, const char *password,
+                                                             const networking_wifi_connect_options_t *options)
 {
     esp_err_t error;
     wifi_config_t config = { 0 };
@@ -597,6 +771,24 @@ static esp_err_t networking_wifi_connect_with_credentials(const char *ssid, cons
 
     snprintf((char *)config.sta.ssid, sizeof(config.sta.ssid), "%s", ssid);
     snprintf((char *)config.sta.password, sizeof(config.sta.password), "%s", password);
+    /* The default fast-scan connect path may rely on a stale AP list and
+     * answer NO_AP_FOUND (reason 201) for an AP a fresh scan sees. Ask for a
+     * full scan and prefer the strongest match. `wifi connect ... fast` can
+     * deliberately override this for diagnosis. */
+    config.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    config.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+    if (options != NULL) {
+        if (options->bssid_set) {
+            config.sta.bssid_set = true;
+            memcpy(config.sta.bssid, options->bssid, sizeof(config.sta.bssid));
+        }
+        if (options->channel != 0) {
+            config.sta.channel = options->channel;
+        }
+        if (options->scan_method >= 0) {
+            config.sta.scan_method = (wifi_scan_method_t)options->scan_method;
+        }
+    }
 
     networking_wifi_append_step("esp_wifi_set_config(WIFI_IF_STA)");
     error = esp_wifi_set_config(WIFI_IF_STA, &config);
@@ -604,11 +796,81 @@ static esp_err_t networking_wifi_connect_with_credentials(const char *ssid, cons
         networking_wifi_append_error("esp_wifi_set_config(WIFI_IF_STA)", error);
         return error;
     }
+    {
+        /* Read the config back from the radio: if the RPC silently dropped it,
+         * the connect below searches for an empty SSID and reports
+         * NO_AP_FOUND (201) for every AP. */
+        wifi_config_t check;
 
-    error = esp_wifi_disconnect();
-    if (error != ESP_OK && error != ESP_ERR_WIFI_NOT_CONNECT) {
-        networking_wifi_append_error("esp_wifi_disconnect()", error);
-        return error;
+        memset(&check, 0, sizeof(check));
+        if (esp_wifi_get_config(WIFI_IF_STA, &check) == ESP_OK) {
+            networking_schedulef_ansi("@C[wifi]@R set_config readback: ssid=@W%.32s@R len=@Z%u@R "
+                                       "chan=@Z%d@R bssid_set=@Z%d@R auth=@Z%d@R scan=@Z%d@R sort=@Z%d@R\n",
+                                       (const char *)check.sta.ssid,
+                                       (unsigned)strnlen((const char *)check.sta.ssid, sizeof(check.sta.ssid)),
+                                       (int)check.sta.channel, (int)check.sta.bssid_set,
+                                       (int)check.sta.threshold.authmode,
+                                       (int)check.sta.scan_method, (int)check.sta.sort_method);
+        } else {
+            networking_schedulef_ansi("@C[wifi]@R set_config readback unavailable\n");
+        }
+    }
+
+    {
+        /* Only tear down a LIVE association. disconnect() while an attempt is
+         * already running aborts it (reason 8 ASSOC_LEAVE); the retry
+         * watchdog then aborts every following attempt, so a slow or failing
+         * association never reaches its real failure reason (seen on hardware
+         * with a wrong password). get_ap_info is authoritative - the host's
+         * s_wifi_connected flag is only set after DHCP. */
+        wifi_ap_record_t associated;
+
+        memset(&associated, 0, sizeof(associated));
+        if (esp_wifi_sta_get_ap_info(&associated) == ESP_OK) {
+            error = esp_wifi_disconnect();
+            if (error != ESP_OK && error != ESP_ERR_WIFI_NOT_CONNECT) {
+                networking_wifi_append_error("esp_wifi_disconnect()", error);
+                return error;
+            }
+            /* esp_wifi_disconnect() is asynchronous: connecting while the
+             * station is still tearing the old state down can report
+             * NO_AP_FOUND. One short, bounded settle is cheaper than a second
+             * state machine. */
+            vTaskDelay(pdMS_TO_TICKS(200));
+        }
+    }
+
+    /* Optional connect tuning, applied after the settle so the driver is idle:
+     * a custom scan dwell time (active min/max) and an explicit fast-connect
+     * cache clear. Both are diagnostic aids for V15; a failure is reported but
+     * does not abort the connect attempt. */
+    if (options != NULL && options->dwell_set) {
+        wifi_scan_default_params_t scan_params;
+
+        memset(&scan_params, 0, sizeof(scan_params));
+        error = esp_wifi_get_scan_parameters(&scan_params);
+        if (error == ESP_OK) {
+            scan_params.scan_time.active.min = options->dwell_min_ms;
+            scan_params.scan_time.active.max = options->dwell_max_ms;
+            error = esp_wifi_set_scan_parameters(&scan_params);
+        }
+        if (error == ESP_OK) {
+            networking_schedulef_ansi("@C[wifi]@R scan dwell set: active min=@Z%u@R max=@Z%u@R ms\n",
+                                       (unsigned)options->dwell_min_ms,
+                                       (unsigned)options->dwell_max_ms);
+        } else {
+            networking_schedulef_ansi("@C[wifi]@R @rscan dwell unavailable@R: @r%s@R (0x%x)\n",
+                                       esp_err_to_name(error), (unsigned int)error);
+        }
+    }
+    if (options != NULL && options->clear_fast_connect) {
+        error = esp_wifi_clear_fast_connect();
+        if (error == ESP_OK) {
+            networking_schedulef_ansi("@C[wifi]@R fast-connect cache cleared\n");
+        } else {
+            networking_schedulef_ansi("@C[wifi]@R @rclear fast connect unavailable@R: @r%s@R (0x%x)\n",
+                                       esp_err_to_name(error), (unsigned int)error);
+        }
     }
 
     wifi_lock();
@@ -630,6 +892,11 @@ static esp_err_t networking_wifi_connect_with_credentials(const char *ssid, cons
     }
 
     return ESP_OK;
+}
+
+static esp_err_t networking_wifi_connect_with_credentials(const char *ssid, const char *password)
+{
+    return networking_wifi_connect_with_credentials_ex(ssid, password, NULL);
 }
 
 esp_err_t networking_wifi_shutdown(void)
@@ -662,7 +929,8 @@ esp_err_t networking_wifi_shutdown(void)
 #endif
 }
 
-static bool networking_wifi_begin_connect_request(const char *ssid, const char *password, bool use_defaults)
+static bool networking_wifi_begin_connect_request(const char *ssid, const char *password, bool use_defaults,
+                                                  const networking_wifi_connect_options_t *options)
 {
 #if NETWORKING_WIFI_RUNTIME_ENABLED
     networking_wifi_connect_request_t *request;
@@ -680,6 +948,12 @@ static bool networking_wifi_begin_connect_request(const char *ssid, const char *
     }
 
     request->use_defaults = use_defaults;
+    /* -1 keeps the historical all-channel default when no options are given;
+     * calloc alone would mean WIFI_FAST_SCAN (0). */
+    request->options.scan_method = -1;
+    if (options != NULL) {
+        request->options = *options;
+    }
     if (ssid != NULL) {
         snprintf(request->ssid, sizeof(request->ssid), "%s", ssid);
     }
@@ -688,16 +962,27 @@ static bool networking_wifi_begin_connect_request(const char *ssid, const char *
     }
 
     wifi_lock();
-    s_wifi_state = NETWORKING_WIFI_STATE_STARTING;
+    /* The runtime may already be up (e.g. `chat peer` or the captive portal
+     * connecting after boot): never re-init it. Read the state BEFORE any
+     * transition, because runtime_init()'s own "already started" guard is
+     * defeated once the state is STARTING. */
+    request->runtime_ready = (s_wifi_state == NETWORKING_WIFI_STATE_STARTED);
+    if (!request->runtime_ready) {
+        s_wifi_state = NETWORKING_WIFI_STATE_STARTING;
+    }
     s_wifi_last_error = ESP_OK;
     s_wifi_connected = false;
     s_wifi_connect_requested = false;
     wifi_unlock();
 
     if (!networking_start_task_retry(networking_wifi_connect_task, "wifi_connect", request)) {
+        bool runtime_ready = request->runtime_ready;
+
         free(request);
         wifi_lock();
-        s_wifi_state = NETWORKING_WIFI_STATE_NOT_ATTEMPTED;
+        if (!runtime_ready) {
+            s_wifi_state = NETWORKING_WIFI_STATE_NOT_ATTEMPTED;
+        }
         wifi_unlock();
         wifi_release_init_task();
         networking_record_errorf(ESP_FAIL, "Failed to start Wi-Fi connect task");
@@ -709,6 +994,7 @@ static bool networking_wifi_begin_connect_request(const char *ssid, const char *
     (void)ssid;
     (void)password;
     (void)use_defaults;
+    (void)options;
     return false;
 #endif
 }
@@ -724,7 +1010,7 @@ bool networking_wifi_connect_to(const char *ssid, const char *password)
     wifi_lock();
     s_wifi_autoretry_attempts = 0;
     wifi_unlock();
-    return networking_wifi_begin_connect_request(ssid, password, false);
+    return networking_wifi_begin_connect_request(ssid, password, false, NULL);
 }
 
 static bool networking_wifi_begin_background_request(const networking_wifi_background_request_t *template_request)
@@ -782,19 +1068,23 @@ static void networking_wifi_connect_task(void *arg)
 #if NETWORKING_WIFI_RUNTIME_ENABLED
     networking_wifi_connect_request_t *request = (networking_wifi_connect_request_t *)arg;
 
-    networking_wifi_runtime_init();
+    if (!request->runtime_ready) {
+        networking_wifi_runtime_init();
+    }
     if (s_wifi_state == NETWORKING_WIFI_STATE_STARTED) {
         if (request->use_defaults) {
             if (networking_wifi_defaults_available()) {
-                (void)networking_wifi_connect_with_credentials(CONFIG_P4MINISHELL_WIFI_DEFAULT_SSID,
-                                                               CONFIG_P4MINISHELL_WIFI_DEFAULT_PASSWORD);
+                (void)networking_wifi_connect_with_credentials_ex(CONFIG_P4MINISHELL_WIFI_DEFAULT_SSID,
+                                                                  CONFIG_P4MINISHELL_WIFI_DEFAULT_PASSWORD,
+                                                                  &request->options);
             } else {
                 s_wifi_state = NETWORKING_WIFI_STATE_FAILED;
                 s_wifi_last_error = ESP_ERR_INVALID_STATE;
                 networking_appendf("wifi: sdkconfig default credentials are not configured\n");
             }
         } else {
-            (void)networking_wifi_connect_with_credentials(request->ssid, request->password);
+            (void)networking_wifi_connect_with_credentials_ex(request->ssid, request->password,
+                                                              &request->options);
         }
     }
 
@@ -1555,6 +1845,377 @@ void networking_wifi_scan(bool bare)
 #endif
 }
 
+/* ---- Wi-Fi hardware diagnostics (`wifi hwdiag`, `wifi lastscan`) ---- */
+
+#if NETWORKING_WIFI_RUNTIME_ENABLED
+
+static const char *networking_wifi_mode_name(wifi_mode_t mode)
+{
+    switch (mode) {
+    case WIFI_MODE_NULL:
+        return "none";
+    case WIFI_MODE_STA:
+        return "STA";
+    case WIFI_MODE_AP:
+        return "AP";
+    case WIFI_MODE_APSTA:
+        return "STA|AP";
+    default:
+        return "?";
+    }
+}
+
+static const char *networking_wifi_second_chan_name(wifi_second_chan_t second)
+{
+    switch (second) {
+    case WIFI_SECOND_CHAN_ABOVE:
+        return "above";
+    case WIFI_SECOND_CHAN_BELOW:
+        return "below";
+    case WIFI_SECOND_CHAN_NONE:
+    default:
+        return "none";
+    }
+}
+
+static const char *networking_wifi_ps_name(wifi_ps_type_t ps)
+{
+    switch (ps) {
+    case WIFI_PS_MIN_MODEM:
+        return "min_modem";
+    case WIFI_PS_MAX_MODEM:
+        return "max_modem";
+    case WIFI_PS_NONE:
+    default:
+        return "none";
+    }
+}
+
+/** Join the set protocol bits into "11b|11g|11n" style text. */
+static void networking_wifi_format_protocol(uint8_t protocol, char *out, size_t out_size)
+{
+    static const struct {
+        uint8_t bit;
+        const char *name;
+    } flags[] = {
+        { WIFI_PROTOCOL_11B, "11b" },
+        { WIFI_PROTOCOL_11G, "11g" },
+        { WIFI_PROTOCOL_11N, "11n" },
+        { WIFI_PROTOCOL_LR, "lr" },
+        { WIFI_PROTOCOL_11AX, "11ax" },
+    };
+    size_t used = 0;
+    size_t index;
+
+    if (out == NULL || out_size == 0) {
+        return;
+    }
+    out[0] = '\0';
+    for (index = 0; index < sizeof(flags) / sizeof(flags[0]); index++) {
+        int written;
+
+        if ((protocol & flags[index].bit) == 0) {
+            continue;
+        }
+        written = snprintf(out + used, out_size - used, "%s%s",
+                           used > 0 ? "|" : "", flags[index].name);
+        if (written < 0 || (size_t)written >= out_size - used) {
+            break;
+        }
+        used += (size_t)written;
+    }
+    if (used == 0) {
+        snprintf(out, out_size, "none");
+    }
+}
+
+/** Print `name=unavailable (ESP_ERR_...)` for a failed query; true on success. */
+static bool networking_wifi_hwdiag_ok(const char *name, esp_err_t error)
+{
+    if (error == ESP_OK) {
+        return true;
+    }
+    networking_schedulef_ansi("@C[wifi.hwdiag]@R @C%s@R=@runavailable@R (@r%s@R)\n",
+                              name, esp_err_to_name(error));
+    return false;
+}
+
+#endif /* NETWORKING_WIFI_RUNTIME_ENABLED */
+
+/**
+ * `wifi hwdiag` - dump the C6-side Wi-Fi state through the existing esp_wifi
+ * API so a connect failure (V15, reason 201) can be compared against what the
+ * radio actually believes: mode, channel, country, power save, protocol,
+ * bandwidth, TX power, MAC, scan dwell defaults, the STA config and the
+ * associated AP (when connected). Every call's return code is reported.
+ */
+static void networking_wifi_hwdiag(void)
+{
+#if NETWORKING_WIFI_RUNTIME_ENABLED
+    esp_err_t error;
+
+    if (s_wifi_state != NETWORKING_WIFI_STATE_STARTED) {
+        networking_schedulef_ansi("@C[wifi.hwdiag]@R @yruntime not started@R (@K%s@R)\n",
+                                  networking_wifi_state_string_internal());
+        return;
+    }
+
+    {
+        wifi_mode_t mode = WIFI_MODE_NULL;
+
+        error = esp_wifi_get_mode(&mode);
+        if (networking_wifi_hwdiag_ok("get_mode", error)) {
+            networking_schedulef_ansi("@C[wifi.hwdiag]@R @Cmode@R=@Z%d@R (@W%s@R)\n",
+                                      (int)mode, networking_wifi_mode_name(mode));
+        }
+    }
+
+    {
+        uint8_t primary = 0;
+        wifi_second_chan_t second = WIFI_SECOND_CHAN_NONE;
+
+        error = esp_wifi_get_channel(&primary, &second);
+        if (networking_wifi_hwdiag_ok("get_channel", error)) {
+            networking_schedulef_ansi("@C[wifi.hwdiag]@R @Cchannel@R=@Z%u@R @Csecond@R=@Z%d@R (@W%s@R)\n",
+                                      (unsigned)primary, (int)second,
+                                      networking_wifi_second_chan_name(second));
+        }
+    }
+
+    {
+        wifi_country_t country;
+
+        memset(&country, 0, sizeof(country));
+        error = esp_wifi_get_country(&country);
+        if (networking_wifi_hwdiag_ok("get_country", error)) {
+            networking_schedulef_ansi("@C[wifi.hwdiag]@R @Ccountry.cc@R=@W%.3s@R @Cschan@R=@Z%u@R "
+                                      "@Cnchan@R=@Z%u@R @Cmax_tx@R=@Z%d@R @Cpolicy@R=@Z%d@R\n",
+                                      country.cc, (unsigned)country.schan, (unsigned)country.nchan,
+                                      (int)country.max_tx_power, (int)country.policy);
+        }
+    }
+
+    {
+        wifi_ps_type_t ps = WIFI_PS_NONE;
+
+        error = esp_wifi_get_ps(&ps);
+        if (networking_wifi_hwdiag_ok("get_ps", error)) {
+            networking_schedulef_ansi("@C[wifi.hwdiag]@R @Cps@R=@Z%d@R (@W%s@R)\n",
+                                      (int)ps, networking_wifi_ps_name(ps));
+        }
+    }
+
+    {
+        uint8_t protocol = 0;
+        char protocol_str[48];
+
+        error = esp_wifi_get_protocol(WIFI_IF_STA, &protocol);
+        if (networking_wifi_hwdiag_ok("get_protocol", error)) {
+            networking_wifi_format_protocol(protocol, protocol_str, sizeof(protocol_str));
+            networking_schedulef_ansi("@C[wifi.hwdiag]@R @Cprotocol@R=@Z0x%02x@R (@W%s@R)\n",
+                                      (unsigned)protocol, protocol_str);
+        }
+    }
+
+    {
+        wifi_bandwidth_t bandwidth = WIFI_BW_HT20;
+
+        error = esp_wifi_get_bandwidth(WIFI_IF_STA, &bandwidth);
+        if (networking_wifi_hwdiag_ok("get_bandwidth", error)) {
+            networking_schedulef_ansi("@C[wifi.hwdiag]@R @Cbandwidth@R=@Z%d@R (@W%s@R)\n",
+                                      (int)bandwidth, bandwidth == WIFI_BW_HT40 ? "HT40" : "HT20");
+        }
+    }
+
+    {
+        int8_t power = 0;
+
+        error = esp_wifi_get_max_tx_power(&power);
+        if (networking_wifi_hwdiag_ok("get_max_tx_power", error)) {
+            networking_schedulef_ansi("@C[wifi.hwdiag]@R @Cmax_tx_power@R=@Z%d@R (@K0.25 dBm units@R)\n",
+                                      (int)power);
+        }
+    }
+
+    {
+        uint8_t mac[6] = { 0 };
+        char mac_str[18];
+
+        error = esp_wifi_get_mac(WIFI_IF_STA, mac);
+        if (networking_wifi_hwdiag_ok("get_mac", error)) {
+            networking_wifi_format_bssid(mac, mac_str, sizeof(mac_str));
+            networking_schedulef_ansi("@C[wifi.hwdiag]@R @Csta_mac@R=@W%s@R\n", mac_str);
+        }
+    }
+
+    {
+        wifi_scan_default_params_t params;
+
+        memset(&params, 0, sizeof(params));
+        error = esp_wifi_get_scan_parameters(&params);
+        if (networking_wifi_hwdiag_ok("get_scan_parameters", error)) {
+            networking_schedulef_ansi("@C[wifi.hwdiag]@R @Cscan.active@R=@Z%u@R..@Z%u@R ms "
+                                      "@Cscan.passive@R=@Z%u@R ms @Chome_dwell@R=@Z%u@R ms\n",
+                                      (unsigned)params.scan_time.active.min,
+                                      (unsigned)params.scan_time.active.max,
+                                      (unsigned)params.scan_time.passive,
+                                      (unsigned)params.home_chan_dwell_time);
+        }
+    }
+
+    {
+        wifi_config_t config;
+        char bssid_str[18];
+
+        memset(&config, 0, sizeof(config));
+        error = esp_wifi_get_config(WIFI_IF_STA, &config);
+        if (networking_wifi_hwdiag_ok("get_config", error)) {
+            /* The password is never printed. */
+            networking_schedulef_ansi("@C[wifi.hwdiag]@R @Cssid@R=@W%.32s@R @Clen@R=@Z%u@R "
+                                      "@Cchannel@R=@Z%d@R @Cbssid_set@R=@Z%d@R\n",
+                                      (const char *)config.sta.ssid,
+                                      (unsigned)strnlen((const char *)config.sta.ssid, sizeof(config.sta.ssid)),
+                                      (int)config.sta.channel, (int)config.sta.bssid_set);
+            if (config.sta.bssid_set) {
+                networking_wifi_format_bssid(config.sta.bssid, bssid_str, sizeof(bssid_str));
+                networking_schedulef_ansi("@C[wifi.hwdiag]@R @Cbssid@R=@W%s@R\n", bssid_str);
+            }
+            networking_schedulef_ansi("@C[wifi.hwdiag]@R @Cthreshold.authmode@R=@Z%d@R "
+                                      "@Cthreshold.rssi@R=@Z%d@R @Cscan_method@R=@Z%d@R "
+                                      "@Csort_method@R=@Z%d@R @Cpmf.capable@R=@Z%d@R "
+                                      "@Cpmf.required@R=@Z%d@R\n",
+                                      (int)config.sta.threshold.authmode,
+                                      (int)config.sta.threshold.rssi,
+                                      (int)config.sta.scan_method,
+                                      (int)config.sta.sort_method,
+                                      (int)config.sta.pmf_cfg.capable,
+                                      (int)config.sta.pmf_cfg.required);
+        }
+    }
+
+    if (!networking_wifi_is_connected()) {
+        networking_schedulef_ansi("@C[wifi.hwdiag]@R @Cap_info@R=@Knot connected@R\n");
+    } else {
+        wifi_ap_record_t ap_info;
+
+        memset(&ap_info, 0, sizeof(ap_info));
+        error = esp_wifi_sta_get_ap_info(&ap_info);
+        if (networking_wifi_hwdiag_ok("sta_get_ap_info", error)) {
+            char ap_bssid[18];
+
+            networking_wifi_format_bssid(ap_info.bssid, ap_bssid, sizeof(ap_bssid));
+            networking_schedulef_ansi("@C[wifi.hwdiag]@R @Cap.ssid@R=@W%s@R @Cap.bssid@R=@W%s@R "
+                                      "@Cap.channel@R=@Z%u@R @Cap.rssi@R=@Z%d@R @Cap.authmode@R=@Z%d@R\n",
+                                      ap_info.ssid[0] != '\0' ? (const char *)ap_info.ssid : "<hidden>",
+                                      ap_bssid, (unsigned)ap_info.primary, ap_info.rssi,
+                                      (int)ap_info.authmode);
+        }
+    }
+#else
+    networking_appendf("@Cwifi:@R @Ksdkconfig does not enable the Wi-Fi stack@R\n");
+#endif
+}
+
+/**
+ * `wifi lastscan` - print the driver's LEFTOVER AP list without starting a
+ * scan. `wifi scan` always overwrites the list with a fresh blocking scan; this
+ * reads whatever the last scan left behind, including the supplicant's own
+ * internal connect-scan, which is exactly what V15 needs to compare against.
+ */
+static void networking_wifi_lastscan(void)
+{
+#if NETWORKING_WIFI_RUNTIME_ENABLED
+    wifi_ap_record_t *records;
+    uint16_t ap_num = 0;
+    uint16_t limit;
+    uint16_t count;
+    uint16_t index;
+    uint16_t inner;
+    esp_err_t error;
+
+    if (s_wifi_state != NETWORKING_WIFI_STATE_STARTED) {
+        networking_appendf(SH_WARN "wifi.lastscan:" SH_RST " the Wi-Fi runtime is not started (@K%s@R)\n",
+                           networking_wifi_state_string_internal());
+        return;
+    }
+
+    /* Deliberately NO esp_wifi_scan_start(): read the leftover list only. */
+    error = esp_wifi_scan_get_ap_num(&ap_num);
+    if (error != ESP_OK) {
+        networking_appendf(SH_ERR "wifi.lastscan:" SH_RST " esp_wifi_scan_get_ap_num failed: "
+                           SH_ERR "%s" SH_RST " (0x%x) - the list is usually empty after a failed connect\n",
+                           esp_err_to_name(error), (unsigned int)error);
+        return;
+    }
+
+    limit = ap_num;
+    if (limit > P4_CONFIG_WIFI_SCAN_LIMIT) {
+        limit = P4_CONFIG_WIFI_SCAN_LIMIT;
+    }
+    if (limit < 1) {
+        limit = 1;
+    }
+
+    records = (wifi_ap_record_t *)calloc(limit, sizeof(*records));
+    if (records == NULL) {
+        networking_record_errorf(ESP_ERR_NO_MEM, "WiFi lastscan failed to allocate the AP table");
+        return;
+    }
+
+    count = limit;
+    error = esp_wifi_scan_get_ap_records(&count, records);
+    if (error != ESP_OK) {
+        networking_appendf(SH_ERR "wifi.lastscan:" SH_RST " esp_wifi_scan_get_ap_records failed: "
+                           SH_ERR "%s" SH_RST " (0x%x) - the list may be empty after a failed connect\n",
+                           esp_err_to_name(error), (unsigned int)error);
+        free(records);
+        return;
+    }
+    if (count > limit) {
+        count = limit;
+    }
+
+    /* Selection sort by RSSI, strongest first - same order as `wifi scan`. */
+    for (index = 0; index < count; index++) {
+        for (inner = index + 1; inner < count; inner++) {
+            if (records[inner].rssi > records[index].rssi) {
+                wifi_ap_record_t swap = records[index];
+
+                records[index] = records[inner];
+                records[inner] = swap;
+            }
+        }
+    }
+
+    if (count == 0) {
+        networking_appendf(SH_MUTE "wifi.lastscan:" SH_RST " no APs left in the driver list (%u reported), no scan started\n",
+                           (unsigned int)ap_num);
+        free(records);
+        return;
+    }
+
+    networking_appendf(SH_HEAD "  %-32s %8s %4s %s" SH_RST "\n",
+                       "SSID", "RSSI", "CH", "AUTH");
+    for (index = 0; index < count; index++) {
+        const char *ssid = records[index].ssid[0] != '\0'
+                               ? (const char *)records[index].ssid
+                               : "<hidden>";
+
+        networking_appendf("  " SH_VAL "%-32s" SH_RST " " SH_NUM "%8d" SH_RST " " SH_NUM "%4u" SH_RST " " SH_VAL "%s" SH_RST "\n",
+                           ssid,
+                           records[index].rssi,
+                           (unsigned int)records[index].primary,
+                           networking_wifi_auth_label(records[index].authmode));
+    }
+    networking_appendf(SH_MUTE "wifi.lastscan:" SH_RST " %u AP(s) from the leftover list (%u reported, cap %u), no scan started\n",
+                       (unsigned int)count, (unsigned int)ap_num,
+                       (unsigned int)P4_CONFIG_WIFI_SCAN_LIMIT);
+    free(records);
+#else
+    networking_appendf("@Cwifi:@R @Ksdkconfig does not enable the Wi-Fi stack@R\n");
+#endif
+}
+
 /**
  * Read the DNS server list currently configured on the STA netif and join the
  * configured IPv4 servers into a single space-separated string for `wifi status`.
@@ -1740,10 +2401,14 @@ void networking_wifi_disconnect(void)
         return;
     }
 
+    /* Shared state: the event handler, watchdog, connect task and shell
+     * commands all mutate these under the Wi-Fi lock. */
+    wifi_lock();
     s_wifi_connect_requested = false;
     s_wifi_autoretry = false;   /* user asked to stay disconnected */
     s_wifi_connected = false;
     s_wifi_target_ssid[0] = '\0';  /* no target: the LED settles to idle, not a blink */
+    wifi_unlock();
     led_notify(LED_EVENT_WIFI_IDLE);
     networking_wifi_append_step("esp_wifi_disconnect()");
     error = esp_wifi_disconnect();
@@ -3436,11 +4101,12 @@ usage:
 
 esp_err_t networking_handle_wifi_command(char *command)
 {
-    /* The widest accepted form is `wifi throughput tx <host> [port=N] [mb=N]
-     * [udp]` = 7 tokens, so the previous `argv[6]` silently dropped the
-     * trailing `udp`. Keep headroom above the current verbs. */
-    char *argv[8];
-    int argc = strutil_split_args(command, argv, 8);
+    /* The widest accepted form is `wifi connect <ssid> <pass> [bssid=...]
+     * [channel=N] [fast|allchan] [clearfast] [dwell=min:max]` = 9 tokens, so
+     * keep headroom above every current verb (the earlier `argv[6]` silently
+     * dropped the trailing `udp` of the throughput bench). */
+    char *argv[12];
+    int argc = strutil_split_args(command, argv, 12);
 
     if (argc <= 1 || strutil_text_equals_ignore_case(argv[1], "help")) {
         networking_appendf("@Y@BWi-Fi Commands:@R\n");
@@ -3448,10 +4114,13 @@ esp_err_t networking_handle_wifi_command(char *command)
         networking_appendf("  @Gwifi scan@R                   Scan for nearby SSIDs, sorted by RSSI\n");
         networking_appendf("  @Gwifi scan /b@R                Bare scan output (names only, redirectable)\n");
         networking_appendf("  @Gwifi diag@R                   Run a diagnostic status + scan report in the transcript\n");
+        networking_appendf("  @Gwifi hwdiag@R                 C6 radio state dump (mode/channel/country/ps/protocol/config)\n");
+        networking_appendf("  @Gwifi lastscan@R               Show the driver's leftover AP list WITHOUT starting a scan\n");
         networking_appendf("  @Gwifi throughput tx@R @T<host>@R [port=N] [mb=N] [udp]  Send bench, Mbit/s\n");
         networking_appendf("  @Gwifi throughput rx@R [port=N] [mb=N] [udp]              Receive bench, Mbit/s\n");
         networking_appendf("  @Gwifi connect@R                Connect using sdkconfig default credentials\n");
         networking_appendf("  @Gwifi connect@R @T<ssid>@R @T<pass>@R  Connect using runtime credentials\n");
+        networking_appendf("  @Gwifi connect@R @T<ssid>@R @T<pass>@R [bssid=..] [channel=N] [fast|allchan] [clearfast] [dwell=min:max]\n");
         networking_appendf("  @Gwifi disconnect@R             Disconnect the current station session\n");
         networking_appendf("  @Gwifi known@R                  Show saved networks (SSIDs only; SD known-list)\n");
         networking_appendf("  @Gwifi save@R [@T<ssid>@R]      Save the connected (or given) network to the known-list\n");
@@ -3494,6 +4163,16 @@ esp_err_t networking_handle_wifi_command(char *command)
         return ESP_OK;
     }
 
+    if (strutil_text_equals_ignore_case(argv[1], "hwdiag")) {
+        networking_wifi_hwdiag();
+        return ESP_OK;
+    }
+
+    if (strutil_text_equals_ignore_case(argv[1], "lastscan")) {
+        networking_wifi_lastscan();
+        return ESP_OK;
+    }
+
     if (strutil_text_equals_ignore_case(argv[1], "throughput") ||
         strutil_text_equals_ignore_case(argv[1], "bench")) {
         return networking_wifi_throughput(argc, argv);
@@ -3514,8 +4193,9 @@ esp_err_t networking_handle_wifi_command(char *command)
             wifi_release_init_task();
 
             if (error == ESP_OK) {
-                networking_appendf("@Gwifi:@R captive portal @Gactive@R — connect to "
-                                  "@"P4_CONFIG_PORTAL_AP_SSID"@R and visit http://192.168.4.1\n");
+                networking_appendf("@Gwifi:@R captive portal @Gactive@R - connect to "
+                                  "@W%s@R and visit http://192.168.4.1\n",
+                                  P4_CONFIG_PORTAL_AP_SSID);
             } else {
                 networking_appendf("@Cwifi:@R portal start failed (@y%s@R)\n",
                                   esp_err_to_name(error));
@@ -3533,8 +4213,8 @@ esp_err_t networking_handle_wifi_command(char *command)
             return ESP_OK;
         }
         if (portal_is_active()) {
-            networking_appendf("@Gwifi:@R captive portal @Gactive@R — SSID "
-                              "@"P4_CONFIG_PORTAL_AP_SSID"@R, http://192.168.4.1\n");
+            networking_appendf("@Gwifi:@R captive portal @Gactive@R - SSID "
+                              "@W%s@R, http://192.168.4.1\n", P4_CONFIG_PORTAL_AP_SSID);
         } else {
             networking_appendf("@Gwifi:@R captive portal @Minactive@R\n");
         }
@@ -3548,6 +4228,11 @@ esp_err_t networking_handle_wifi_command(char *command)
     }
 
     if (strutil_text_equals_ignore_case(argv[1], "connect")) {
+        networking_wifi_connect_options_t options = { 0 };
+
+        /* -1 keeps the historical all-channel connect default. */
+        options.scan_method = -1;
+
         if (argc == 2) {
             if (!networking_wifi_defaults_available()) {
                 networking_appendf("@Cwifi:@R @ysdkconfig default credentials are not configured@R\n");
@@ -3559,22 +4244,61 @@ esp_err_t networking_handle_wifi_command(char *command)
                                                                CONFIG_P4MINISHELL_WIFI_DEFAULT_PASSWORD);
             } else {
                 networking_appendf("@Cwifi:@R @Nstarting stack on demand@R\n");
-                (void)networking_wifi_begin_connect_request(NULL, NULL, true);
+                (void)networking_wifi_begin_connect_request(NULL, NULL, true, NULL);
             }
             return ESP_OK;
         }
 
-        if (argc == 4) {
+        if (argc >= 4) {
+            int index;
+
+            /* Optional trailing tuning tokens; none keeps the old behaviour. */
+            for (index = 4; index < argc; index++) {
+                const char *token = argv[index];
+
+                if (strncasecmp(token, "bssid=", 6) == 0) {
+                    if (!networking_wifi_parse_bssid(token + 6, options.bssid)) {
+                        goto connect_usage;
+                    }
+                    options.bssid_set = true;
+                } else if (strncasecmp(token, "channel=", 8) == 0) {
+                    char *end = NULL;
+                    long value = strtol(token + 8, &end, 10);
+
+                    if (end == token + 8 || *end != '\0' || value < 1 || value > 14) {
+                        goto connect_usage;
+                    }
+                    options.channel = (uint8_t)value;
+                } else if (strutil_text_equals_ignore_case(token, "fast")) {
+                    options.scan_method = WIFI_FAST_SCAN;
+                } else if (strutil_text_equals_ignore_case(token, "allchan")) {
+                    options.scan_method = WIFI_ALL_CHANNEL_SCAN;
+                } else if (strutil_text_equals_ignore_case(token, "clearfast")) {
+                    options.clear_fast_connect = true;
+                } else if (strncasecmp(token, "dwell=", 6) == 0) {
+                    if (!networking_wifi_parse_dwell(token + 6,
+                                                    &options.dwell_min_ms,
+                                                    &options.dwell_max_ms)) {
+                        goto connect_usage;
+                    }
+                    options.dwell_set = true;
+                } else {
+                    goto connect_usage;
+                }
+            }
+
             if (s_wifi_state == NETWORKING_WIFI_STATE_STARTED) {
-                (void)networking_wifi_connect_with_credentials(argv[2], argv[3]);
+                (void)networking_wifi_connect_with_credentials_ex(argv[2], argv[3], &options);
             } else {
                 networking_appendf("@Cwifi:@R @Nstarting stack on demand@R\n");
-                (void)networking_wifi_begin_connect_request(argv[2], argv[3], false);
+                (void)networking_wifi_begin_connect_request(argv[2], argv[3], false, &options);
             }
             return ESP_OK;
         }
 
-        networking_appendf("@yUsage: wifi connect or wifi connect <ssid> <pass>@R\n");
+    connect_usage:
+        networking_appendf("@yUsage: wifi connect@R or @ywifi connect <ssid> <pass>@R\n");
+        networking_appendf("@y       [bssid=xx:xx:xx:xx:xx:xx] [channel=1-14] [fast|allchan] [clearfast] [dwell=min:max]@R\n");
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -3823,6 +4547,14 @@ static void networking_wifi_runtime_init(void)
     if (s_wifi_state == NETWORKING_WIFI_STATE_STARTED) {
         return;
     }
+    /* The driver is already up but the state was flipped to STARTING by a
+     * queued connect request: re-running init would destroy the live netif
+     * and fail esp_wifi_init() with ESP_ERR_INVALID_STATE. Adopt the running
+     * stack instead (handlers are registered whenever the driver is inited). */
+    if (s_wifi_driver_inited && s_wifi_sta_netif != NULL) {
+        s_wifi_state = NETWORKING_WIFI_STATE_STARTED;
+        return;
+    }
 
     s_wifi_state = NETWORKING_WIFI_STATE_STARTING;
     s_wifi_last_error = ESP_OK;
@@ -4011,6 +4743,18 @@ static void networking_wifi_runtime_init(void)
         networking_wifi_append_error("esp_wifi_start()", error);
         networking_wifi_cleanup_runtime_artifacts();
         return;
+    }
+
+    /* Association needs the radio awake for the whole connect window. With
+     * CONFIG_PM_ENABLE + tickless idle the station may enter modem sleep and
+     * miss the AP's responses while a short scan still succeeds. This is a
+     * policy choice, not a feature removal; Wi-Fi power save can be re-enabled
+     * deliberately once association is proven. */
+    error = esp_wifi_set_ps(WIFI_PS_NONE);
+    if (error != ESP_OK) {
+        networking_wifi_append_error("esp_wifi_set_ps(WIFI_PS_NONE)", error);
+    } else {
+        networking_wifi_append_step("esp_wifi_set_ps(WIFI_PS_NONE)");
     }
 
     s_wifi_state = NETWORKING_WIFI_STATE_STARTED;

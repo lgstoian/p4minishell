@@ -31,6 +31,26 @@
 /* Stored peer IP for chat send (set by chat peer <host-ip>). */
 static char s_chat_peer_ip[16] = "";
 
+/* True while this board runs a peer-mode chat instance started here. A host
+ * instance is never stopped by `chat peer off`. */
+static bool s_chat_peer_mode = false;
+
+/* `chat poll` cursor, owned by the current chat instance. A restarted
+ * instance begins its sequence numbers at 0 again, so the cursor - and the
+ * "first poll prints everything" flag - must not survive it. The reset is
+ * explicit on start/stop because the allocator can hand the same handle
+ * address to the next instance. */
+static chat_handle_t s_chat_poll_instance = NULL;
+static uint32_t s_chat_poll_seq = 0;
+static bool s_chat_poll_fresh = true;
+
+static void chat_poll_cursor_reset(void)
+{
+    s_chat_poll_instance = NULL;
+    s_chat_poll_seq = 0;
+    s_chat_poll_fresh = true;
+}
+
 /* Stored on-message batch line, invoked through the chat onmsg hook. */
 static char *s_chat_onmsg_line = NULL;
 
@@ -92,10 +112,14 @@ static esp_err_t chat_cmd_host(int argc, char *argv[])
         return ESP_OK;
     }
 
-if (strutil_text_equals_ignore_case(argv[1], "off")) {
+    if (strutil_text_equals_ignore_case(argv[1], "off")) {
         esp_err_t err = chat_host_off();
 
         if (err == ESP_OK) {
+            /* chat_host_off() stops whichever singleton is active, so a peer
+             * instance started by `chat peer` is gone too. */
+            s_chat_peer_mode = false;
+            chat_poll_cursor_reset();
             shell_print_ok("chat: host stopped");
         }
         return err;
@@ -109,6 +133,7 @@ if (strutil_text_equals_ignore_case(argv[1], "off")) {
                                  url, sizeof(url));
 
     if (err == ESP_OK) {
+        chat_poll_cursor_reset();
         shell_print_ok("chat: host active - SSID %s, %s", active_ssid, url);
     } else {
         shell_print_error("chat: host start failed (%s)", esp_err_to_name(err));
@@ -126,16 +151,34 @@ static esp_err_t chat_cmd_peer(int argc, char *argv[])
     }
 
     if (strutil_text_equals_ignore_case(argv[1], "off")) {
-        /* Disconnect from the host AP — just disconnect Wi-Fi.
-         * networking_wifi_disconnect() returns void, so call it and report
-         * success rather than returning its (non-existent) value. */
+        bool was_peer = s_chat_peer_mode;
+
         s_chat_peer_ip[0] = '\0';
+        if (s_chat_peer_mode) {
+            /* Stops the peer instance and restores the file HTTP server.
+             * Keep the flag when the stop was refused so a retry can finish. */
+            esp_err_t err = chat_host_off();
+
+            if (err == ESP_OK || err == ESP_ERR_INVALID_STATE) {
+                s_chat_peer_mode = false;
+            }
+        }
+        if (!chat_host_is_active()) {
+            chat_poll_cursor_reset();
+        }
+        /* networking_wifi_disconnect() returns void, so report success
+         * rather than a (non-existent) value. */
         networking_wifi_disconnect();
+        if (was_peer) {
+            shell_print_ok("chat: peer off");
+        } else {
+            shell_print_muted("chat: peer off (no peer service was running)");
+        }
         return ESP_OK;
     }
 
-    /* chat peer <host-ip> — join the host's AP.
-     * The host SSID is fixed; we connect to it via wifi connect. */
+    /* chat peer <host-ip> — run the peer chat service (HTTP server on the
+     * station link) and join the host's AP. The host SSID is fixed. */
     const char *host_ip = argv[1];
     /* Validate IP format (basic check). */
     if (host_ip == NULL || host_ip[0] == '\0') {
@@ -143,11 +186,54 @@ static esp_err_t chat_cmd_peer(int argc, char *argv[])
         return ESP_ERR_INVALID_ARG;
     }
 
+    /* Repeated `chat peer` must not create a second instance. A running host
+     * instance is reused as-is (it already serves /chat), never replaced. */
+    bool already_joined = s_chat_peer_mode && networking_wifi_is_connected();
+    bool started_now = false;
+
+    if (!s_chat_peer_mode && !chat_host_is_active()) {
+        esp_err_t err = chat_host_peer_on();
+
+        if (err != ESP_OK) {
+            shell_print_error("chat: peer service start failed (%s)",
+                              esp_err_to_name(err));
+            return err;
+        }
+        s_chat_peer_mode = true;
+        started_now = true;
+        chat_poll_cursor_reset();
+    }
+
     /* Store peer IP for chat send. */
     strlcpy(s_chat_peer_ip, host_ip, sizeof(s_chat_peer_ip));
 
-    /* Use the known host SSID to connect. */
-    return networking_wifi_connect_to(P4_CONFIG_CHAT_AP_SSID, NULL);
+    if (already_joined) {
+        /* Already joined: only the stored host address changed. */
+        return ESP_OK;
+    }
+
+    if (chat_host_is_active() && !s_chat_peer_mode) {
+        /* A host instance already owns port 80: remember the address but do
+         * not make this board join its own SoftAP. */
+        return ESP_OK;
+    }
+
+    if (!networking_wifi_connect_to(P4_CONFIG_CHAT_AP_SSID, NULL)) {
+        shell_print_error("chat: could not join %s", P4_CONFIG_CHAT_AP_SSID);
+        if (started_now) {
+            /* Undo the peer service this call started; this also restores
+             * the file HTTP server's auto-start. A pre-existing instance is
+             * kept (a join may already be in flight for it). */
+            s_chat_peer_ip[0] = '\0';
+            s_chat_peer_mode = false;
+            (void)chat_host_off();
+            if (!chat_host_is_active()) {
+                chat_poll_cursor_reset();
+            }
+        }
+        return ESP_FAIL;
+    }
+    return ESP_OK;
 }
 
 /* ---- chat send ---- */
@@ -158,7 +244,11 @@ static esp_err_t chat_cmd_send(int argc, char *argv[])
         return ESP_ERR_INVALID_ARG;
     }
 
-    if (s_chat_peer_ip[0] == '\0') {
+    /* Explicit peer address when `chat peer` set one; NULL lets the host
+     * fall back to the last board that sent it a message. */
+    const char *peer = (s_chat_peer_ip[0] != '\0') ? s_chat_peer_ip : NULL;
+
+    if (peer == NULL && !chat_host_is_active()) {
         shell_print_error("chat: no peer set (run 'chat peer <host-ip>' first)");
         return ESP_ERR_INVALID_STATE;
     }
@@ -183,11 +273,14 @@ static esp_err_t chat_cmd_send(int argc, char *argv[])
     }
     *p = '\0';
 
-    esp_err_t err = chat_host_send(s_chat_peer_ip, text);
+    esp_err_t err = chat_host_send(peer, text);
     free(text);
 
     if (err == ESP_OK) {
         shell_print_muted("chat: message sent");
+    } else if (err == ESP_ERR_INVALID_STATE && peer == NULL) {
+        /* Host side with no message received yet: no address to answer. */
+        shell_print_error("chat: no peer set (run 'chat peer <host-ip>' first)");
     } else {
         shell_print_error("chat: send failed (@y%s@R)", esp_err_to_name(err));
     }
@@ -199,19 +292,28 @@ static esp_err_t chat_cmd_poll(int argc, char *argv[])
 {
     (void)argc;
     (void)argv;
-    /* We need a persistent since_seq. For simplicity, use a static.
-     * In a full implementation, this would be per-session state. */
-    static uint32_t since_seq = 0;
+    chat_handle_t instance = chat_host_handle();
+
+    if (instance != s_chat_poll_instance) {
+        chat_poll_cursor_reset();
+        s_chat_poll_instance = instance;
+    }
 
     char *messages = NULL;
-    esp_err_t err = chat_host_poll(since_seq, &messages);
+    /* A fresh cursor must also show the first message, whose sequence is 0:
+     * "seq > since" cannot express that. Dump the bounded local log once,
+     * then switch to the incremental poll. */
+    esp_err_t err = s_chat_poll_fresh ? chat_host_log(&messages)
+                                      : chat_host_poll(s_chat_poll_seq, &messages);
     if (err != ESP_OK) {
         shell_print_error("chat: poll failed (@y%s@R)", esp_err_to_name(err));
         return err;
     }
 
     if (messages != NULL && messages[0] != '\0') {
-        /* Parse messages to update since_seq and print. */
+        bool saw_message = false;
+
+        /* Parse messages to update the cursor and print. */
         char *line = strtok(messages, "\n");
         while (line != NULL) {
             uint32_t seq;
@@ -222,11 +324,16 @@ static esp_err_t chat_cmd_poll(int argc, char *argv[])
                 if (from != NULL) {
                     *from++ = '\0';
                     seq = (uint32_t)strtoul(line, NULL, 10);
-                    if (seq > since_seq) since_seq = seq;
+                    if (seq > s_chat_poll_seq) s_chat_poll_seq = seq;
+                    saw_message = true;
                     shell_transcript_appendf_ansi("@M%s@R: %s", from, text);
                 }
             }
             line = strtok(NULL, "\n");
+        }
+        if (saw_message) {
+            /* From here on the incremental path is exact. */
+            s_chat_poll_fresh = false;
         }
     }
 
@@ -261,7 +368,13 @@ static esp_err_t chat_cmd_clear(int argc, char *argv[])
 {
     (void)argc;
     (void)argv;
-    return chat_host_clear();
+    esp_err_t err = chat_host_clear();
+
+    if (err == ESP_OK) {
+        /* chat_clear() restarts the sequence numbers: the poll cursor is stale. */
+        chat_poll_cursor_reset();
+    }
+    return err;
 }
 
 /* ---- chat status ---- */

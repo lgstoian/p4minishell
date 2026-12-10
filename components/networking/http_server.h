@@ -60,10 +60,23 @@ void networking_httpd_status(void);
 bool networking_httpd_is_running(void);
 
 /** Lifecycle hook: auto-start the server after a successful DHCP lease.
- *  No-op when P4_CONFIG_HTTPD_AUTOSTART is 0 or the server already runs. */
+ *  No-op when P4_CONFIG_HTTPD_AUTOSTART is 0, the server already runs, or
+ *  auto-start is suppressed. */
 void networking_httpd_maybe_autostart(void);
 
 /** Lifecycle hook: stop the server on Wi-Fi disconnect. */
 void networking_httpd_maybe_stop(void);
+
+/**
+ * Suppress (or re-allow) the automatic start of the file server.
+ *
+ * Another owner of port 80 (the chat host/peer HTTP server) sets this while it
+ * runs, so a GOT_IP event cannot restart the file server on top of it. The
+ * explicit `httpd start` command is not suppressed. Call from task context,
+ * never while holding a Wi-Fi/lwIP lock.
+ *
+ * @param suppress  true to block maybe_autostart(), false to release it.
+ */
+void networking_httpd_suppress(bool suppress);
 
 #endif /* P4MINISHELL_HTTP_SERVER_H */

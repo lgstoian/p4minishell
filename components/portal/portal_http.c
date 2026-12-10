@@ -255,15 +255,45 @@ static esp_err_t portal_page_handler(httpd_req_t *req)
 }
 
 /* ---- Connect form handler ---- */
+
+/** Read the whole request body (bounded, NUL-terminated). Returns bytes read
+ *  or -1. A single httpd_req_recv() may return only part of the body, which
+ *  used to truncate a long SSID/password pair. */
+static int portal_read_body(httpd_req_t *req, char *buf, size_t cap)
+{
+    size_t want;
+    size_t total = 0;
+
+    if (req == NULL || buf == NULL || cap < 2) {
+        return -1;
+    }
+    want = (size_t)req->content_len;
+    if (want > cap - 1) {
+        want = cap - 1;   /* oversize body: parse the prefix, httpd drops the rest */
+    }
+    while (total < want) {
+        int ret = httpd_req_recv(req, buf + total, want - total);
+
+        if (ret == HTTPD_SOCK_ERR_TIMEOUT) {
+            continue;    /* bounded by the server's receive timeout */
+        }
+        if (ret <= 0) {
+            return -1;
+        }
+        total += (size_t)ret;
+    }
+    buf[total] = '\0';
+    return (int)total;
+}
+
 static esp_err_t portal_connect_handler(httpd_req_t *req)
 {
     char buf[256];
-    int ret = httpd_req_recv(req, buf, sizeof(buf) - 1);
+    int ret = portal_read_body(req, buf, sizeof(buf));
     if (ret <= 0) {
         httpd_resp_send_500(req);
         return ESP_FAIL;
     }
-    buf[ret] = '\0';
 
     /* Parse form fields: ssid=...&password=... */
     char ssid[P4_CONFIG_WIFI_SSID_BYTES] = {0};
@@ -356,6 +386,19 @@ static esp_err_t portal_connect_handler(httpd_req_t *req)
 static char s_portal_status[32] = "idle";
 static char s_portal_status_error[64] = "";
 
+/** Record whether the deferred post-portal join actually started. Called by
+ *  portal.c when it consumes the pending credentials. This API never claims a
+ *  Wi-Fi success: the association result is observable from `wifi status`. */
+void portal_api_note_connect_started(bool ok, const char *error)
+{
+    /* Error first, then the status: a concurrent status reader never sees the
+     * new state paired with the previous error text. */
+    snprintf(s_portal_status_error, sizeof(s_portal_status_error), "%s",
+             (!ok && error != NULL) ? error : "");
+    snprintf(s_portal_status, sizeof(s_portal_status), "%s",
+             ok ? "connecting" : "failed");
+}
+
 /** JSON-escape a string into @p out (bounded). Returns bytes written. */
 static size_t portal_json_escape(const char *in, char *out, size_t out_size)
 {
@@ -445,8 +488,6 @@ static void portal_submit_credentials(const char *ssid, const char *password)
     } else {
         ESP_LOGW(PORTAL_HTTP_TAG, "failed to save to known-network list");
     }
-    snprintf(s_portal_status, sizeof(s_portal_status), "connecting");
-    s_portal_status_error[0] = '\0';
     portal_request_connect_after_stop(ssid, password);
     portal_request_stop();
 }
@@ -457,14 +498,13 @@ static esp_err_t portal_api_connect_handler(httpd_req_t *req)
     char buf[256];
     char ssid[P4_CONFIG_WIFI_SSID_BYTES] = {0};
     char password[P4_CONFIG_WIFI_PASSWORD_BYTES] = {0};
-    int ret = httpd_req_recv(req, buf, sizeof(buf) - 1);
+    int ret = portal_read_body(req, buf, sizeof(buf));
     char *p;
 
     if (ret <= 0) {
         httpd_resp_send_500(req);
         return ESP_FAIL;
     }
-    buf[ret] = '\0';
 
     /* Minimal JSON string extraction: "ssid":"..." and "password":"...". */
     p = strstr(buf, "\"ssid\"");
@@ -500,16 +540,19 @@ static esp_err_t portal_api_connect_handler(httpd_req_t *req)
 
     if (ssid[0] == '\0') {
         httpd_resp_set_type(req, "application/json");
-        httpd_resp_send(req, "{\"success\":false,\"error\":\"missing ssid\"}", 36);
+        httpd_resp_send(req, "{\"success\":false,\"error\":\"missing ssid\"}",
+                        HTTPD_RESP_USE_STRLEN);
         return ESP_OK;
     }
     portal_submit_credentials(ssid, password);
     httpd_resp_set_type(req, "application/json");
-    httpd_resp_send(req, "{\"success\":true}", 16);
+    httpd_resp_send(req, "{\"success\":true}", HTTPD_RESP_USE_STRLEN);
     return ESP_OK;
 }
 
-/** GET /api/wifi/status -> `{"status":"idle|connecting|success|failed"}`. */
+/** GET /api/wifi/status -> `{"status":"idle|connecting|failed","error":"..."}`.
+ *  Tracks only whether the deferred post-portal join started; the Wi-Fi
+ *  association result is reported by `wifi status`. */
 static esp_err_t portal_api_status_handler(httpd_req_t *req)
 {
     char body[128];
@@ -537,10 +580,10 @@ static esp_err_t portal_404_handler(httpd_req_t *req, httpd_err_code_t error)
 
 static httpd_handle_t s_portal_server;
 
-void portal_http_start(void)
+esp_err_t portal_http_start(void)
 {
     if (s_portal_server != NULL) {
-        return;
+        return ESP_OK;
     }
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
@@ -549,9 +592,12 @@ void portal_http_start(void)
     config.stack_size = 4096;
     config.lru_purge_enable = true;
 
-    if (httpd_start(&s_portal_server, &config) != ESP_OK) {
-        ESP_LOGE(PORTAL_HTTP_TAG, "failed to start portal HTTP server");
-        return;
+    esp_err_t start_error = httpd_start(&s_portal_server, &config);
+    if (start_error != ESP_OK) {
+        ESP_LOGE(PORTAL_HTTP_TAG, "failed to start portal HTTP server (%s)",
+                 esp_err_to_name(start_error));
+        s_portal_server = NULL;
+        return start_error;
     }
 
     /* POST /connect — form submission. */
@@ -631,6 +677,7 @@ void portal_http_start(void)
 
     ESP_LOGI(PORTAL_HTTP_TAG, "captive portal HTTP server started on port %d",
              P4_CONFIG_PORTAL_HTTP_PORT);
+    return ESP_OK;
 }
 
 void portal_http_stop(void)

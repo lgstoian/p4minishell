@@ -14,10 +14,11 @@
  * @brief Board-to-board chat transport (leaf module, mirrors portal pattern).
  *
  * A minimal CLI chat between two P4MiniShell boards. One board runs a
- * hosted SoftAP (APSTA mode) with a bounded HTTP server; the other joins
- * via `wifi connect`. Both boards use the `chat` verb family. The transport
- * mirrors the captive portal's APSTA/DHCP/TX-cap pattern to avoid USB brownout
- * on self-powered boards. The chat is read-only (no remote command execution);
+ * hosted SoftAP (APSTA mode) while the other joins it via `chat peer <ip>`;
+ * both boards run the bounded chat HTTP server so messages flow in both
+ * directions. Both boards use the `chat` verb family. The transport mirrors
+ * the captive portal's APSTA/DHCP/TX-cap pattern to avoid USB brownout on
+ * self-powered boards. The chat is read-only (no remote command execution);
  * messages are text only.
  */
 
@@ -43,7 +44,13 @@ typedef struct chat_instance_s *chat_handle_t;
  * function returns an error and does not start the AP or HTTP server.
  */
 typedef struct {
-    /** SSID for the SoftAP (must be non-empty). */
+    /** Run as the SoftAP host. Defaults to true (chat_config_init_default).
+     *  When false the instance is a peer: no AP netif is created, the stack
+     *  is not switched to APSTA and no TX power cap is applied. Only the
+     *  message store and the chat HTTP server start, bound to INADDR_ANY so
+     *  they serve over the station link the caller joins afterwards. */
+    bool host_ap;
+    /** SSID for the SoftAP (must be non-empty; unused in peer mode). */
     const char *ap_ssid;
     /** Wi-Fi channel for the SoftAP (1..13). */
     uint8_t ap_channel;
@@ -70,12 +77,21 @@ typedef struct {
 void chat_config_init_default(chat_config_t *config);
 
 /**
- * Start the chat host: creates the SoftAP (APSTA mode), applies the TX power
- * cap, starts the DHCP server, and launches the HTTP server on the AP netif.
+ * Start the chat service.
  *
- * This function must be called with the Wi-Fi init-task claim held (see
+ * With config->host_ap set (the default) this is the host: it creates the
+ * SoftAP (APSTA mode), applies the TX power cap, starts the DHCP server, and
+ * launches the HTTP server on the AP netif.
+ *
+ * With config->host_ap cleared this is the peer: it only allocates the
+ * message store and starts the HTTP server on INADDR_ANY (port 80 by
+ * default), so the server is reachable over the station link. The caller
+ * joins the host AP separately (`chat peer <host-ip>` does both).
+ *
+ * Host mode must be called with the Wi-Fi init-task claim held (see
  * wifi_try_claim_init_task()/wifi_release_init_task() in networking.c). The
- * portal precedent does this in networking_handle_wifi_command().
+ * portal precedent does this in networking_handle_wifi_command(). Peer mode
+ * does not touch Wi-Fi/netif state, so it needs no claim.
  *
  * @param config  Validated configuration (may be a modified copy of the
  *                defaults from chat_config_init_default()).
@@ -87,10 +103,12 @@ void chat_config_init_default(chat_config_t *config);
 esp_err_t chat_start(const chat_config_t *config, chat_handle_t *out_handle);
 
 /**
- * Stop the chat host: stops the HTTP server, destroys the SoftAP netif,
- * restores the previous TX power, and returns to STA-only mode.
+ * Stop the chat service: stops the HTTP server, restores the file-sharing
+ * server's auto-start, and (host mode only) destroys the SoftAP netif,
+ * restores the previous TX power and returns to STA-only mode. Peer mode
+ * leaves Wi-Fi state untouched.
  *
- * This function must be called with the Wi-Fi init-task claim held.
+ * Host mode must be called with the Wi-Fi init-task claim held.
  *
  * @param handle  Opaque handle returned by chat_start().
  * @return ESP_OK on success; ESP_ERR_INVALID_STATE if the handle is invalid
@@ -216,16 +234,37 @@ uint32_t chat_get_seq(chat_handle_t handle);
 esp_err_t chat_host_on(const char *ssid, char *out_ssid, size_t out_ssid_size,
                        char *out_url, size_t out_url_size);
 
-/** Stop the host and release the Wi-Fi init-task claim. */
+/**
+ * Start the singleton chat service in peer mode (no SoftAP).
+ *
+ * The peer keeps an HTTP server on port 80 so both `chat send` and the host's
+ * replies work; the caller joins the host AP afterwards. Repeated calls are
+ * refused while any chat instance is active (host or peer).
+ *
+ * @return ESP_OK on success; ESP_ERR_INVALID_STATE when already active;
+ *         other esp_err_t from chat_start() on failure.
+ */
+esp_err_t chat_host_peer_on(void);
+
+/** Stop the active chat instance (host or peer) and restore the file HTTP
+ *  server's auto-start. Host teardown also releases the Wi-Fi init-task
+ *  claim it takes. */
 esp_err_t chat_host_off(void);
 
-/** @return true while the host SoftAP + server are running. */
+/** @return true while a chat instance (host or peer) is running. */
 bool chat_host_is_active(void);
 
-/** @return the singleton host handle, or NULL when no host is running. */
+/** @return the singleton chat handle, or NULL when no instance is running. */
 chat_handle_t chat_host_handle(void);
 
-/** Send @p text to @p peer_ip through the running host. */
+/**
+ * Send @p text to @p peer_ip through the running instance.
+ *
+ * When @p peer_ip is NULL/empty the last address that POSTed a message to
+ * this instance is used (the host side learns the peer that way, since it
+ * never runs `chat peer`). Returns ESP_ERR_INVALID_STATE when no peer
+ * address is known yet.
+ */
 esp_err_t chat_host_send(const char *peer_ip, const char *text);
 
 /** Fetch messages newer than @p since_seq. */

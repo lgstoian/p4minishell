@@ -22,6 +22,7 @@ void test_chat_01(void)
     chat_config_t config;
     chat_config_init_default(&config);
 
+    TEST_ASSERT_TRUE(config.host_ap);
     TEST_ASSERT_EQUAL_STRING(P4_CONFIG_CHAT_AP_SSID, config.ap_ssid);
     TEST_ASSERT_EQUAL(P4_CONFIG_CHAT_AP_CHANNEL, config.ap_channel);
     TEST_ASSERT_EQUAL(P4_CONFIG_CHAT_AP_MAX_CONN, config.ap_max_conn);

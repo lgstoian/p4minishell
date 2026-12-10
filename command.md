@@ -4852,8 +4852,11 @@ ERRORLEVEL: 0 = identical, 1 = different, 2 = usage / error.
 | wifi scan | Scan for nearby access points, sorted by RSSI (strongest first), column-aligned, capped at `P4_CONFIG_WIFI_SCAN_LIMIT` |
 | wifi scan /b | Bare scan: one SSID per line, no colour — redirectable, machine-parsable |
 | wifi diag | Run full diagnostic: connection state, IP status, network scan |
+| wifi hwdiag | Dump the C6-side radio state through the existing RPCs: mode, channel, country, power save, protocol, bandwidth, TX power, MAC, scan dwell defaults, raw STA config (password never printed), AP info |
+| wifi lastscan | Print the driver's leftover AP list **without** starting a scan (what the last scan/connect left behind; empty after a failed connect is normal) |
 | wifi connect | Connect using sdkconfig default credentials |
 | wifi connect <ssid> <pass> | Connect with runtime credentials (password masked) |
+| wifi connect <ssid> <pass> [bssid=xx:xx:xx:xx:xx:xx] [channel=1-14] [fast\|allchan] [clearfast] [dwell=min:max] | Diagnostic connect variants: pin the AP BSSID/channel, force fast vs all-channel scan, clear the fast-connect cache, override the scan dwell time (ms) |
 | wifi disconnect | Disconnect current station session |
 | wifi known | Show saved networks (SSIDs only — never passwords) with preferred / priority / last-used markers |
 | wifi save [ssid] | Save the connected (or given) network to the SD known-list |

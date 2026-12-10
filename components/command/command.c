@@ -4486,6 +4486,14 @@ static int shell_command_httpget(int argc, char **argv)
         }
         httpget_save_cookies();
         if (error != ESP_OK) {
+            /* The GET core is quiet: report the failure here or the user sees
+             * nothing at all (a 401 from an auth-protected server used to
+             * print nothing and only set ERRORLEVEL). */
+            if (result.http_status > 0) {
+                shell_print_error("httpget: HTTP status %d", result.http_status);
+            } else {
+                shell_print_error("httpget: request failed (%s)", esp_err_to_name(error));
+            }
             networking_http_result_free(&result);
             return 1;
         }
@@ -7045,7 +7053,11 @@ bool command_time_auto_sync(void)
     if (s_time_sync_task != NULL) {
         return false;
     }
-    if (xTaskCreateWithCaps(command_time_sync_task, "timesync", 6144, NULL,
+    /* 10 KB, not 6 KB: the HTTP/TLS fetch plus newlib vfprintf (logging on
+     * failure) overflowed 6 KB on hardware when the station joined an AP with
+     * no internet access (stack-protection panic in the timesync task). The
+     * stack is PSRAM-backed, so internal RAM is unaffected. */
+    if (xTaskCreateWithCaps(command_time_sync_task, "timesync", 10240, NULL,
                             tskIDLE_PRIORITY + 1, &s_time_sync_task,
                             MALLOC_CAP_SPIRAM) != pdPASS) {
         s_time_sync_task = NULL;

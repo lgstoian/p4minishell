@@ -355,6 +355,14 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V12 | COM3 floods `OKOKOK...` (~512 KB/s) after a **watchdog** reset, hanging every console read; the harness's `hard_reset` used that reset flavour - **fixed** (RTS reset + `console_state()` verification) | FIXED |
 | V13 | Screenshot while the browser app modal is open desyncs the console stream (raw BMPX bytes, then silence); `s20_website` cannot finish | OPEN - reproduced on both boards |
 | V14 | `s25_apps_gallery` CALC drive misses `[M-SHEET-CALC-CLOSE]`; the sent `q` reaches the shell as `Unknown command: q` (the modal closed first) | OPEN - needs a board repro |
+| V15 | Wi-Fi `esp_wifi_connect()` always fails with reason **201 NO_AP_FOUND**, even for an open SoftAP hosted by the sibling board, while `wifi scan` lists every AP | NOT REPRODUCIBLE 2026-12-10 - both boards connect 5/5 after reflash; diagnostics in place |
+| V16 | `chat peer` (and any `networking_wifi_connect_to`) re-ran Wi-Fi runtime init while already started: `esp_wifi_init()` failed `ESP_ERR_INVALID_STATE` and wedged Wi-Fi into `failed` | FIXED - verified on COM3 |
+| V17 | The retry watchdog called `esp_wifi_disconnect()` unconditionally before every connect, aborting each in-progress attempt (only reason 8 ever surfaced, the real auth failure never did) | FIXED - disconnect only tears down a live association |
+| V18 | A second captive-portal start panicked with a stack-protection fault in `dns_srv` (3 KB stack overflow), after the first stop leaked its UDP socket and a task that returned without self-deleting | FIXED - 2 portal cycles verified, no panic |
+| V19 | Portal HTTP server could not bind port 80 while the file-sharing httpd ran (portal claimed active, served nothing); the chat AP error path then destroyed the AP netif while still in APSTA, panicking in `esp_netif_set_mac_api` | FIXED - file server parked/restored, STA mode restored before netif destroy |
+| V20 | `timesync` task stack overflowed (6 KB) inside newlib `vfprintf` when the station joined an AP without internet access | FIXED - 10 KB PSRAM stack |
+| V21 | `httpget` printed nothing on an HTTP error status (e.g. 401) - only ERRORLEVEL changed | FIXED - status/error is printed |
+| V22 | Chat was one-way by construction: the peer board never ran a chat service (`chat send`/`poll` always `ESP_ERR_INVALID_STATE`) and the host could not learn the peer's IP, so it could not reply either | FIXED - bidirectional chat verified on hardware (9/9 checks) |
 
 ### V8. `taskLVGL` watchdog while rendering a very large document
 
@@ -482,6 +490,154 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
   canonical path prevents this, but the canonical file is itself a copy.
 
 Historical fixed findings and quirks below remain for the record.
+
+### V15. Wi-Fi connect always reports NO_AP_FOUND
+
+- **Severity:** CRITICAL (no network on either board).
+- **Found on:** 2026-12-09, COM3 and COM6, current 5.5.6 build.
+- **Evidence:** `wifi scan` / `wifi diag` list 11-13 APs (`nova1` -56 dBm,
+  `ZTE_T3000_8DE7` -26 dBm). Every `wifi connect` logs
+  `disconnected (reason 201)` - NO_AP_FOUND - including with a deliberately
+  wrong password and to an **open SoftAP started by the other board**
+  (`chat host on`, SSID `P4MiniShell-Chat`, no password). So the failure is
+  before authentication and independent of the AP, the password and the auth
+  mode.
+- **Notes:** the STA MAC is a valid Espressif OUI; `wifi_config_t` is
+  zero-initialized; a reboot and a scan immediately before connect do not
+  change it. The C6 co-processor image deployed on the boards was built
+  2026-11-18 with **ESP-IDF 5.5.5** (`CONFIG_IDF_INIT_VERSION "5.5.5"`), while
+  the host now runs 5.5.6 with esp_hosted 3.1.0.
+- **Ruled out (2026-12-09):**
+  - credentials/auth mode: an **open** SoftAP hosted by the sibling board
+    (`chat host on`, SSID `P4MiniShell-Chat`, confirmed visible in COM3's
+    scan) also fails with 201;
+  - a silent config drop: `esp_wifi_get_config()` reads back
+    `ssid="nova1" len=7` from the radio right after `set_config`;
+  - the disconnect race and fast-scan cache: the connect path now waits
+    200 ms after `esp_wifi_disconnect()` and sets `WIFI_ALL_CHANNEL_SCAN` +
+    `WIFI_CONNECT_AP_BY_SIGNAL` (still 201);
+  - NVS/PHY-calibration state: a full `erase_flash` + reflash still fails;
+  - the C6 image version: the C6 app was rebuilt from source with IDF 5.5.6
+    and flashed with `c6ota` (1340 KB, activate, host reconnects at 3.1.0) -
+    still 201;
+  - the host IDF version: the v1.6-line 5.5.5 app also fails (with the
+    5.5.6-built C6 image).
+  - esp_hosted/esp_wifi_remote versions are unchanged from v1.6.0 (3.1.0 /
+    1.6.5); only ESP-IDF changed 5.5.5 -> 5.5.6 in the lock.
+  - host power management: PM light sleep is opt-in (`battery sleep on`),
+    off by default, and only tickless idle/DFS are active - the P4 cannot
+    manufacture a C6-side reason 201 (the reason is raised by the C6's own
+    supplicant and merely forwarded by the hosted RPC layer);
+  - a plain channel lock is inconsistent with the open-AP test: both SoftAPs
+    are on channel 1 (`P4_CONFIG_CHAT_AP_CHANNEL` / `P4_CONFIG_PORTAL_AP_CHANNEL`).
+- **Tooling for the next session (2026-12-10):**
+  - host: `wifi hwdiag` (C6 mode/channel/country/PS/protocol/config dump),
+    `wifi lastscan` (reads the driver's leftover AP list WITHOUT a new scan -
+    what the failed connect's own scan saw), connect options
+    `bssid=<mac> channel=<n> fast|allchan clearfast dwell=<min:max>`;
+  - host probe script: `tools/harness/wifi_v15_probe.py` runs the whole
+    sequence and logs it;
+  - C6: a diagnostic image (`coprocessor/esp32c6_slave`, built to
+    `build-diag/esp32c6_hosted_slave.bin`) that on the first reason-201
+    disconnect rescans on the C6 and stores `D:ch=..,n=..,f=..,r=..` in the STA
+    SSID for the host to read back via `wifi hwdiag`; deploy with `c6ota default`;
+  - emulator: esp-emu v0.51.0 works in WSL (esplab `sta_connect` passes with
+    full C6 logs), so hosted-stack experiments can run without boards.
+- **Next:** flash a C6 image built with IDF 5.5.5 (the version the v1.6
+  hardware record used) and retest; if that works the C6-side IDF build is the
+  regression, otherwise run the hwdiag/lastscan probe on hardware and the
+  scan-then-connect matrix in the emulator.
+- **2026-12-10 hardware session:** V15 did **not** reproduce on either board.
+  After reflashing both boards with the current build, 5/5 connect cycles
+  succeeded on COM3 and COM6, board-to-board ping and HTTP (file server) work,
+  and the WSL emulator ran the real supplicant through a scan-drain-then-connect
+  matrix (fast/all-channel/no-scan) with no 201. The diagnostics above stay in
+  the tree so a recurrence is captured on the spot. During this session six
+  further defects were found on hardware and fixed (V16-V21).
+- **Status:** NOT REPRODUCIBLE 2026-12-10 - both boards connected 5/5 after
+  reflash (COM3 and COM6). The diagnostics (`wifi hwdiag`, `wifi lastscan`,
+  the connect tuning options and the C6-side diagnostic image) remain in the
+  tree so a recurrence is captured on the spot.
+
+### V16-V21. Hardware session fixes (2026-12-10)
+
+All verified on the boards after reflash (both firmwares rebuilt, flashed,
+and re-tested):
+
+- **V16** `networking_wifi_connect_to()` (used by `chat peer` and the portal)
+  queued a request that set the state to STARTING before the connect task ran,
+  so `networking_wifi_runtime_init()`'s "already started" guard never fired:
+  it destroyed the live netif and `esp_wifi_init()` failed with
+  `ESP_ERR_INVALID_STATE`, leaving Wi-Fi `failed` until reboot
+  (`components/networking/networking.c`). A `runtime_ready` flag plus an
+  idempotent init guard now adopt the running stack.
+- **V17** The persistent watchdog called `esp_wifi_disconnect()` before every
+  retry, aborting the attempt already in progress: a wrong password produced
+  an endless reason-8 loop instead of the real auth failure. The disconnect now
+  runs only when `esp_wifi_sta_get_ap_info()` reports a live association.
+- **V18** `wifi setup on|off|on` panicked with a stack-protection fault in
+  `dns_srv`: the 3 KB DNS task overflowed, and after the first stop it had
+  leaked its socket and returned without self-deleting
+  (`components/portal/dns_server.c`). The task now owns its socket, polls a
+  volatile flag with a 250 ms receive timeout, answers in place (one 512 B
+  buffer), runs on a 4 KB stack, and self-deletes; `dns_server_stop()` waits
+  for it.
+- **V19** The portal HTTP server could not bind port 80 while the file-sharing
+  httpd was running, yet the portal reported "active" and served no setup page;
+  separately, `chat host on` destroyed the AP netif while still in APSTA and
+  panicked in `esp_netif_set_mac_api` on the tcpip thread. The file server is
+  now parked for the portal/chat lifetime and restored on stop, the portal
+  propagates the HTTP start error, and every error path switches back to STA
+  mode before destroying the AP netif (`components/portal/portal.c`,
+  `components/chat/chat.c`).
+- **V20** Joining an AP without internet overflowed the 6 KB `timesync` task
+  stack inside newlib `vfprintf` (stack-protection panic). The task is
+  PSRAM-stack-backed and now gets 10 KB (`components/command/command.c`).
+- **V21** `httpget` returned 1 without printing anything on a non-2xx status
+  (e.g. the 401 from an auth-protected file server); it now prints the HTTP
+  status or the esp_err_t name (`components/command/command.c`).
+
+Also fixed in the same session (not hardware-reproduced): the portal's pending
+post-portal join was cleared by `portal_stop()` before it could be consumed and
+the HTTP path posted no wake event; `httpget`/`httpd` request bodies were read
+with a single `httpd_req_recv`; two JSON responses used wrong fixed lengths;
+the httpd now rejects `\` and control bytes after URL decoding and serves files
+inside the guarded SD session.
+
+### V22. Chat was one-way by construction
+
+- **Symptom:** on the board that joined the chat SoftAP, `chat send` and
+  `chat poll` failed with `ESP_ERR_INVALID_STATE`; the host could receive the
+  peer's message but `chat send` answered "no peer set", and a host POST to the
+  peer hit the file server's 404.
+- **Cause:** the chat service (message store + `/chat` HTTP endpoints) was
+  fused with the SoftAP host instance; the peer never created one. The host
+  also had no way to learn the peer's address (`s_chat_peer_ip` is only set by
+  `chat peer`, which the host cannot run against itself), and `chat poll`'s
+  cursor was a function-static that survived instance restarts while hiding
+  seq 0.
+- **Fix:** `chat_config_t.host_ap` splits the service from the AP;
+  `chat_host_peer_on()` starts a peer-mode service (HTTP server on the STA
+  interface); port 80 is suppressed/parked for chat via
+  `networking_httpd_suppress()`; the sender advertises its own IPv4 in an
+  `X-Chat-From` request header so the receiver learns the reply address (the
+  message body is unchanged); the poll cursor is per instance and a fresh
+  instance lists the full bounded log first.
+- **Verified on hardware (COM3 peer / COM6 host, 9/9 checks):** peer joins and
+  gets DHCP, peer→host and host→peer messages both arrive, both polls survive
+  teardown and the host file server is restored.
+
+### V12 addendum (COM3 boot behaviour, 2026-12-10)
+
+The USB-Serial-JTAG DTR/RTS release order decides whether the chip boots:
+with both lines asserted the chip is held dead; releasing **RTS first then
+DTR** leaves it silent (indistinguishable from "did not boot"); releasing
+**DTR first then RTS** gives a clean boot (`rst:0x17 CHIP_USB_UART_RESET`,
+`boot:0x20f SPI_FAST_FLASH_BOOT`). `tools/shell_session.py open_port()` already
+pre-sets both lines low, so it never resets the board. A silent board is
+usually a stale host line state or a leftover tool in download mode, not a
+firmware boot failure - recover with `hard_reset()` (or OpenOCD when the chip
+is halted in the panic gdb stub, which blocks serial writes).
 
 ### V13. Screenshot during the browser app modal desyncs the console
 

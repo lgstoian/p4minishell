@@ -19,6 +19,7 @@
 #include "p4minishell_config.h"
 #include "strutil.h"
 #include "networking.h"
+#include "http_server.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -61,6 +62,9 @@ struct chat_instance_s {
     size_t log_count;
     uint32_t next_seq;
 
+    /* Last board that POSTed a message here (host side learns its peer). */
+    char last_peer_ip[16];
+
     /* Thread safety */
     SemaphoreHandle_t mutex;
 
@@ -78,6 +82,7 @@ static void chat_msg_add(chat_handle_t h, const char *from_ip, const char *text)
 void chat_config_init_default(chat_config_t *config)
 {
     memset(config, 0, sizeof(*config));
+    config->host_ap = true;
     config->ap_ssid = P4_CONFIG_CHAT_AP_SSID;
     config->ap_channel = P4_CONFIG_CHAT_AP_CHANNEL;
     config->ap_max_conn = P4_CONFIG_CHAT_AP_MAX_CONN;
@@ -87,6 +92,71 @@ void chat_config_init_default(chat_config_t *config)
     config->inbox_max = P4_CONFIG_CHAT_INBOX_MAX;
     config->log_max = P4_CONFIG_CHAT_LOG_MAX;
     config->timeout_secs = P4_CONFIG_CHAT_TIMEOUT_SECS;
+}
+
+/* Create and bring up the SoftAP for host mode: AP netif + DHCP, APSTA mode,
+ * AP config and the TX power cap. On failure the partially created state is
+ * unwound exactly like the original inline code did (the caller frees the
+ * instance). */
+static esp_err_t chat_ap_start(chat_handle_t h, const chat_config_t *config)
+{
+    esp_err_t error;
+
+    /* Create the AP netif. The DHCP server starts automatically. */
+    h->ap_netif = esp_netif_create_default_wifi_ap();
+    if (h->ap_netif == NULL) {
+        ESP_LOGE(CHAT_TAG, "failed to create AP netif");
+        return ESP_FAIL;
+    }
+
+    /* Switch to APSTA mode FIRST: esp_wifi_set_config(AP) refuses with
+     * ESP_ERR_WIFI_MODE while the stack runs STA-only. The STA config is
+     * preserved across the mode switch, so a connected station survives. */
+    error = esp_wifi_set_mode(WIFI_MODE_APSTA);
+    if (error != ESP_OK) {
+        ESP_LOGE(CHAT_TAG, "wifi_set_mode(APSTA): %s", esp_err_to_name(error));
+        esp_netif_destroy_default_wifi(h->ap_netif);
+        h->ap_netif = NULL;
+        return error;
+    }
+
+    /* Configure the AP. */
+    {
+        wifi_config_t ap_config = {
+            .ap = {
+                .max_connection = config->ap_max_conn,
+                .channel = config->ap_channel,
+                .authmode = WIFI_AUTH_OPEN,
+            },
+        };
+        strlcpy((char *)ap_config.ap.ssid, config->ap_ssid,
+                sizeof(ap_config.ap.ssid));
+        ap_config.ap.ssid_len = strlen(config->ap_ssid);
+
+        error = esp_wifi_set_config(WIFI_IF_AP, &ap_config);
+        if (error != ESP_OK) {
+            ESP_LOGE(CHAT_TAG, "wifi_set_config(AP): %s", esp_err_to_name(error));
+            esp_netif_destroy_default_wifi(h->ap_netif);
+            h->ap_netif = NULL;
+            return error;
+        }
+    }
+
+    /* Cap the RF TX power while the AP runs: AP beacons are a continuous
+     * current draw and brownout-reboot USB-powered boards at full power
+     * (verified on hardware). Restored on stop. Best-effort on hosted
+     * stacks that do not implement the RPC. */
+    {
+        int8_t current = 0;
+        if (esp_wifi_get_max_tx_power(&current) == ESP_OK) {
+            h->saved_tx_power = current;
+        }
+        if (esp_wifi_set_max_tx_power(config->ap_tx_power_qdbm) != ESP_OK) {
+            ESP_LOGW(CHAT_TAG, "TX power cap not applied; AP runs at full power");
+        }
+    }
+
+    return ESP_OK;
 }
 
 esp_err_t chat_start(const chat_config_t *config, chat_handle_t *out_handle)
@@ -138,78 +208,46 @@ esp_err_t chat_start(const chat_config_t *config, chat_handle_t *out_handle)
         return ESP_ERR_NO_MEM;
     }
 
-    /* Create the AP netif. The DHCP server starts automatically. */
-    h->ap_netif = esp_netif_create_default_wifi_ap();
-    if (h->ap_netif == NULL) {
-        ESP_LOGE(CHAT_TAG, "failed to create AP netif");
-        vSemaphoreDelete(h->mutex);
-        free(h->inbox);
-        free(h->log);
-        free(h);
-        return ESP_FAIL;
-    }
+    /* The SoftAP is host-only: a peer instance is a pure HTTP service on the
+     * station link the caller joins, so it creates no netif and never
+     * switches the stack to APSTA (the STA configuration is left alone). */
+    if (config->host_ap) {
+        esp_err_t ap_error = chat_ap_start(h, config);
 
-    /* Switch to APSTA mode FIRST: esp_wifi_set_config(AP) refuses with
-     * ESP_ERR_WIFI_MODE while the stack runs STA-only. The STA config is
-     * preserved across the mode switch, so a connected station survives. */
-    {
-        esp_err_t error = esp_wifi_set_mode(WIFI_MODE_APSTA);
-        if (error != ESP_OK) {
-            ESP_LOGE(CHAT_TAG, "wifi_set_mode(APSTA): %s", esp_err_to_name(error));
-            esp_netif_destroy_default_wifi(h->ap_netif);
+        if (ap_error != ESP_OK) {
             vSemaphoreDelete(h->mutex);
             free(h->inbox);
             free(h->log);
             free(h);
-            return error;
+            return ap_error;
         }
     }
 
-    /* Configure the AP. */
-    {
-        wifi_config_t ap_config = {
-            .ap = {
-                .max_connection = config->ap_max_conn,
-                .channel = config->ap_channel,
-                .authmode = WIFI_AUTH_OPEN,
-            },
-        };
-        strlcpy((char *)ap_config.ap.ssid, config->ap_ssid,
-                sizeof(ap_config.ap.ssid));
-        ap_config.ap.ssid_len = strlen(config->ap_ssid);
+    /* Chat owns port 80 in both modes, so the file-sharing server must not
+     * (re)start on GOT_IP while chat runs: suppress the auto-start first,
+     * then park an already-running instance. Both calls run in task context,
+     * outside any Wi-Fi/lwIP lock; chat_stop (or the failure path below)
+     * restores them. */
+    networking_httpd_suppress(true);
+    networking_httpd_maybe_stop();
 
-        esp_err_t error = esp_wifi_set_config(WIFI_IF_AP, &ap_config);
-        if (error != ESP_OK) {
-            ESP_LOGE(CHAT_TAG, "wifi_set_config(AP): %s", esp_err_to_name(error));
-            esp_netif_destroy_default_wifi(h->ap_netif);
-            vSemaphoreDelete(h->mutex);
-            free(h->inbox);
-            free(h->log);
-            free(h);
-            return error;
-        }
-    }
-
-    /* Cap the RF TX power while the AP runs: AP beacons are a continuous
-     * current draw and brownout-reboot USB-powered boards at full power
-     * (verified on hardware). Restored on stop. Best-effort on hosted
-     * stacks that do not implement the RPC. */
-    {
-        int8_t current = 0;
-        if (esp_wifi_get_max_tx_power(&current) == ESP_OK) {
-            h->saved_tx_power = current;
-        }
-        if (esp_wifi_set_max_tx_power(config->ap_tx_power_qdbm) != ESP_OK) {
-            ESP_LOGW(CHAT_TAG, "TX power cap not applied; AP runs at full power");
-        }
-    }
-
-    /* Start the HTTP server on the AP netif. */
     esp_err_t error = chat_httpd_start(h);
     if (error != ESP_OK) {
         ESP_LOGE(CHAT_TAG, "httpd start failed: %s", esp_err_to_name(error));
-        esp_wifi_set_max_tx_power(h->saved_tx_power);
-        esp_netif_destroy_default_wifi(h->ap_netif);
+        if (config->host_ap) {
+            esp_wifi_set_max_tx_power(h->saved_tx_power);
+            /* Restore station-only mode BEFORE destroying the AP netif:
+             * otherwise the AP's asynchronous start/stop events can touch
+             * the freed netif on the tcpip thread (store access fault seen
+             * on hardware). */
+            (void)esp_wifi_set_mode(WIFI_MODE_STA);
+            if (h->ap_netif != NULL) {
+                esp_netif_destroy_default_wifi(h->ap_netif);
+                h->ap_netif = NULL;
+            }
+        }
+        networking_httpd_suppress(false);
+        networking_httpd_maybe_autostart();
         vSemaphoreDelete(h->mutex);
         free(h->inbox);
         free(h->log);
@@ -220,38 +258,55 @@ esp_err_t chat_start(const chat_config_t *config, chat_handle_t *out_handle)
     h->active = true;
     h->stop_requested = false;
     *out_handle = h;
-    ESP_LOGI(CHAT_TAG, "chat host started on SSID %s", config->ap_ssid);
+    if (config->host_ap) {
+        ESP_LOGI(CHAT_TAG, "chat host started on SSID %s", config->ap_ssid);
+    } else {
+        ESP_LOGI(CHAT_TAG, "chat peer service started on port %u",
+                 (unsigned)config->http_port);
+    }
     return ESP_OK;
 }
 
 esp_err_t chat_stop(chat_handle_t h)
 {
+    bool host_ap;
+
     if (h == NULL || !h->active) {
         return ESP_ERR_INVALID_STATE;
     }
 
+    host_ap = h->config.host_ap;
     h->active = false;
 
     /* Stop HTTP server first. */
     chat_httpd_stop(h);
 
-    /* Restore TX power. */
-    if (esp_wifi_set_max_tx_power(h->saved_tx_power) != ESP_OK) {
-        ESP_LOGW(CHAT_TAG, "TX power restore failed (non-fatal)");
+    /* Tear down only what the mode created: TX power, APSTA and the AP netif
+     * exist only for the host. Peer mode leaves the station link alone. */
+    if (host_ap) {
+        /* Restore TX power. */
+        if (esp_wifi_set_max_tx_power(h->saved_tx_power) != ESP_OK) {
+            ESP_LOGW(CHAT_TAG, "TX power restore failed (non-fatal)");
+        }
+
+        /* Switch back to station-only mode, exactly like portal_stop(): the
+         * stack does NOT revert on its own, and leaving APSTA configured
+         * keeps the SoftAP alive after `chat host off`. */
+        if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK) {
+            ESP_LOGW(CHAT_TAG, "STA mode restore failed (non-fatal)");
+        }
+
+        /* Destroy AP netif (also stops DHCP server). */
+        if (h->ap_netif != NULL) {
+            esp_netif_destroy_default_wifi(h->ap_netif);
+            h->ap_netif = NULL;
+        }
     }
 
-    /* Switch back to station-only mode, exactly like portal_stop(): the stack
-     * does NOT revert on its own, and leaving APSTA configured keeps the
-     * SoftAP alive after `chat host off`. */
-    if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK) {
-        ESP_LOGW(CHAT_TAG, "STA mode restore failed (non-fatal)");
-    }
-
-    /* Destroy AP netif (also stops DHCP server). */
-    if (h->ap_netif != NULL) {
-        esp_netif_destroy_default_wifi(h->ap_netif);
-        h->ap_netif = NULL;
-    }
+    /* Port 80 is free again: let the file-sharing server come back when the
+     * station link is still up (it was suppressed/parked for chat). */
+    networking_httpd_suppress(false);
+    networking_httpd_maybe_autostart();
 
     /* Free resources. */
     if (h->mutex != NULL) {
@@ -264,7 +319,7 @@ esp_err_t chat_stop(chat_handle_t h)
     h->log = NULL;
     free(h);
 
-    ESP_LOGI(CHAT_TAG, "chat host stopped");
+    ESP_LOGI(CHAT_TAG, "chat %s stopped", host_ap ? "host" : "peer");
     return ESP_OK;
 }
 
@@ -313,6 +368,13 @@ static void chat_msg_add(chat_handle_t h, const char *from_ip, const char *text)
         h->inbox_count++;
     }
 
+    /* Remember who last talked to us: the host side has no `chat peer`
+     * address of its own, so `chat send` answers this sender. "unknown"
+     * means getpeername() failed and must not become a send target. */
+    if (from_ip != NULL && strcmp(from_ip, "unknown") != 0) {
+        strlcpy(h->last_peer_ip, from_ip, sizeof(h->last_peer_ip));
+    }
+
     xSemaphoreGive(h->mutex);
 
     /* Invoke onmsg callback if registered. */
@@ -321,8 +383,57 @@ static void chat_msg_add(chat_handle_t h, const char *from_ip, const char *text)
     }
 }
 
+/** Copy the last sender IP into @p out under the instance mutex. */
+static bool chat_last_peer_ip(chat_handle_t h, char *out, size_t out_size)
+{
+    bool known = false;
+
+    if (h == NULL || out == NULL || out_size == 0) {
+        return false;
+    }
+    if (xSemaphoreTake(h->mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+        return false;
+    }
+    if (h->last_peer_ip[0] != '\0') {
+        strlcpy(out, h->last_peer_ip, out_size);
+        known = true;
+    }
+    xSemaphoreGive(h->mutex);
+    return known;
+}
+
+/** Local IPv4 address the peer can reach this instance on: the SoftAP
+ *  address in host mode, the station address otherwise. Returns an empty
+ *  string when no address is assigned yet. */
+static void chat_local_ip(chat_handle_t h, char *out, size_t out_size)
+{
+    esp_netif_ip_info_t ip_info;
+    esp_netif_t *netif;
+
+    if (out == NULL || out_size == 0) {
+        return;
+    }
+    out[0] = '\0';
+
+    /* In host mode the peer reaches us through the SoftAP, so advertise that
+     * address (the STA interface may belong to an unrelated network). */
+    netif = h->ap_netif;
+    if (netif == NULL) {
+        netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    }
+    if (netif == NULL || esp_netif_get_ip_info(netif, &ip_info) != ESP_OK ||
+        ip_info.ip.addr == 0) {
+        return;
+    }
+    esp_ip4addr_ntoa(&ip_info.ip, out, out_size);
+}
+
 esp_err_t chat_send(chat_handle_t h, const char *peer_ip, const char *text)
 {
+    char from_ip[16];
+    networking_http_header_t headers[1] = { 0 };
+    size_t header_count = 0;
+
     if (h == NULL || !h->active) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -340,10 +451,21 @@ esp_err_t chat_send(chat_handle_t h, const char *peer_ip, const char *text)
     char url[64];
     snprintf(url, sizeof(url), "http://%s:%u/chat", peer_ip, h->config.http_port);
 
+    /* Tell the receiver who we are: on the hosted stack getpeername() can
+     * fail, which left the host unable to learn the peer's address. The
+     * header is metadata only - the message body stays exactly the text. */
+    chat_local_ip(h, from_ip, sizeof(from_ip));
+    if (from_ip[0] != '\0') {
+        headers[0].name = "X-Chat-From";
+        headers[0].value = from_ip;
+        header_count = 1;
+    }
+
     networking_http_result_t result;
-    esp_err_t err = networking_http_request(HTTP_METHOD_POST, url, "text/plain",
-                                            (const uint8_t *)text, strlen(text),
-                                            NULL, NULL, NULL, &result);
+    esp_err_t err = networking_http_request_ex(HTTP_METHOD_POST, url, "text/plain",
+                                               (const uint8_t *)text, strlen(text),
+                                               NULL, NULL, NULL,
+                                               headers, header_count, &result);
     networking_http_result_free(&result);
     return err;
 }
@@ -460,44 +582,96 @@ esp_err_t chat_get_status(chat_handle_t h, char **out_status)
     }
 
     esp_netif_ip_info_t ip_info;
-    char ip_buf[16];
-    const char *ap_ip = "0.0.0.0";
-    if (esp_netif_get_ip_info(h->ap_netif, &ip_info) == ESP_OK) {
+    char ip_buf[16] = "0.0.0.0";
+    char peer_buf[16] = "-";
+    const char *local_ip = "0.0.0.0";
+    esp_netif_t *netif = h->ap_netif;
+    const char *mode = h->config.host_ap ? "host" : "peer";
+
+    /* Host mode reports the AP address; peer mode has no AP netif and
+     * reports the station address the HTTP server is reachable on. */
+    if (netif == NULL) {
+        netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    }
+    if (netif != NULL && esp_netif_get_ip_info(netif, &ip_info) == ESP_OK) {
         /* ip_info.ip is esp_ip4_addr_t; ip4addr_ntoa() takes lwIP ip4_addr_t.
          * esp_ip4addr_ntoa() is the matching helper. */
         esp_ip4addr_ntoa(&ip_info.ip, ip_buf, sizeof(ip_buf));
-        ap_ip = ip_buf;
+        local_ip = ip_buf;
     }
+    (void)chat_last_peer_ip(h, peer_buf, sizeof(peer_buf));
 
-    size_t needed = 256;
+    size_t needed = 384;
     char *buf = malloc(needed);
     if (buf == NULL) {
         return ESP_ERR_NO_MEM;
     }
 
-    snprintf(buf, needed,
-             "chat host active\n"
-             "  AP SSID: %s\n"
-             "  AP IP: %s\n"
-             "  channel: %u\n"
-             "  max connections: %u\n"
-             "  TX power cap: %d qdbm\n"
-             "  HTTP port: %u\n"
-             "  next seq: %" PRIu32 "\n"
-             "  inbox: %zu/%zu\n"
-             "  log: %zu/%zu\n",
-             h->config.ap_ssid,
-             ap_ip,
-             h->config.ap_channel,
-             h->config.ap_max_conn,
-             h->config.ap_tx_power_qdbm,
-             h->config.http_port,
-             h->next_seq,
-             h->inbox_count, h->inbox_cap,
-             h->log_count, h->log_cap);
+    int written = snprintf(buf, needed,
+                           "chat %s active\n"
+                           "  %s SSID: %s\n"
+                           "  %s IP: %s\n"
+                           "  last peer: %s\n"
+                           "  HTTP port: %u\n"
+                           "  next seq: %" PRIu32 "\n"
+                           "  inbox: %zu/%zu\n"
+                           "  log: %zu/%zu\n",
+                           mode,
+                           h->config.host_ap ? "AP" : "peer",
+                           h->config.ap_ssid,
+                           h->config.host_ap ? "AP" : "local",
+                           local_ip,
+                           peer_buf,
+                           h->config.http_port,
+                           h->next_seq,
+                           h->inbox_count, h->inbox_cap,
+                           h->log_count, h->log_cap);
+    if (h->config.host_ap && written > 0 && (size_t)written < needed) {
+        snprintf(buf + written, needed - (size_t)written,
+                 "  channel: %u\n"
+                 "  max connections: %u\n"
+                 "  TX power cap: %d qdbm\n",
+                 h->config.ap_channel,
+                 h->config.ap_max_conn,
+                 h->config.ap_tx_power_qdbm);
+    }
 
     *out_status = buf;
     return ESP_OK;
+}
+
+/** Strict dotted-quad IPv4 text check (four 0..255 decimal octets). */
+static bool chat_ipv4_valid(const char *text)
+{
+    const char *p = text;
+    int octet;
+
+    if (p == NULL) {
+        return false;
+    }
+    for (octet = 0; octet < 4; octet++) {
+        int value = 0;
+        int digits = 0;
+
+        while (*p >= '0' && *p <= '9') {
+            value = value * 10 + (*p - '0');
+            digits++;
+            p++;
+            if (digits > 3 || value > 255) {
+                return false;
+            }
+        }
+        if (digits == 0) {
+            return false;
+        }
+        if (octet < 3) {
+            if (*p != '.') {
+                return false;
+            }
+            p++;
+        }
+    }
+    return *p == '\0';
 }
 
 /* --- HTTP server handlers --- */
@@ -528,17 +702,28 @@ static esp_err_t chat_http_post_handler(httpd_req_t *req)
     }
     buf[received] = '\0';
 
-    /* Get client IP. */
+    /* Identify the sender. The sending board stamps its own address in
+     * X-Chat-From; getpeername() can fail on the hosted stack, so the header
+     * is authoritative and the socket stays as the fallback. */
     char client_ip[16] = "unknown";
-    httpd_req_to_sockfd(req);  /* ensures socket context */
-    /* httpd doesn't expose peer IP directly in public API; use a workaround */
-    struct sockaddr_storage addr;
-    socklen_t addr_len = sizeof(addr);
-    int sockfd = httpd_req_to_sockfd(req);
-    if (sockfd >= 0 && getpeername(sockfd, (struct sockaddr *)&addr, &addr_len) == 0) {
-        if (addr.ss_family == AF_INET) {
-            struct sockaddr_in *in = (struct sockaddr_in *)&addr;
-            inet_ntop(AF_INET, &in->sin_addr, client_ip, sizeof(client_ip));
+    char header_ip[16];
+
+    if (httpd_req_get_hdr_value_str(req, "X-Chat-From", header_ip,
+                                   sizeof(header_ip)) == ESP_OK &&
+        chat_ipv4_valid(header_ip)) {
+        strlcpy(client_ip, header_ip, sizeof(client_ip));
+    } else {
+        /* httpd doesn't expose peer IP directly in public API; use a workaround */
+        struct sockaddr_storage addr;
+        socklen_t addr_len = sizeof(addr);
+        int sockfd = httpd_req_to_sockfd(req);
+
+        if (sockfd >= 0 &&
+            getpeername(sockfd, (struct sockaddr *)&addr, &addr_len) == 0) {
+            if (addr.ss_family == AF_INET) {
+                struct sockaddr_in *in = (struct sockaddr_in *)&addr;
+                inet_ntop(AF_INET, &in->sin_addr, client_ip, sizeof(client_ip));
+            }
         }
     }
 
@@ -648,7 +833,8 @@ static void chat_httpd_stop(chat_handle_t h)
  * COMMAND-FACING HOST SINGLETON
  * ========================================================================
  * See chat.h for why these live here instead of in components/networking.
- * Exactly one host can be active; the command layer never sees the handle.
+ * Exactly one chat instance (host or peer) can be active; the command layer
+ * never sees the handle.
  */
 
 static chat_handle_t s_host = NULL;
@@ -683,13 +869,18 @@ chat_handle_t chat_host_handle(void)
     return s_host;
 }
 
-esp_err_t chat_host_on(const char *ssid, char *out_ssid, size_t out_ssid_size,
-                       char *out_url, size_t out_url_size)
+/* Shared singleton start for both modes. Host mode needs the Wi-Fi
+ * init-task claim (it mutates netif/Wi-Fi state); peer mode only starts the
+ * HTTP service, and `chat peer` takes the claim for the join itself. */
+static esp_err_t chat_host_on_mode(bool host_ap, const char *ssid,
+                                   char *out_ssid, size_t out_ssid_size,
+                                   char *out_url, size_t out_url_size)
 {
-    const char *effective;
+    const char *effective = NULL;
     chat_config_t config;
     chat_handle_t handle = NULL;
     esp_err_t error;
+    bool claimed = false;
 
     if (out_ssid != NULL && out_ssid_size > 0) {
         out_ssid[0] = '\0';
@@ -698,81 +889,124 @@ esp_err_t chat_host_on(const char *ssid, char *out_ssid, size_t out_ssid_size,
         out_url[0] = '\0';
     }
 
-    effective = (ssid != NULL && ssid[0] != '\0') ? ssid : P4_CONFIG_CHAT_AP_SSID;
+    if (host_ap) {
+        effective = (ssid != NULL && ssid[0] != '\0') ? ssid : P4_CONFIG_CHAT_AP_SSID;
 
-    /* chat_start() mutates netif/Wi-Fi state, so the init-task claim is
-     * mandatory here (same contract as the captive portal SoftAP). */
-    if (!networking_wifi_try_claim_init_task()) {
-        ESP_LOGW(CHAT_TAG, "host start refused: Wi-Fi init in progress");
-        return ESP_ERR_INVALID_STATE;
+        /* chat_start() mutates netif/Wi-Fi state in host mode, so the
+         * init-task claim is mandatory here (same contract as the captive
+         * portal SoftAP). */
+        if (!networking_wifi_try_claim_init_task()) {
+            ESP_LOGW(CHAT_TAG, "host start refused: Wi-Fi init in progress");
+            return ESP_ERR_INVALID_STATE;
+        }
+        claimed = true;
     }
 
     chat_host_lock();
     if (s_host != NULL) {
         chat_host_unlock();
-        networking_wifi_release_init_task();
-        ESP_LOGW(CHAT_TAG, "host start refused: already active");
+        if (claimed) {
+            networking_wifi_release_init_task();
+        }
+        ESP_LOGW(CHAT_TAG, "start refused: already active");
         return ESP_ERR_INVALID_STATE;
     }
 
     chat_config_init_default(&config);
-    config.ap_ssid = effective;
+    config.host_ap = host_ap;
+    if (host_ap) {
+        config.ap_ssid = effective;
+    }
     error = chat_start(&config, &handle);
     if (error == ESP_OK) {
         s_host = handle;
     }
     chat_host_unlock();
-    networking_wifi_release_init_task();
+    if (claimed) {
+        networking_wifi_release_init_task();
+    }
 
     if (error != ESP_OK || handle == NULL) {
-        ESP_LOGE(CHAT_TAG, "host start failed: %s", esp_err_to_name(error));
-        return error;
+        ESP_LOGE(CHAT_TAG, "start failed: %s", esp_err_to_name(error));
+        return (error != ESP_OK) ? error : ESP_FAIL;
     }
 
-    if (out_ssid != NULL && out_ssid_size > 0) {
-        snprintf(out_ssid, out_ssid_size, "%s", effective);
-    }
-    if (out_url != NULL && out_url_size > 0) {
-        /* Report the AP address so the peer knows where to POST. The netif is
-         * owned by the instance; a failure here is cosmetic only. */
-        esp_netif_ip_info_t ip_info;
-
-        if (esp_netif_get_ip_info(handle->ap_netif, &ip_info) == ESP_OK) {
-            char ip_buf[16];
-
-            esp_ip4addr_ntoa(&ip_info.ip, ip_buf, sizeof(ip_buf));
-            snprintf(out_url, out_url_size, "http://%s:%u",
-                     ip_buf, (unsigned)config.http_port);
-        } else {
-            snprintf(out_url, out_url_size, "http://0.0.0.0:%u",
-                     (unsigned)config.http_port);
+    if (host_ap) {
+        if (out_ssid != NULL && out_ssid_size > 0) {
+            snprintf(out_ssid, out_ssid_size, "%s", effective);
         }
+        if (out_url != NULL && out_url_size > 0) {
+            /* Report the AP address so the peer knows where to POST. The
+             * netif is owned by the instance; a failure is cosmetic only. */
+            esp_netif_ip_info_t ip_info;
+
+            if (handle->ap_netif != NULL &&
+                esp_netif_get_ip_info(handle->ap_netif, &ip_info) == ESP_OK) {
+                char ip_buf[16];
+
+                esp_ip4addr_ntoa(&ip_info.ip, ip_buf, sizeof(ip_buf));
+                snprintf(out_url, out_url_size, "http://%s:%u",
+                         ip_buf, (unsigned)config.http_port);
+            } else {
+                snprintf(out_url, out_url_size, "http://0.0.0.0:%u",
+                         (unsigned)config.http_port);
+            }
+        }
+        ESP_LOGI(CHAT_TAG, "host active: SSID %s", effective);
+    } else {
+        ESP_LOGI(CHAT_TAG, "peer service active");
     }
-    ESP_LOGI(CHAT_TAG, "host active: SSID %s", effective);
     return ESP_OK;
+}
+
+esp_err_t chat_host_on(const char *ssid, char *out_ssid, size_t out_ssid_size,
+                       char *out_url, size_t out_url_size)
+{
+    return chat_host_on_mode(true, ssid, out_ssid, out_ssid_size,
+                             out_url, out_url_size);
+}
+
+esp_err_t chat_host_peer_on(void)
+{
+    return chat_host_on_mode(false, NULL, NULL, 0, NULL, 0);
 }
 
 esp_err_t chat_host_off(void)
 {
     chat_handle_t handle;
     esp_err_t error;
-
-    if (!networking_wifi_try_claim_init_task()) {
-        ESP_LOGW(CHAT_TAG, "host stop refused: Wi-Fi init in progress");
-        return ESP_ERR_INVALID_STATE;
-    }
+    /* A peer instance owns no Wi-Fi state, so it must be stoppable even while
+     * a join is in progress and the init-task claim is held. */
+    bool claimed = networking_wifi_try_claim_init_task();
 
     chat_host_lock();
     handle = s_host;
+    if (handle == NULL) {
+        chat_host_unlock();
+        if (claimed) {
+            networking_wifi_release_init_task();
+        }
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (!claimed && handle->config.host_ap) {
+        chat_host_unlock();
+        ESP_LOGW(CHAT_TAG, "host stop refused: Wi-Fi init in progress");
+        return ESP_ERR_INVALID_STATE;
+    }
     s_host = NULL;
     chat_host_unlock();
 
-    if (handle == NULL) {
+    if (claimed && !handle->config.host_ap) {
+        /* Peer teardown touches no Wi-Fi state: release the claim before the
+         * HTTP server restart so a pending Wi-Fi init is not delayed. */
         networking_wifi_release_init_task();
-        return ESP_ERR_INVALID_STATE;
+        claimed = false;
     }
+
     error = chat_stop(handle);
-    networking_wifi_release_init_task();
+    if (claimed) {
+        networking_wifi_release_init_task();
+    }
     return error;
 }
 
@@ -791,9 +1025,18 @@ static chat_handle_t chat_host_acquire(void)
 esp_err_t chat_host_send(const char *peer_ip, const char *text)
 {
     chat_handle_t handle = chat_host_acquire();
+    char learned[16] = "";
 
     if (handle == NULL) {
         return ESP_ERR_INVALID_STATE;
+    }
+    if (peer_ip == NULL || peer_ip[0] == '\0') {
+        /* The host never runs `chat peer`, so address the board that last
+         * sent it a message (recorded by the POST handler). */
+        if (!chat_last_peer_ip(handle, learned, sizeof(learned))) {
+            return ESP_ERR_INVALID_STATE;
+        }
+        peer_ip = learned;
     }
     return chat_send(handle, peer_ip, text);
 }

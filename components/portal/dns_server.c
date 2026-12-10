@@ -47,32 +47,50 @@ static const uint8_t dns_answer_prefix[] = {
 };
 
 static TaskHandle_t s_dns_task;
-static bool s_dns_running;
+/* volatile: the task loop polls it from another task's writes. */
+static volatile bool s_dns_running;
 static uint32_t s_dns_server_ip;  /* AP IP in network byte order */
 
 void dns_server_start(uint32_t ap_ip)
 {
-    if (s_dns_running) {
+    /* s_dns_task is cleared by the task itself on exit: refuse to start a
+     * second task while the previous one is still winding down after a stop
+     * timeout, or its exit would clobber the new task's state. */
+    if (s_dns_running || s_dns_task != NULL) {
         return;
     }
     s_dns_server_ip = ap_ip;
     s_dns_running = true;
-    if (xTaskCreate(dns_server_task, "dns_srv", 3072, NULL,
+    /* 4096, not 3072: the response path runs lwIP receive depth on top of the
+     * 512-byte query buffer, and a portal restart overflowed the smaller
+     * stack (stack-protection panic in dns_srv, SP below the stack bounds). */
+    if (xTaskCreate(dns_server_task, "dns_srv", 4096, NULL,
                     tskIDLE_PRIORITY + 2, &s_dns_task) != pdPASS) {
         ESP_LOGE(DNS_TAG, "failed to create DNS server task");
+        s_dns_task = NULL;
         s_dns_running = false;
     }
 }
 
 void dns_server_stop(void)
 {
-    if (!s_dns_running) {
+    int waited_ms = 0;
+
+    if (!s_dns_running && s_dns_task == NULL) {
         return;
     }
+
     s_dns_running = false;
+    /* The task owns its socket: it exits on the next receive timeout and
+     * closes the socket itself. vTaskDelete() here used to kill it mid-recv,
+     * leaking the UDP socket and leaving port 53 bound, so a portal restart
+     * could not bind. Wait (bounded) so a restart starts clean. */
+    while (s_dns_task != NULL && waited_ms < 1000) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+        waited_ms += 20;
+    }
     if (s_dns_task != NULL) {
-        vTaskDelete(s_dns_task);
-        s_dns_task = NULL;
+        ESP_LOGW(DNS_TAG, "DNS task did not exit within 1 s");
     }
 }
 
@@ -83,9 +101,15 @@ void dns_server_task(void *arg)
     int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (sock < 0) {
         ESP_LOGE(DNS_TAG, "socket: errno %d", errno);
-        s_dns_running = false;
-        return;
+        goto out;
     }
+
+    /* Bounded receive: the loop re-checks s_dns_running at least every
+     * 250 ms so dns_server_stop() never has to kill the task (which leaked
+     * the socket and kept port 53 bound). */
+    struct timeval recv_timeout = { .tv_sec = 0, .tv_usec = 250000 };
+
+    (void)setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &recv_timeout, sizeof(recv_timeout));
 
     struct sockaddr_in server_addr = {
         .sin_family = AF_INET,
@@ -96,8 +120,7 @@ void dns_server_task(void *arg)
     if (bind(sock, (struct sockaddr *)&server_addr, sizeof(server_addr)) < 0) {
         ESP_LOGE(DNS_TAG, "bind: errno %d", errno);
         close(sock);
-        s_dns_running = false;
-        return;
+        goto out;
     }
 
     ESP_LOGI(DNS_TAG, "DNS server started on %s:53",
@@ -115,21 +138,14 @@ void dns_server_task(void *arg)
 
         dns_header_t *hdr = (dns_header_t *)buf;
 
-        /* Build the response: copy the query, set response flags, add an
-         * A-record answer pointing to the device's AP IP. */
-        uint8_t resp[512];
-        int resp_len = 0;
-
-        /* DNS header: keep the ID, set flags to "response, no error",
-         * echo question count, set answer count = 1. */
-        memcpy(resp, buf, sizeof(dns_header_t));
-        dns_header_t *rhdr = (dns_header_t *)resp;
-        rhdr->flags = htons(DNS_FLAGS_RESPONSE);
-        rhdr->qdcount = hdr->qdcount;
-        rhdr->ancount = htons(1);
-        rhdr->nscount = 0;
-        rhdr->arcount = 0;
-        resp_len = sizeof(dns_header_t);
+        /* Answer in place: the query buffer is reused, so the task needs one
+         * 512-byte buffer instead of two (the old resp[512] helped overflow
+         * the stack). DNS responses are the query with flags changed and the
+         * answer appended. */
+        hdr->flags = htons(DNS_FLAGS_RESPONSE);
+        hdr->ancount = htons(1);
+        hdr->nscount = 0;
+        hdr->arcount = 0;
 
         /* Find the end of the question section (skip the QNAME + QTYPE + QCLASS). */
         int qname_end = sizeof(dns_header_t);
@@ -139,30 +155,27 @@ void dns_server_task(void *arg)
         qname_end += 5; /* +1 for the null terminator + 2 for QTYPE + 2 for QCLASS */
 
         if (qname_end > len ||
-            qname_end + (int)sizeof(dns_answer_prefix) + 4 > (int)sizeof(resp)) {
+            qname_end + (int)sizeof(dns_answer_prefix) + 4 > (int)sizeof(buf)) {
             /* Malformed query, or one whose question section leaves no room
              * for the A-record answer: echo it back with no answer instead of
-             * writing past resp[]. */
-            rhdr->ancount = 0;
-            memcpy(resp + resp_len, buf + resp_len, (size_t)len - (size_t)resp_len);
-            resp_len = len;
+             * writing past buf[]. */
+            hdr->ancount = 0;
         } else {
-            /* Copy the question section verbatim. */
-            memcpy(resp + resp_len, buf + sizeof(dns_header_t),
-                   qname_end - sizeof(dns_header_t));
-            resp_len = qname_end;
-
-            /* Append the A-record answer. */
-            memcpy(resp + resp_len, dns_answer_prefix, sizeof(dns_answer_prefix));
-            resp_len += sizeof(dns_answer_prefix);
-            memcpy(resp + resp_len, &s_dns_server_ip, 4);
-            resp_len += 4;
+            /* Append the A-record answer after the question section. */
+            memcpy(buf + qname_end, dns_answer_prefix, sizeof(dns_answer_prefix));
+            memcpy(buf + qname_end + sizeof(dns_answer_prefix), &s_dns_server_ip, 4);
+            len = qname_end + (int)sizeof(dns_answer_prefix) + 4;
         }
 
-        sendto(sock, resp, resp_len, 0,
+        sendto(sock, buf, len, 0,
                (struct sockaddr *)&client_addr, client_len);
     }
 
     close(sock);
     ESP_LOGI(DNS_TAG, "DNS server stopped");
+
+out:
+    s_dns_running = false;
+    s_dns_task = NULL;
+    vTaskDelete(NULL);
 }

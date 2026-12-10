@@ -427,17 +427,20 @@ int mqtt_decode_suback(const uint8_t *body, size_t len, uint16_t *pkt_id_out,
 {
     size_t i;
     size_t count;
-    if (body == NULL || len < 3 || granted_cap == 0) {
+    if (body == NULL || len < 3) {
         return -1;
     }
     if (pkt_id_out != NULL) {
         *pkt_id_out = (uint16_t)(((uint16_t)body[0] << 8) | body[1]);
     }
     count = len - 2;
-    if (count > granted_cap) {
-        return -1;
-    }
+    /* The granted list is optional: a caller that only needs the count passes
+     * NULL and granted_cap is ignored. When a buffer is provided it still
+     * bounds the copy. */
     if (granted == NULL) {
+        return (int)count;
+    }
+    if (count > granted_cap) {
         return -1;
     }
     for (i = 0; i < count; i++) {

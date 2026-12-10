@@ -29,11 +29,16 @@
 #include "p4minishell_config.h"
 #include "portal.h"
 #include "portal_internal.h"
+#include "http_server.h"
 #include "networking.h"
 #include "wifi_known.h"
 #include "storage.h"
 
 #define PORTAL_TAG "portal"
+
+/* portal_http.c owns the provisioning API status; the deferred join below is
+ * the only place that knows whether the connect actually started. */
+extern void portal_api_note_connect_started(bool ok, const char *error);
 
 /** Private event base: wakes the loop task for timeout/deferred-stop work so
  *  teardown always runs serialized with other Wi-Fi state changes. */
@@ -62,6 +67,13 @@ static char s_connect_password[P4_CONFIG_WIFI_PASSWORD_BYTES];
 void portal_request_stop(void)
 {
     s_stop_requested = true;
+    /* The pollers only evaluate the flag when an event runs, and after the
+     * last Wi-Fi event none may come: wake the loop task so the teardown (and
+     * the pending post-portal join) runs now instead of at the next unrelated
+     * Wi-Fi event or the timeout. The timeout path posts the same wake. */
+    if (s_portal_active) {
+        (void)esp_event_post(PORTAL_EVENTS, PORTAL_EVENT_WAKE, NULL, 0, 0);
+    }
 }
 
 void portal_request_connect_after_stop(const char *ssid, const char *password)
@@ -91,8 +103,15 @@ void portal_connect_pending_after_stop(void)
     s_connect_password[0] = '\0';
 
     ESP_LOGI(PORTAL_TAG, "portal stopped, joining %s", ssid);
-    if (!networking_wifi_connect_to(ssid, password)) {
-        ESP_LOGW(PORTAL_TAG, "post-portal connect not started; saved credentials apply on next boot");
+    {
+        bool started = networking_wifi_connect_to(ssid, password);
+
+        /* Report only what happened here: the join started or it did not.
+         * Whether the association succeeds is visible from `wifi status`. */
+        portal_api_note_connect_started(started, started ? NULL : "connect not started");
+        if (!started) {
+            ESP_LOGW(PORTAL_TAG, "post-portal connect not started; saved credentials apply on next boot");
+        }
     }
 }
 
@@ -176,6 +195,9 @@ esp_err_t portal_start(void)
         esp_err_t error = esp_wifi_set_config(WIFI_IF_AP, &ap_config);
         if (error != ESP_OK) {
             ESP_LOGE(PORTAL_TAG, "wifi_set_config(AP): %s", esp_err_to_name(error));
+            /* STA mode first: destroying the AP netif while the AP is still
+             * up lets its async events touch the freed netif. */
+            (void)esp_wifi_set_mode(WIFI_MODE_STA);
             esp_netif_destroy_default_wifi(s_ap_netif);
             s_ap_netif = NULL;
             return error;
@@ -214,8 +236,31 @@ esp_err_t portal_start(void)
     /* Start the DNS server (redirects all queries to the AP IP). */
     dns_server_start(s_ap_ip);
 
-    /* Start the captive-portal HTTP server. */
-    portal_http_start();
+    /* The file-sharing HTTP server (httpd) also owns port 80 while the
+     * station link is up: park it AND suppress its autostart for the portal's
+     * lifetime (a GOT_IP during the portal would otherwise rebind port 80
+     * under the captive-portal server). */
+    networking_httpd_suppress(true);
+    networking_httpd_maybe_stop();
+
+    esp_err_t http_error = portal_http_start();
+    if (http_error != ESP_OK) {
+        /* Port 80 could not be taken: unwind instead of reporting an active
+         * portal that serves no setup page. */
+        dns_server_stop();
+        if (s_saved_tx_power >= 0) {
+            esp_wifi_set_max_tx_power((int8_t)s_saved_tx_power);
+            s_saved_tx_power = -1;
+        }
+        (void)esp_wifi_set_mode(WIFI_MODE_STA);
+        if (s_ap_netif != NULL) {
+            esp_netif_destroy_default_wifi(s_ap_netif);
+            s_ap_netif = NULL;
+        }
+        networking_httpd_suppress(false);
+        networking_httpd_maybe_autostart();
+        return http_error;
+    }
 
     /* Arm the auto-stop timeout (0 = run until stopped explicitly) and the
      * loop-task wake channel that executes it. */
@@ -284,9 +329,17 @@ esp_err_t portal_stop(void)
     s_portal_active = false;
     s_stop_requested = false;
     s_start_us = 0;
-    s_connect_pending = false;
-    s_connect_ssid[0] = '\0';
-    s_connect_password[0] = '\0';
+    /* The pending post-portal join is deliberately NOT cleared here: the
+     * pollers call portal_connect_pending_after_stop() right after this
+     * function, and clearing it here made the "connecting now" page a lie
+     * (the join never started). The consumer clears it before use. */
+
+    /* Port 80 is free again: bring the file-sharing server back when the
+     * station link is still up (it was parked for the portal). No-op when
+     * nothing is connected or the heap gate is not met. */
+    networking_httpd_suppress(false);
+    networking_httpd_maybe_autostart();
+
     ESP_LOGI(PORTAL_TAG, "captive portal stopped");
     return ESP_OK;
 }

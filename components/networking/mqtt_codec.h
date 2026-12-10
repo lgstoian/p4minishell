@@ -103,7 +103,9 @@ int mqtt_decode_publish(const uint8_t *body, size_t len, uint8_t flags,
                         mqtt_view_t *topic_out, uint16_t *pkt_id_out,
                         mqtt_view_t *payload_out);
 
-/** Decode a SUBACK body into granted QoS codes. @return count or -1. */
+/** Decode a SUBACK body. Copies the granted QoS codes into @p granted when it
+ *  is non-NULL (at most @p granted_cap entries); pass NULL to only read the
+ *  packet id and the count. @return the granted-code count or -1. */
 int mqtt_decode_suback(const uint8_t *body, size_t len, uint16_t *pkt_id_out,
                        uint8_t *granted, size_t granted_cap);
 

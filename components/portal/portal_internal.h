@@ -19,8 +19,9 @@ void dns_server_task(void *arg);
 void dns_server_start(uint32_t ap_ip);
 void dns_server_stop(void);
 
-/** Start/stop the captive-portal HTTP server. */
-void portal_http_start(void);
+/** Start/stop the captive-portal HTTP server. Start returns the
+ *  esp_http_server error (e.g. port 80 already taken). */
+esp_err_t portal_http_start(void);
 void portal_http_stop(void);
 
 #endif /* PORTAL_INTERNAL_H */

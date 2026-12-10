@@ -84,6 +84,10 @@ static uint32_t s_request_count;
  * spans, which is exactly the wrong thing to do under memory pressure. */
 static int64_t s_autostart_cooldown_until_us;
 
+/* Set while another HTTP server (chat) owns port 80. The explicit
+ * `httpd start` command ignores it; only the automatic GOT_IP path checks. */
+static bool s_autostart_suppressed;
+
 /* ---- Transcript output through the networking host ops ---- */
 
 static const networking_host_ops_t *httpd_ops(void)
@@ -254,6 +258,13 @@ static bool httpd_normalize_uri(const char *uri, char *out, size_t out_size)
             return false;
         }
 
+        /* FatFs may accept '\\' as a path separator, so a decoded backslash
+         * could escape the SD root even though every '/' segment is checked.
+         * Control bytes are never valid in a served path either. */
+        if (c == '\\' || (unsigned char)c < 0x20) {
+            return false;
+        }
+
         if (c == '/') {
             if (o > 0 && out[o - 1] == '/') {
                 continue;                   /* collapse duplicate slashes */
@@ -368,6 +379,45 @@ static void httpd_html_escape(const char *input, char *out, size_t out_size)
     out[o] = '\0';
 }
 
+/** Percent-encode a path for use inside an href attribute.
+ *
+ *  Keeps '/' plus the RFC 3986 unreserved set (ALPHA / DIGIT / "-" / "." /
+ *  "_" / "~"); every other byte becomes %XX. The visible link text stays
+ *  HTML-escaped separately, so a name containing '?', '#', '%' or a space is
+ *  both readable and addressable.
+ */
+static void httpd_url_encode(const char *input, char *out, size_t out_size)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    size_t i;
+    size_t o = 0;
+
+    if (out_size == 0) {
+        return;
+    }
+    for (i = 0; input[i] != '\0'; i++) {
+        unsigned char c = (unsigned char)input[i];
+        bool plain = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                     (c >= '0' && c <= '9') || c == '-' || c == '.' ||
+                     c == '_' || c == '~' || c == '/';
+
+        if (plain) {
+            if (o + 1 >= out_size) {
+                break;
+            }
+            out[o++] = (char)c;
+        } else {
+            if (o + 3 >= out_size) {
+                break;
+            }
+            out[o++] = '%';
+            out[o++] = hex[c >> 4];
+            out[o++] = hex[c & 0x0F];
+        }
+    }
+    out[o] = '\0';
+}
+
 /** Send a chunk of formatted text (bounded by a stack scratch buffer). */
 static esp_err_t httpd_send_chunkf(httpd_req_t *req, const char *format, ...)
 {
@@ -395,6 +445,7 @@ static esp_err_t httpd_serve_directory(httpd_req_t *req, const char *full_path,
     DIR *dir;
     struct dirent *entry;
     char escaped[160];
+    char encoded[P4_CONFIG_LFN_BYTES * 3 + 1];
     char size_buf[32];
     char href[CONFIG_HTTPD_MAX_URI_LEN + P4_CONFIG_LFN_BYTES + 2];
     char full_entry[CONFIG_HTTPD_MAX_URI_LEN + 64 + P4_CONFIG_LFN_BYTES + 2];
@@ -450,10 +501,22 @@ static esp_err_t httpd_serve_directory(httpd_req_t *req, const char *full_path,
         }
 
         httpd_html_escape(entry->d_name, escaped, sizeof(escaped));
+        httpd_url_encode(entry->d_name, encoded, sizeof(encoded));
         if (strcmp(url_path, "/") == 0) {
-            snprintf(href, sizeof(href), "/%s", escaped);
+            snprintf(href, sizeof(href), "/%s", encoded);
         } else {
-            snprintf(href, sizeof(href), "%s/%s", url_path, escaped);
+            /* Encode the directory prefix too (it is a decoded path): a
+             * parent directory with a space or '%' would otherwise break
+             * every child link. */
+            size_t used;
+
+            httpd_url_encode(url_path, href, sizeof(href));
+            used = strlen(href);
+            if (used + 1 < sizeof(href)) {
+                href[used++] = '/';
+                href[used] = '\0';
+                snprintf(href + used, sizeof(href) - used, "%s", encoded);
+            }
         }
 
         if (httpd_send_chunkf(req, "<a href=\"%s\">%s</a>%s %s\n",
@@ -555,12 +618,15 @@ static esp_err_t httpd_root_handler(httpd_req_t *req)
         return ESP_OK;
     }
     is_dir = S_ISDIR(st.st_mode);
-    shell_sd_end(&session, "httpd");
 
-    if (is_dir) {
-        return httpd_serve_directory(req, full_path, url_path);
-    }
-    return httpd_serve_file(req, full_path);
+    /* Serve inside the guarded session: the mount stays guaranteed for the
+     * whole read (the session is a mount guard, not a lock) instead of ending
+     * it after stat() and racing a card removal during the transfer. */
+    esp_err_t serve_error = is_dir
+                                ? httpd_serve_directory(req, full_path, url_path)
+                                : httpd_serve_file(req, full_path);
+    shell_sd_end(&session, "httpd");
+    return serve_error;
 }
 
 /* ---- Session tracking (open socket count for `httpd status`) ---- */
@@ -713,6 +779,9 @@ bool networking_httpd_is_running(void)
 
 void networking_httpd_maybe_autostart(void)
 {
+    if (s_autostart_suppressed) {
+        return;
+    }
 #if HTTPD_AUTOSTART
     if (s_server == NULL && networking_wifi_is_connected()) {
         /* Respect the post-failure cooldown so a tight heap (the usual cause
@@ -747,4 +816,9 @@ void networking_httpd_maybe_stop(void)
          * a fault: record it at info level. */
         httpd_record_infof("HTTP server stopped on Wi-Fi disconnect");
     }
+}
+
+void networking_httpd_suppress(bool suppress)
+{
+    s_autostart_suppressed = suppress;
 }
