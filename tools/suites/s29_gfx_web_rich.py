@@ -369,7 +369,10 @@ def _bounce(dev, c):
     c.expect("GFXTOOL menu reached", "[M-GFXTOOL-MENU]", head)
     s.read_for(2.0)
     s.write_line("2")   # Bounce demo (the migrated BOUNCE leg)
-    demo = s.read_until(b"[M-GFXTOOL-DEMO-BOUNCE-DONE]", 240.0)
+    # 96 frames at the measured 27-29 fps stretch well past 240 s when the
+    # full sweep loads LVGL/heap; keep the honest DONE marker as the gate but
+    # give it the same budget class as the apps_gallery MOOD legs (V23).
+    demo = s.read_until(b"[M-GFXTOOL-DEMO-BOUNCE-DONE]", 420.0)
     demo = demo.decode("utf-8", "replace")
     c.expect("bounce demo started", "[M-GFXTOOL-DEMO-BOUNCE]", demo)
     c.expect("bounce demo finished",

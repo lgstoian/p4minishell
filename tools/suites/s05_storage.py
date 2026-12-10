@@ -221,11 +221,17 @@ def run(dev, ctx):
         c.note("volume had no label; left P4REGRESS in place (no clear form)")
 
     # ---- chkdsk ------------------------------------------------------
-    outs = dev.run_script(("chkdsk", "chkdsk /F", "sd info", "disk detail"),
-                          timeout=180, labels=("check", "fix", "sd", "disk"))
-    c.expect("chkdsk reports total", "total disk space", outs["check"])
-    c.expect("chkdsk reports free", "available", outs["check"])
-    c.expect("chkdsk /f scans", "file(s)", outs["fix"])
+    # The two chkdsk passes are slow full free-space scans and the shared
+    # SDIO controller can NAK under hosted load; run them as individual
+    # commands so one slow reply cannot re-order the script's sentinel
+    # blocks. The fast status pair stays in one script.
+    out_check = dev.run("chkdsk", timeout=180)
+    c.expect("chkdsk reports total", "total disk space", out_check)
+    c.expect("chkdsk reports free", "available", out_check)
+    out_fix = dev.run("chkdsk /F", timeout=180)
+    c.expect("chkdsk /f scans", "file(s)", out_fix)
+    outs = dev.run_script(("sd info", "disk detail"), timeout=120,
+                          labels=("sd", "disk"))
     c.expect("sd info mount point", "sd.mount_point:", outs["sd"])
     c.expect("sd info free space", "sd.fs_free:", outs["sd"])
     c.expect("disk detail number", "disk.number:", outs["disk"])

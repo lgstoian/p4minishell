@@ -796,6 +796,10 @@ def _showcase(dev, c):
     sub = _press(s, "4", "[M-PALM-CRYPT]", settle=4.0, timeout=60.0)
     c.check("palmtop crypt marker", b"[M-PALM-CRYPT]" in sub,
             sub[-300:].decode("utf-8", "replace"))
+    # The viewer modal arms its key wait shortly after the marker; under
+    # sweep pacing a probe/q sent before that lands on the shell as an
+    # unknown command and the modal stays open (V14 race). Let it arm first.
+    s.read_for(4.0)
     viewer_closed = False
     for _ in range(4):
         if _shell_echo(dev):

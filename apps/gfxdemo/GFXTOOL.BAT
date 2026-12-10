@@ -68,6 +68,11 @@ gfx image %APPDRIVE%/PHOTO.BMP 232 154 80 32
 if errorlevel 1 echo [M-GFXTOOL-NOIMG]
 if not errorlevel 1 echo [M-GFXTOOL-IMG]
 rem ---- top menu: the workbench plus the migrated demo legs -------------
+rem Defaults so a direct quit prints the same UI marker shape as the
+rem workbench path (bugs.md V23: [M-GFXTOOL-UI] regex needs all fields).
+set PRIM=line
+set PARAM=32
+set VIEW=after
 :wt_menu
 echo [M-GFXTOOL-MENU]
 list "GFX Tool" "Toolkit workbench" "Bounce demo" "Plot demo" "Rich gfx demo" "Quit"

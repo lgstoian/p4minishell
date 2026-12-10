@@ -131,14 +131,20 @@ exit /b 0
 """
 
 V16_WEB = """@echo off
+rem The TUI serial mirror paints the initial page frame (still "boot") into
+rem the transcript; scope the DOM check to the dump by pausing the mirror
+rem around the presentation (bugs.md V23).
+tui mirror off
 webapp open /no sd:/WEB/RICH.HTML
 if errorlevel 1 goto failed
 webapp event p4run click
 webapp tick
 webapp dump 1 40 /a
+tui mirror on
 echo [M-S28-WEB] event+tick dispatched
 exit /b 0
 :failed
+tui mirror on
 echo [M-S28-WEB] page missing
 exit /b 1
 """
@@ -292,7 +298,10 @@ def _language(dev, c):
                        ("[M-RICH-ELITE-S]", "[M-DOS-ELITE]"), "6",
                        timeout=120.0)
     c.expect("ELITE market tour marker", "[M-RICH-ELITE]", elite)
-    c.expect("ELITE map /values marker", "[M-RICH-ELITE-S] vals=", elite)
+    # APPLIB :rich emits the shared shape "[M-RICH-<TAG>-S] <TAG> rev=.. vals=.."
+    c.expect("ELITE map /values marker", "[M-RICH-ELITE-S] ELITE rev=", elite)
+    c.check("ELITE map values are published", "vals=" in elite,
+            "elite tail=%r" % elite[-200:])
     c.expect("ELITE func result marker", "[M-RICH-ELITE-F] cargo=", elite)
     return {"ELITE": elite}
 
