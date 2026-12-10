@@ -44,8 +44,10 @@ def run(dev, ctx):
 
     bad = dev.run("debug peek %s /b" % BAD_ADDR)
     c.expect("peek refuses a bad address", "not readable RAM", bad)
-    c.equals("peek refusal errorlevel",
-             dev.run("echo %ERRORLEVEL%").strip(), "1")
+    # Marker-bounded read: the bare `echo %ERRORLEVEL%` capture can carry the
+    # prompt around the value ("PS /sdcard> 1"), which made this check flap.
+    err_line = dev.run("echo ERRLVL=%ERRORLEVEL%")
+    c.expect("peek refusal errorlevel", "ERRLVL=1", err_line)
 
     mem = dev.debug_mem(DRAM_BASE, 16, bare=True)
     c.check("mem dump has rows", len(mem.strip().splitlines()) > 0, mem[:120])
