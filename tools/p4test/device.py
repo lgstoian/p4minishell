@@ -17,11 +17,25 @@ from typing import Dict, Iterable, Optional, Sequence, Tuple
 from . import screenshot as shot
 from . import sdbridge
 from .session import DeviceSession, P4Error, strip_ansi
+from shell_session import ensure_booted  # noqa: E402  (V24 plug-in boot)
 
 
 class Device:
     def __init__(self, port: Optional[str] = None, baud: int = 115200,
                  boot: bool = True, settle_ms: int = 0):
+        if boot:
+            # A board freshly plugged in may still be held by the ROM
+            # USB-Serial/JTAG host line state (bugs.md V24): no firmware
+            # runs, so wait_prompt and the echo timeouts below can never
+            # answer. One cheap newline probe up front; on silence the
+            # reset ritual runs BEFORE the long waits. Any traffic (boot
+            # text, an app, a flood) means the board is alive and this
+            # returns without touching it. Must run before the session
+            # claims the port.
+            try:
+                ensure_booted(port)
+            except Exception:  # noqa: BLE001 - best effort; the boot
+                pass           # ladder below still fails loudly
         self.session = DeviceSession(port, baud)
         if boot:
             self.boot(settle_ms)

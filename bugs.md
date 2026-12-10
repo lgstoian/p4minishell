@@ -363,6 +363,7 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V20 | `timesync` task stack overflowed (6 KB) inside newlib `vfprintf` when the station joined an AP without internet access | FIXED - 10 KB PSRAM stack |
 | V21 | `httpget` printed nothing on an HTTP error status (e.g. 401) - only ERRORLEVEL changed | FIXED - status/error is printed |
 | V22 | Chat was one-way by construction: the peer board never ran a chat service (`chat send`/`poll` always `ESP_ERR_INVALID_STATE`) and the host could not learn the peer's IP, so it could not reply either | FIXED - bidirectional chat verified on hardware (9/9 checks) |
+| V24 | COM3 does not boot on USB plug-in: the chip is held until a host-side DTR/RTS reset ritual runs (ROM USB-Serial/JTAG reset logic reacting to host line states; no firmware fix is possible) | OPEN - host-side auto-boot landed (`ensure_booted`); plug-in actor experiment pending |
 
 ### V8. `taskLVGL` watchdog while rendering a very large document
 
@@ -664,6 +665,54 @@ V11's stale-ELF gap). After reflashing: COM6 `wikipedia` H1 passes (13/14), COM3
 still fails only the H1 check - its 80x25 dump does not contain the H1 row
 (viewport-height dependent), which needs its own look. The `live Wikipedia leg`
 check needs `P4_WIFI_LIVE=1` and a live network.
+
+### V24. COM3 does not boot when the USB cable is plugged in
+
+- **Severity:** HIGH for the bench and the end-user first-run experience: the
+  board looks dead after plug-in until a host-side reset ritual runs.
+- **Found on:** 2026-12-10, reported by the project owner on COM3
+  (`jc1060p470c`): the image starts only after a serial-triggered reset
+  (the esptool DTR/RTS ritual), never on bare plug-in.
+- **Component:** the ROM's USB-Serial/JTAG reset logic reacting to host line
+  states - not application firmware (the app never runs while the chip is
+  held), so there is no firmware fix. The P4 eFuse table has download-mode
+  gates (`DIS_USB_SERIAL_JTAG_DOWNLOAD_MODE`, `DIS_DOWNLOAD_MODE`) but no
+  field that disables the DTR/RTS reset logic.
+- **Mechanism (established by the V12 addendum, 3/3 each way):** the
+  peripheral maps the host's DTR/RTS onto reset/boot emulation. Both lines
+  asserted hold the chip dead; releasing DTR first then RTS gives a clean
+  boot (`rst:0x17 CHIP_USB_UART_RESET`, `boot:0x20f SPI_FAST_FLASH_BOOT`);
+  the wrong release order leaves it silent. A bare plug-in leaves the chip
+  held until a host tool drives a release sequence - exactly the observed
+  "boots only after a serial reset".
+- **Fix (host-side, landed 2026-12-10):** `tools/shell_session.py` gained
+  `boot_probe_state()`/`boot_probe_classify()`/`ensure_booted()`: one
+  DTR-safe newline probe; any traffic or a prompt means the board is alive
+  and open_port() semantics are kept (a running board is never reset);
+  silence means held (or wedged in download mode), so the `hard_reset()`
+  ritual runs and the probe is repeated once.
+  `tools/p4test/device.py` runs `ensure_booted()` in `Device(boot=True)`
+  before the session claims the port, so P4Sync and every boot-probing
+  consumer auto-boots a plugged-in silent board in seconds instead of the
+  previous two doomed 60 s echo timeouts. `boot_probe_self_test()` is the
+  red-canary set (4 checks, pure, no board). Raw `open_port()`/`Shell`
+  users are unchanged by default (a TUI-shot tool must never reset a live
+  board); they can call `ensure_booted(port)` explicitly.
+- **Open experiment (needs the owner's hands at plug time):** who asserts
+  the lines at enumeration - the Windows `usbser` driver at device arrival,
+  or a bench process auto-opening the port with asserted lines? Three
+  one-minute cases on COM3, each starting with the cable unplugged:
+  (1) plug in, open nothing, wait 30 s, then `console_state("COM3")` -
+  silent means the driver/host asserts without any port open;
+  (2) plug in, run `ensure_booted("COM3")` immediately and record whether
+  the release came from the probe;
+  (3) plug in, open with raw pyserial defaults (dtr/rts asserted), observe
+  the hold, then set both lines low and observe whether the boot starts.
+  Record which case reproduces and whether Windows re-asserts after a
+  release.
+- **End-user note for the release:** on Windows the first port open may be
+  required to boot a freshly plugged board; P4Sync does it automatically on
+  connect.
 
 ### V12 addendum (COM3 boot behaviour, 2026-12-10)
 

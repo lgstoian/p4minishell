@@ -234,6 +234,13 @@ marker and a second serial implementation (`import serial`, `serial.Serial`,
   `tools/host_all_gates.py` (`p4sync`/`p4sync_canary`); `--parity` is the
   release-parity pre-gate and `tools/p4sync_release_gate.py --check` verifies
   the shipped bundle.
+- **Plug-in boot (bugs.md V24):** the ROM's USB-Serial/JTAG reset logic can
+  hold a freshly plugged board until a host-side DTR/RTS release runs.
+  `P4SyncClient` builds `Device(boot=True)`, whose connect path now runs
+  `shell_session.ensure_booted()`: a silent board is reset automatically
+  (seconds, not the previous two 60 s timeouts) and a live board is never
+  touched. Users who plug the board in and go straight to P4Sync get a
+  booted shell.
 - The GUI agent owns `apps/p4sync_gui/**` and calls the bridge contract above;
   it resolves the bridge path relative to the repo root and mirrors the command
   set in `BridgeData.CommandRegistry` (parity-enforced).

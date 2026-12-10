@@ -155,6 +155,86 @@ def hard_reset(port=None, baud=460800, chip="esp32p4"):
     return False
 
 
+def boot_probe_classify(buf):
+    """Pure decision for the plug-in boot probe: 'prompt' | 'output' | 'silent'.
+
+    Any byte at all means the ROM/application is alive - a chip held by the
+    USB-Serial/JTAG host line state (bugs.md V24) emits nothing - so the
+    caller must never reset an 'output' board: it may be mid-boot or running
+    an app. Only 'silent' justifies the reset ritual.
+    """
+    if not buf:
+        return "silent"
+    if PROMPT_RE.search(buf[-200:]):
+        return "prompt"
+    return "output"
+
+
+def boot_probe_state(port, seconds=2.0):
+    """Send one newline and classify what came back (see boot_probe_classify).
+
+    Runs on its own DTR-safe open (open_port pre-sets both lines low, so a
+    live board keeps running). Run this at connect time, not mid-session: a
+    live app can also be silent for the probe window.
+    """
+    ser = open_port(port, 115200, timeout=0.2)
+    try:
+        ser.reset_input_buffer()
+        ser.write(b"\r\n")
+        buf = b""
+        end = time.time() + seconds
+        while time.time() < end:
+            chunk = ser.read(4096)
+            if chunk:
+                buf += chunk
+                if PROMPT_RE.search(buf[-200:]):
+                    break
+    finally:
+        ser.close()
+    return boot_probe_classify(buf)
+
+
+def ensure_booted(port=None, probe_s=2.0):
+    """Boot a board that sits silent after a USB plug-in (bugs.md V24).
+
+    The ROM's USB-Serial/JTAG reset logic holds the chip while the host
+    drives DTR/RTS asserted; application firmware cannot fix this because it
+    never runs. A silent newline probe means the chip is held (or wedged in
+    download mode), so the hard_reset() ritual runs and the probe is
+    repeated once. Any traffic or a prompt means the board is alive and
+    open_port() semantics are kept - a running board is never reset here.
+
+    Returns True when the console answers (before or after the reset),
+    False when even the reset could not produce console traffic.
+    """
+    port = port or default_port()
+    if boot_probe_state(port, probe_s) != "silent":
+        return True
+    if not hard_reset(port):
+        return False
+    return boot_probe_state(port, probe_s + 2.0) != "silent"
+
+
+def boot_probe_self_test():
+    """Red canaries for boot_probe_classify(): pure, no board."""
+    checks = []
+    checks.append(("prompt is detected",
+                   boot_probe_classify(b"PS /sdcard> ") == "prompt"))
+    checks.append(("boot text is output, not silent",
+                   boot_probe_classify(b"rst:0x17 (USB_UART)\r\n"
+                                       b"boot:0x20f\r\n") == "output"))
+    checks.append(("silence is silent",
+                   boot_probe_classify(b"") == "silent"))
+    checks.append(("flood traffic is output (alive, never reset)",
+                   boot_probe_classify(b"OK" * 100) == "output"))
+    bad = sum(1 for _, ok in checks if not ok)
+    for name, ok in checks:
+        print("canary: boot probe %s %s" % (name, "OK" if ok else "FAIL"))
+    print("boot probe self-test: %d check(s), %d failure(s)"
+          % (len(checks), bad))
+    return 1 if bad else 0
+
+
 class Shell:
     def __init__(self, port=None, baud=115200):
         self.s = open_port(port, baud, timeout=10)
