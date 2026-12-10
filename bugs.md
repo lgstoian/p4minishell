@@ -627,6 +627,34 @@ inside the guarded SD session.
   gets DHCP, peer→host and host→peer messages both arrive, both polls survive
   teardown and the host file server is restored.
 
+### V23. Full sweep 2026-12-10 (COM6) - failures to triage
+
+First complete `--keep-going` sweep on the integration build. COM6 ran every
+suite; COM3's setup failed because the board had been left inside a SHOWCASE
+modal (the runner's boot probe now hard-resets once when the foreground break
+cannot free the shell - fixed this session). Passing suites on COM6: editor,
+input-ui, power-audio, browser, http, render_alpha, portrait, apps_layout,
+smoke (flaky), batch, display, chat, connectivity, p4sync, netsvc, app_features,
+canvas. Open failures:
+
+| Suite | Failing checks | Notes |
+|-------|----------------|-------|
+| data | archive list member | flaky - passed in the previous sweep, failed twice here |
+| apps | palmtop note viewer closed; palmtop crypt returned; CHAT/BROWSER markers | cascade from a modal that did not close under load; CHAT passes standalone and app_features' longer waits pass |
+| apps_gallery | tcmd PNG capture; diag streaming capture | known V2/V14-adjacent timing |
+| v16_features | ELITE map /values marker; "the old DOM state is gone" | |
+| gfx_web_rich | bounce demo finished; done count; GFXTOOL UI reaches done | |
+| storage | chkdsk total/free; chkdsk /f scans | |
+| perf | bounce smoothness 27 < 40 | threshold vs load |
+| website | browser modal desync | known V13 |
+| wikipedia | H1 row not exactly "ESP32"; live leg not enabled | the dump shows missing spaces: "ESP32is", "byEspressif Systemsand" - looks like a real text-joining bug in the renderer; live leg needs P4_WIFI_LIVE |
+| debug | peek refusal errorlevel | harness parse: got "PS /sdcard> 1", wants "1" |
+
+Triage direction: wikipedia text joining and v16_features ELITE look like real
+renderer/app bugs; apps/apps_gallery/perf look load-timing; data is flaky;
+debug is a harness expectation bug. Re-run each suite alone (`--only <name>
+--bisect`) before changing code.
+
 ### V12 addendum (COM3 boot behaviour, 2026-12-10)
 
 The USB-Serial-JTAG DTR/RTS release order decides whether the chip boots:
