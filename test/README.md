@@ -8,7 +8,7 @@ the Unity framework (included in ESP-IDF) and run in two places:
   (`test/host/`, ESP-IDF `linux` target, 393 cases). See `harness.md` 2.2 and
   section "Host suite" below.
 
-Last recorded hardware baseline (v1.4.3): **699 tests, 0 failures, 2 ignored**
+Last recorded hardware baseline (v1.7.0, 2026-12-10, COM3 + COM6): **862 tests, 0 failures, 2 ignored**
 on COM3 and COM6 (before the new trap/native-payload cases). The host lane has
 **393 generated cases** awaiting its next green run; the previously recorded
 285/285 run predates the interpreter-in-host expansion. The current static

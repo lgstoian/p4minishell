@@ -424,6 +424,8 @@ Release is ready when **all** boxes below are true:
       --update` then `python tools/screenshot_gate.py` still needs a completed
       pass (code fix landed, one 11-frame run observed). The browser dashboard
       shot comes from `s20_website`.
+- [ ] Screenshot set reviewed and **signed off by the project owner** - do not
+      publish (tag, `gh release create/upload`) before that sign-off.
 - [ ] `p4test` full sweep + `regression.py` + `boot_regression` green on both boards.
 - [ ] F27 is closed (three consecutive clean full sweeps on both boards plus
       the dogfood soak recorded in [`bugs.md`](bugs.md)) and the genuinely
