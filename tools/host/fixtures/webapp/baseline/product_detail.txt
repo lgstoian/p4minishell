@@ -32,8 +32,8 @@ tui.dump cols=80 from=1 to=25
 014@1-80:16
 015|│ Price: 80 credits  |  in stock                                               │
 015@1-80:14
-016|Order nowCompare
-016@1-16:11 17-80:16
+016|Order now Compare
+016@1-9:11 10-10:7 11-17:11 18-80:16
 017|[ OK ]
 017@1-6:7 7-80:16
 018|│ STATUS Available | offline catalogue                                         │

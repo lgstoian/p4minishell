@@ -28,7 +28,7 @@ tui.dump cols=80 from=1 to=25
 013|Numeric $ B clamped ? and remapped EUR
 013@1-36:1 37-80:7
 014|[ Event ]
-014@1-80:7
+014@1-9:7 10-10:16 11-80:7
 015|
 015@1-80:7
 016|

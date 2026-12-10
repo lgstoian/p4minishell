@@ -13,14 +13,14 @@ tui.dump cols=80 from=1 to=25
 005@1-80:14
 006|User:[ada]
 006@1-10:7 11-80:16
-007|[hidden][x]remember
-007@1-19:7 20-80:16
+007|[hidden] [x] remember
+007@1-21:7 22-80:16
 008|│ └──────────────────────────────────────────────────────────────────────────┘ │
 008@1-80:14
 009|
 009@1-80:16
-010|[ Sign in ]Reset password
-010@1-11:7 12-25:11 26-80:16
+010|[ Sign in ] Reset password
+010@1-12:7 13-26:11 27-80:16
 011|│ RESULT: NOT SIGNED IN YET                                                    │
 011@1-80:14
 012|│ STATUS Secure | offline | no network                                         │

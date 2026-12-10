@@ -602,7 +602,9 @@ static dom_node_t *parse_element(const char **p, int depth,
         return node;
     }
     while (**p) {
-        skip_whitespace(p);
+        /* White space is NOT skipped here: it belongs to the text run so the
+         * collapse below can keep one separator between inline elements
+         * ("<b>ESP32</b> by <a>..</a>"). Skipping it glued them together. */
         if (**p == '<' && *(*p + 1) == '/') {
             const char *close = *p + 2;
             char close_tag[32] = {0};
@@ -652,18 +654,42 @@ static dom_node_t *parse_element(const char **p, int depth,
             while (*end != '\0' && *end != '<') {
                 end++;
             }
-            while (start < end && isspace((unsigned char)*start)) {
-                start++;
-            }
-            while (end > start && isspace((unsigned char)end[-1])) {
-                end--;
-            }
             if (end > start) {
                 dom_node_t *text_node = dom_node_new_in(arena, DOM_NODE_TEXT);
                 if (text_node) {
+                    const char *trimmed = start;
+                    const char *trimmed_end = end;
+                    bool lead = false;
+                    bool trail = false;
+                    size_t pos = 0;
+
                     (*node_count)++;
-                    dom_decode_entities(start, (size_t)(end - start),
-                                        text_node->text, sizeof(text_node->text));
+                    /* Trim the run like before (interior spacing - the DOS
+                     * presentation pages rely on it - is preserved exactly),
+                     * but keep ONE separator cell at each trimmed edge: a run
+                     * between inline elements must not glue them together
+                     * ("<b>ESP32</b> by <a>Espressif</a>" was "ESP32by").
+                     * The renderer drops a leading space at a line start, so
+                     * pretty-printed indentation still does not indent text. */
+                    while (trimmed < trimmed_end && isspace((unsigned char)*trimmed)) {
+                        lead = true;
+                        trimmed++;
+                    }
+                    while (trimmed_end > trimmed && isspace((unsigned char)trimmed_end[-1])) {
+                        trail = true;
+                        trimmed_end--;
+                    }
+                    if (lead) {
+                        text_node->text[pos++] = ' ';
+                    }
+                    dom_decode_entities(trimmed, (size_t)(trimmed_end - trimmed),
+                                        text_node->text + pos, sizeof(text_node->text) - pos);
+                    pos += strlen(text_node->text + pos);
+                    if (trail && pos > 0 && text_node->text[pos - 1] != ' ' &&
+                        pos + 1 < sizeof(text_node->text)) {
+                        text_node->text[pos++] = ' ';
+                    }
+                    text_node->text[pos] = '\0';
                     dom_node_append_child(node, text_node);
                 }
             }

@@ -19,11 +19,11 @@ tui.dump cols=80 from=1 to=25
 008|│ └──────────────────────────────────────────────────────────────────────────┘ │
 008@1-80:14
 009|[diagram unavailable]
-009@1-21:7 22-80:16
+009@1-22:7 23-80:16
 010|│ API: parse / cascade / render tree (one pass)                                │
 010@1-80:14
-011|API referenceIndex
-011@1-18:11 19-80:16
+011|API reference Index
+011@1-13:11 14-14:7 15-19:11 20-80:16
 012|[ OK ]
 012@1-6:7 7-80:16
 013|│ STATUS Documented | revision 2 | offline                                     │

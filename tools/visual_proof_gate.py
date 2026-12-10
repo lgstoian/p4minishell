@@ -89,20 +89,20 @@ DUP_L1 = 8                    # same 24x24 signature grid as gallery_audit
 # this block; --check refuses a missing or changed entry. Keeping the table in
 # this one file means --update does not write outside the gate's own scope.
 COMMITTED_SIGNATURES: Dict[str, str] = {
-    "article.png": "2b2995be6076657b75acae1dfb7ff9846631d4506816692dcf5047d2da20546f",
-    "blog_thread.png": "e415ba695c86ca8ba4c0bb7e0cd1f16532b22567bd44e6cae5659a00ef1d0b86",
-    "dashboard.png": "31ff117e5e1a64ccd0ea3a3c64e1ecd9cb23a72d46af8ce488d6748da511be8d",
-    "docs_article.png": "8e804b4e2f6ab0217104c31011f93676dafeb24df2f17a205f3b992386de55c4",
-    "form.png": "2553a5d7818245f7ccbc5e86848e7f0cb73d8132f0a4f2bf3a87e09b1232f1ec",
-    "login_form.png": "29562a118239d7fd78cdb3f61182ca05eb2fc2967fb179bfdcc45e8c370609f7",
-    "news_list.png": "eaa175299ff14dbd1225a9413dbe858363c284c27a906f5199e6eb72af2cc06c",
+    "article.png": "980dc9f19e0d28e3807533ac0e8c97d5bdb3304783be56918cbcacd20ba5b4e4",
+    "blog_thread.png": "e712708cead0b28b48bdf704759735d5d81d08445a6095983c9b6ef32d7b8974",
+    "dashboard.png": "ab9dc6a4db615d26bb39b7d36487b0bff10c5bf4e8c75d430f40e9f38109923a",
+    "docs_article.png": "859adedf93e4d4391332e80dd5dc815ce9592dcbbcea4c8643b68346255f7c6e",
+    "form.png": "a69e3dcb414d6c4055f9fe9836638f2e31ab975e9fc13124a4258ea0f27717b6",
+    "login_form.png": "1d952d5e4a565a9757da0f95cdded114ca30db95031398cef700ce5d087f9472",
+    "news_list.png": "4211ca6b6247ef973df4b6466a980e22abef8787f5caa6c407b3f5d0067c0b68",
     "portal.png": "e7a528c83def027d1c34fdf0e234ae9f7a9f0e768a6eca99ca83966ffe260d66",
-    "product_detail.png": "309321e82643ffec13a746ecf109d51b3c5af554d12a6c19bc978c51503c3fbc",
-    "search_results.png": "8365dd7fa0f70c111f6769e354d24646510f96ac2e5bda9c04a193d736c8734f",
-    "status_dashboard.png": "bec77cfa8d9cac224dca451c96b6b32ee7e4be88ce9d5368313c1102123720cc",
+    "product_detail.png": "c1aa0aafe9798536d7399dc5c0e6ff671ab8ec8644afbe2ee36c2895ad15499a",
+    "search_results.png": "ebb09c2ec16bc011c276f27af9abe8bc9adca5229d5b6d15f0657de50edd879e",
+    "status_dashboard.png": "03fbfc2e3888f3e1def4b40002a6b8f8792c1bb68208c664ed30a727a1f62872",
     "web-features.png": "d8172be52d46c61bcac67bf8b4da8947bd6d8948648ba3d88ca8b7ab35cf2e6d",
     "webapp-forms.png": "b9cfcecc628df02cbb0724f8b31afdaa0bd8db87ef1014c1887d518ee66b3d54",
-    "wiki_esp32.png": "d0d18808bfbe97d07c7c4d2d07edf823222aaf06412907eea9a6343a9596e61a",
+    "wiki_esp32.png": "54fa4ce52c2d2e506489970b4993c11d840bed51c4688b25c01a0aaadfcb824f",
 }
 
 

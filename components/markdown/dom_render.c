@@ -489,7 +489,13 @@ static void emit_text(render_ctx_t *c, const char *text, const style_t *st)
             continue;
         }
         if (*p == ' ' || *p == '\t') {
-            if (c->col <= c->ops->cols) emit_utf8(c, " ", 1, st);
+            /* HTML collapses white space, and a space at the start of a line
+             * is not displayed: the parser keeps run-edge spaces so inline
+             * elements stay separated, and this drops the ones that land at a
+             * line start (or after a wrap). */
+            if (c->col > c->indent + 1 && c->col <= c->ops->cols) {
+                emit_utf8(c, " ", 1, st);
+            }
             p++;
             continue;
         }

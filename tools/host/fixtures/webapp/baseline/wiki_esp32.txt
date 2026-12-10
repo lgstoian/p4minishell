@@ -5,14 +5,14 @@ webapp.render.begin fixture=wiki_esp32.html cols=80 rows=25
 tui.dump cols=80 from=1 to=25
 001|
 001@1-80:16
-002|ESP32byEspressif Systems-
-002@1-7:7 8-24:11 25-26:7 27-80:16
+002|ESP32 by Espressif Systems -
+002@1-9:7 10-26:11 27-29:7 30-80:16
 003|240 MHz dual-core, Wi-Fi and Bluetooth on one die.
 003@1-50:7 51-80:16
 004|
 004@1-80:16
-005|Guide:official ESP-IDF page- modules,
-005@1-6:7 7-27:11 28-38:7 39-80:16
+005|Guide: official ESP-IDF page - modules,
+005@1-7:7 8-28:11 29-40:7 41-80:16
 006|toolchains and bindings.
 006@1-24:7 25-80:16
 007|+--------------------------------+
@@ -31,12 +31,12 @@ tui.dump cols=80 from=1 to=25
 013@1-5:14 6-80:16
 014|
 014@1-80:16
-015|ESP32is a family of low-cost, energy-efficient microcontrollers that
-015@1-69:7 70-80:16
-016|support both Wi-Fi and Bluetooth. The chips are designed byEspressif Systemsand
-016@1-59:7 60-76:11 77-80:7
-017|combine a
-017@1-10:7 11-80:16
+015|ESP32 is a family of low-cost, energy-efficient microcontrollers that
+015@1-70:7 71-80:16
+016|support both Wi-Fi and Bluetooth. The chips are designed by Espressif Systems
+016@1-60:7 61-77:11 78-78:7 79-80:16
+017|and combine a
+017@1-14:7 15-80:16
 018|Tensilica Xtensa or RISC-V processor with wireless radios, SRAM and peripheral
 018@1-79:7 80-80:16
 019|controllers on one die.

@@ -57,23 +57,22 @@ BASELINE = FIXTURES / "baseline"
 
 
 def default_renderer():
-    """Find the host renderer ELF in any local build dir (no hardcoded path).
+    """Find the NEWEST host renderer ELF in any local build dir.
 
-    The POSIX host target builds under ``test/host/build*`` on Linux/WSL and
-    may be staged under ``tools/host/build*`` by host tools. The first existing
-    ELF wins; ``--renderer`` still overrides it.
+    Several tracks (and agents) leave ``build*`` directories behind, each with
+    its own ELF. Preferring a fixed "canonical" path meant a stale renderer
+    could silently satisfy the gate after a source change (V11), so the newest
+    by mtime wins - it is the one built from the current source. ``--renderer``
+    still overrides.
     """
-    # Prefer the canonical WSL host lane: other agents can leave ad-hoc
-    # build-* directories with an older ELF behind. A stale renderer that
-    # predates a feature probe must never silently satisfy the gate.
     canonical = ROOT / "test" / "host" / "build-wsl" / "host_webapp_render.elf"
-    if canonical.is_file():
-        return canonical
+    candidates = [canonical]
     for parent in (ROOT / "test" / "host", TOOLS / "host"):
-        for elf in sorted(parent.glob("build*/host_webapp_render.elf")):
-            if elf.is_file():
-                return elf
-    return canonical
+        candidates.extend(sorted(parent.glob("build*/host_webapp_render.elf")))
+    existing = [path for path in candidates if path.is_file()]
+    if not existing:
+        return canonical
+    return max(existing, key=lambda path: path.stat().st_mtime)
 
 
 BASELINE_TAG = "webapp-baseline-v1"

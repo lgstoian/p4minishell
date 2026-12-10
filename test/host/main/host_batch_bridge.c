@@ -216,10 +216,18 @@ void shell_app_mode_exit(void)
     /* No shell input widgets / full-screen surface to restore. */
 }
 
+static bool s_batch_active;
+
 void shell_set_batch_active(bool active)
 {
-    (void)active;
-    /* The host has no interactive confirmation gate to drive from this flag. */
+    /* Mirrors the firmware flag: batch.c suppresses the interactive `set`
+     * echo while a batch file runs, so the host lane needs the real state. */
+    s_batch_active = active;
+}
+
+bool shell_is_batch_active(void)
+{
+    return s_batch_active;
 }
 
 /* ========================================================================
