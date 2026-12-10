@@ -763,9 +763,9 @@ def run_boards(board_tokens: List[str], mods, quick: bool = False,
 
     # -- slow-check against the committed baseline -------------------------
     per_board = {
-        label: _duration_map([r for r, _f, s in
+        label: _duration_map([res for _name, res, _f, s in
                               by_board.get(label, (None, [], []))[1]
-                              if not s and not _is_skip(r)])
+                              if not s and not _is_skip(res)])
         for label, _port in resolved
     }
     slow = _slow_entries(per_board, baseline)
@@ -780,7 +780,7 @@ def run_boards(board_tokens: List[str], mods, quick: bool = False,
         for label, _port in resolved:
             entry = by_board.get(label) or (None, [], [])
             payload.append({"board": label,
-                            "results": [r for r, _f, s in entry[1]]})
+                            "results": [res for _name, res, _f, _s in entry[1]]})
         _write_json(json_path, payload)
     return (1 if failed else 0, report)
 
