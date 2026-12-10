@@ -114,7 +114,8 @@ static int pim_get_db(const char *name)
     pim_doc_free(&doc);
     if (stream_ok) {
         uint32_t ms = (uint32_t)((esp_timer_get_time() - start_us) / 1000);
-        shell_uart_console_write_text("\n" P4_CONFIG_SERIAL_TX_DONE_MARKER "\n");
+        shell_uart_console_write_protocol_text(
+            "\n" P4_CONFIG_SERIAL_TX_DONE_MARKER "\n");
         shell_uart_console_rx_end();
         shell_print_ok("pim: streamed %d contact(s) from %s in %u ms",
                        rows, name, ms);
@@ -173,7 +174,9 @@ static int pim_get_alarms(void)
     pim_doc_free(&doc);
     if (stream_ok) {
         uint32_t ms = (uint32_t)((esp_timer_get_time() - start_us) / 1000);
-        shell_uart_console_write_text("\n" P4_CONFIG_SERIAL_TX_DONE_MARKER "\n");
+        /* Written before rx_end by design; bypasses the V13 frame gate. */
+        shell_uart_console_write_protocol_text(
+            "\n" P4_CONFIG_SERIAL_TX_DONE_MARKER "\n");
         shell_uart_console_rx_end();
         shell_print_ok("pim: streamed %d event(s) in %u ms", rows, ms);
         return 0;
@@ -224,8 +227,11 @@ static int pim_put_stream(unsigned long size, bool verify_crc,
     start_us = esp_timer_get_time();
     shell_uart_console_rx_begin();
 
-    /* Ready marker: the host now streams `size` raw bytes, ACK-paced. */
-    shell_uart_console_write_text("\n" P4_CONFIG_SERIAL_RX_READY_MARKER "\n");
+    /* Ready marker: the host now streams `size` raw bytes, ACK-paced. It is
+     * written inside the suspended window by design (above), so it must use
+     * the protocol writer that bypasses the V13 frame-ownership gate. */
+    shell_uart_console_write_protocol_text(
+        "\n" P4_CONFIG_SERIAL_RX_READY_MARKER "\n");
 
     ok = serial_xfer_receive_pump(file, size, verify_crc, "pim", &cumulative);
 
@@ -264,7 +270,7 @@ static int pim_put_stream(unsigned long size, bool verify_crc,
         shell_print_error("pim: cannot parse transfer");
         return 1;
     }
-    shell_uart_console_write_text(P4_CONFIG_SERIAL_RX_DONE_MARKER "\n");
+    shell_uart_console_write_protocol_text(P4_CONFIG_SERIAL_RX_DONE_MARKER "\n");
     {
         uint32_t ms = (uint32_t)((esp_timer_get_time() - start_us) / 1000);
         uint32_t rate = ms > 0 ? (uint32_t)((size * 1000u) / ms) : 0u;

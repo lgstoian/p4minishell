@@ -262,7 +262,10 @@ static bool s_uart_console_running;
 static TaskHandle_t s_uart_console_task_handle;
 /* Nesting depth of shell_uart_console_rx_begin()/rx_end(): while non-zero the
  * console's raw byte stream belongs to a binary transfer and nothing else may
- * write to it (the TUI serial mirror checks this). */
+ * write to it. BOTH mirrors honour the gate: the TUI serial mirror
+ * (tui_mirror_rows()) checks it before emitting rows, and the transcript /
+ * prompt path drops the text inside shell_uart_console_write_text() under
+ * s_uart_console_lock. */
 static volatile int s_console_rx_suspended;
 /* Timestamp (us) of the first "disconnected" observation in the current streak;
  * 0 while the SOF monitor reports connected. Used to tolerate transient false
@@ -3558,7 +3561,20 @@ static void shell_uart_mirror_write(const char *text, size_t len)
 }
 #endif /* CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG */
 
-void shell_uart_console_write_text(const char *text)
+/* Common body of the two UART console text writers.
+ *
+ * @p gate_on_frame selects the V13 frame-ownership behaviour: ordinary text
+ * (transcript mirror, prompts, any task's appends) is DROPPED while a framed
+ * binary transfer owns the console byte stream (between
+ * shell_uart_console_rx_begin()/rx_end()), exactly like the TUI mirror's gate
+ * in tui_mirror_rows(). The check sits under the lock so a mirror write that
+ * was already pending when the transfer began cannot slip in between the
+ * frame writer's chunks. The framed-transfer PROTOCOL markers (RX_READY /
+ * TX_DONE, written inside the suspended window by design so the host sees the
+ * boundary before the console resumes reading input) pass
+ * gate_on_frame=false. (bugs.md V13) */
+static void shell_uart_console_write_text_impl(const char *text,
+                                               bool gate_on_frame)
 {
     if (text == NULL || text[0] == '\0') {
         return;
@@ -3587,6 +3603,13 @@ void shell_uart_console_write_text(const char *text)
         xSemaphoreTake(s_uart_console_lock, portMAX_DELAY);
     }
 
+    if (gate_on_frame && shell_uart_console_rx_is_suspended()) {
+        if (s_uart_console_lock != NULL) {
+            xSemaphoreGive(s_uart_console_lock);
+        }
+        return;
+    }
+
 #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
     if (s_uart_mirror_ready && usb_serial_jtag_is_driver_installed()) {
         shell_uart_mirror_write(text, strlen(text));
@@ -3600,6 +3623,16 @@ void shell_uart_console_write_text(const char *text)
     if (s_uart_console_lock != NULL) {
         xSemaphoreGive(s_uart_console_lock);
     }
+}
+
+void shell_uart_console_write_text(const char *text)
+{
+    shell_uart_console_write_text_impl(text, true);
+}
+
+void shell_uart_console_write_protocol_text(const char *text)
+{
+    shell_uart_console_write_text_impl(text, false);
 }
 
 bool shell_uart_console_rx_is_suspended(void)
