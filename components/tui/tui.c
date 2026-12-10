@@ -1069,6 +1069,10 @@ void tui_refresh_fonts(void)
     lvgl_port_unlock();
 }
 
+/* Serial-mirror alternate screen (defined with the mirror below): enters while
+ * a fullscreen app owns the screen so the transcript cannot paint over it. */
+static void tui_mirror_altscreen_set(bool enter);
+
 void tui_deinit(void)
 {
     if (!s_active) return;
@@ -1107,6 +1111,9 @@ void tui_deinit(void)
     s_press_acc = 0;
     s_ignore_scroll = true;
     lvgl_port_unlock();
+    /* An app can exit without restoring fullscreen: never leave the serial
+     * terminal on the mirror's alternate screen. */
+    tui_mirror_altscreen_set(false);
     if (s_cells) {
         heap_caps_free(s_cells);
         s_cells = NULL;
@@ -1855,15 +1862,46 @@ void tui_alt_leave(void)
  * mirror stays silent while a binary transfer owns the stream.
  */
 static bool s_serial_mirror = (P4_CONFIG_TUI_SERIAL_MIRROR != 0);
+/* True while the serial console is on the terminal's alternate screen. A
+ * fullscreen app owns the screen, so the ordinary transcript (batch `set`
+ * echoes, app markers, other tasks' logs) must not paint over the mirrored
+ * frame; it accumulates on the main screen and reappears on exit, matching the
+ * display where the transcript sits behind the app. */
+static bool s_mirror_altscreen;
+/* One-shot: the next mirror pass repaints every row (the alternate screen
+ * starts blank after entering it). */
+static bool s_mirror_repaint_all;
+
+static void tui_mirror_altscreen_set(bool enter)
+{
+    if (enter) {
+        if (s_serial_mirror && !s_mirror_altscreen) {
+            shell_uart_console_write_text("\x1b[?1049h\x1b[H");
+            s_mirror_altscreen = true;
+        }
+    } else if (s_mirror_altscreen) {
+        shell_uart_console_write_text("\x1b[?1049l");
+        s_mirror_altscreen = false;
+    }
+}
 
 void tui_set_serial_mirror(bool enabled)
 {
     if (enabled && !s_serial_mirror) {
-        /* Start from a known screen so stale terminal content cannot mix with
-         * the mirrored grid. */
-        shell_uart_console_write_text("\x1b[2J\x1b[H");
+        s_serial_mirror = true;
+        if (tui_is_fullscreen()) {
+            /* The app already owns the screen: join it on the alternate
+             * screen instead of clearing the transcript away. */
+            tui_mirror_altscreen_set(true);
+        } else {
+            /* Start from a known screen so stale terminal content cannot mix
+             * with the mirrored grid. */
+            shell_uart_console_write_text("\x1b[2J\x1b[H");
+        }
+    } else if (!enabled) {
+        tui_mirror_altscreen_set(false);
+        s_serial_mirror = false;
     }
-    s_serial_mirror = enabled;
 }
 
 bool tui_get_serial_mirror(void)
@@ -1876,17 +1914,21 @@ static void tui_mirror_rows(const tui_dirty_t *dirty)
     size_t cap;
     char *line;
 
-    if (dirty == NULL || !dirty->any || !s_serial_mirror ||
-        shell_uart_console_rx_is_suspended()) {
+    if (!s_serial_mirror || shell_uart_console_rx_is_suspended() ||
+        dirty == NULL || (!dirty->any && !s_mirror_repaint_all)) {
         return;
     }
+    bool repaint_all = s_mirror_repaint_all;
+
+    s_mirror_repaint_all = false;
     /* Worst case per cell: two 19-byte true-colour SGRs + a 3-byte glyph. */
     cap = (size_t)s_cols * 48u + 64u;
     line = p4heap_alloc_psram(cap);
     if (line == NULL) {
         return;
     }
-    for (int row = dirty->min_row; row <= dirty->max_row && row <= s_rows; row++) {
+    for (int row = (repaint_all ? 1 : dirty->min_row);
+         row <= (repaint_all ? s_rows : dirty->max_row) && row <= s_rows; row++) {
         size_t pos = 0;
         int last_fg = -1;
         int last_bg = -1;
@@ -2149,6 +2191,10 @@ void tui_enter_fullscreen(void)
     }
     windows_refresh_tui_surface();
     lvgl_port_unlock();
+    /* The alternate screen starts blank, so the next flush must repaint every
+     * row, not just the dirty ones. */
+    s_mirror_repaint_all = true;
+    tui_mirror_altscreen_set(true);
     tui_flush();
 }
 
@@ -2158,6 +2204,9 @@ void tui_exit_fullscreen(void)
     windows_set_fullscreen(false);
     lvgl_port_unlock();
     if (s_active) tui_flush();
+    /* Restore the transcript screen only after the last mirrored frame: the
+     * final flush must not land on the user's scrollback. */
+    tui_mirror_altscreen_set(false);
 }
 
 bool tui_is_fullscreen(void)

@@ -1622,10 +1622,16 @@ void shell_command_set(int argc, char **argv)
         }
     }
 
-    if (equals[0] == '\0') {
-        shell_print_ok("Cleared %s", assignment);
-    } else {
-        shell_transcript_appendf_ansi(SH_LBL "%s" SH_RST "=" SH_VAL "%s" SH_RST "\n", assignment, equals);
+    /* DOS is silent for an assignment. The interactive prompt still shows
+     * the result, but a batch file must not: every app's redraw loop does a
+     * dozen `set NAME=...` writes, and echoing each one into the transcript
+     * shreds the TUI serial mirror (the display keeps them behind the app). */
+    if (!shell_is_batch_active()) {
+        if (equals[0] == '\0') {
+            shell_print_ok("Cleared %s", assignment);
+        } else {
+            shell_transcript_appendf_ansi(SH_LBL "%s" SH_RST "=" SH_VAL "%s" SH_RST "\n", assignment, equals);
+        }
     }
     free(assignment);
 }
