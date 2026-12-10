@@ -655,6 +655,16 @@ renderer/app bugs; apps/apps_gallery/perf look load-timing; data is flaky;
 debug is a harness expectation bug. Re-run each suite alone (`--only <name>
 --bisect`) before changing code.
 
+**2026-12-10 update:** the wikipedia text-joining bug was root-caused and fixed
+(the HTML tokenizer trimmed every text run, gluing inline elements together;
+it now trims only run edges and keeps one separator). The host webapp/browser
+baselines and the DOS proof PNGs were regenerated from the real renderer and
+re-signed, and the host renderer discovery now prefers the newest ELF (closing
+V11's stale-ELF gap). After reflashing: COM6 `wikipedia` H1 passes (13/14), COM3
+still fails only the H1 check - its 80x25 dump does not contain the H1 row
+(viewport-height dependent), which needs its own look. The `live Wikipedia leg`
+check needs `P4_WIFI_LIVE=1` and a live network.
+
 ### V12 addendum (COM3 boot behaviour, 2026-12-10)
 
 The USB-Serial-JTAG DTR/RTS release order decides whether the chip boots:
