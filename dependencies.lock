@@ -272,7 +272,7 @@ dependencies:
       require: private
       version: '>=5.3'
     source:
-      registry_url: https://components.espressif.com
+      registry_url: https://components.espressif.com/
       type: service
     version: 1.0.0
   espressif/esp_serial_slave_link:
@@ -540,6 +540,7 @@ direct_dependencies:
 - espressif/esp_lcd_touch_gt911
 - espressif/esp_lcd_touch_st7123
 - espressif/esp_lvgl_port
+- espressif/esp_sccb_intf
 - espressif/esp_video
 - espressif/esp_wifi_remote
 - espressif/expat
@@ -551,6 +552,6 @@ direct_dependencies:
 - espressif/zlib
 - idf
 - lvgl/lvgl
-manifest_hash: 1d52c4c92514ab85e19965fd945535e63453c9bd91c1fe525881b6131aa9ce50
+manifest_hash: 25481ed03860d5c9922b2e70059dc228839db049e717c2ac187f3931c74da26a
 target: esp32p4
 version: 2.0.0

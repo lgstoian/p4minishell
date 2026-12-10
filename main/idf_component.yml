@@ -28,6 +28,16 @@ dependencies:
     version: "1.4.1"
     rules:
       - if: "target in [esp32p4]"
+  # Transitive dependency of espressif/esp_cam_sensor (the camera SCCB bus);
+  # declared and pinned like esp_h264 above. Its open >=0.5 range let a clean
+  # resolve silently upgrade it (1.0.0 -> 1.1.0) during the 2026-12-10 release
+  # churn, which would make a fresh checkout build a different camera driver
+  # than the hardware-validated one. Lift the pin ONLY after an on-board
+  # camera/SCCB verification pass on the 1.1.0 binaries.
+  espressif/esp_sccb_intf:
+    version: "1.0.0"
+    rules:
+      - if: "target in [esp32p4]"
   # Tab5 BSP display/touch/IO-expander dependencies. They are only linked when
   # the m5stack_tab5 board_bsp is selected, but the component manager resolves
   # them for every P4 build so switching -DP4_BOARD= does not require a manual
