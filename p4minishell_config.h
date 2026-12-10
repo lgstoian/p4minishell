@@ -279,6 +279,24 @@
  *  and trip the task watchdog. */
 #define P4_CONFIG_EDITOR_RENDER_ROWS         256
 
+/** Work budget per chunked-rebuild timer fire, in milliseconds of row
+ *  processing. With wrap on (the non-windowed case) a very large document
+ *  cannot be rendered in one synchronous pass without starving IDLE1 and
+ *  tripping the task watchdog (bugs.md V8), so the pass is split across
+ *  timer fires that render at most this much per slice and then return. */
+#define P4_CONFIG_EDITOR_REBUILD_BUDGET_MS   10
+
+/** Period of the persistent chunked-rebuild LVGL timer (ms). The timer is
+ *  created lazily on the first chunked rebuild and paused while idle, so
+ *  opening/closing sessions never mutates LVGL's timer list (F53). */
+#define P4_CONFIG_EDITOR_REBUILD_TICK_MS     15
+
+/** Above this row count, a non-windowed (wrap-on) rebuild goes through the
+ *  chunked pass instead of one synchronous full render. Wrap-off documents
+ *  keep the windowed virtualization (P4_CONFIG_EDITOR_RENDER_ROWS) and small
+ *  documents keep the synchronous path. */
+#define P4_CONFIG_EDITOR_CHUNK_ROWS          512
+
 /** Tab stop width (columns) used by the `edit` editor. */
 #define P4_CONFIG_EDITOR_TAB_WIDTH           4
 

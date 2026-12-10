@@ -45,6 +45,11 @@
 /* Bounce buffer size for SD/FATFS transfers. */
 #define EDITOR_SD_CHUNK_BYTES 4096
 
+/* Bounded retries when queueing a serial line onto the LVGL task (the first
+ * attempt plus this many delays; a chunked rebuild slice can hold the port
+ * lock for one budget window). */
+#define EDITOR_SERIAL_LINE_ATTEMPTS 8
+
 /**
  * Allocate a small internal, DMA-capable buffer for FATFS/SD I/O. The
  * document lives in PSRAM, and on this P4 build PSRAM is not
@@ -1364,9 +1369,29 @@ static bool editor_surface_handle_serial_line(void *ctx, const char *line)
     }
     sl_ctx->session = mctx->session;
 
-    if (editor_async_call(editor_serial_line_cb, sl_ctx) != LV_RESULT_OK) {
-        free(sl_ctx->line);
-        free(sl_ctx);
+    /* The LVGL task holds the port lock while a chunked rebuild slice runs
+     * (at most P4_CONFIG_EDITOR_REBUILD_BUDGET_MS per fire, one fire every
+     * P4_CONFIG_EDITOR_REBUILD_TICK_MS), so a single 0-timeout attempt can
+     * land exactly on a slice and lose the line. Retry briefly: the next
+     * slice gap arrives within ~15 ms, so a line is queued long before the
+     * attempts run out (bugs.md V8). The last failure still drops the line
+     * rather than misrouting it to the shell. */
+    {
+        bool queued = false;
+        unsigned attempt;
+        for (attempt = 0; attempt < EDITOR_SERIAL_LINE_ATTEMPTS; attempt++) {
+            if (attempt > 0) {
+                vTaskDelay(pdMS_TO_TICKS(25));
+            }
+            if (editor_async_call(editor_serial_line_cb, sl_ctx)) {
+                queued = true;
+                break;
+            }
+        }
+        if (!queued) {
+            free(sl_ctx->line);
+            free(sl_ctx);
+        }
     }
     return true;
 }

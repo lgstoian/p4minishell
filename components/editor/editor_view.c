@@ -114,6 +114,8 @@ static struct {
      * or cursor jump shifts the window. */
     size_t render_first;
     bool render_busy;           /* Reentrancy guard for the scroll handler */
+    bool batch_undo_marked;     /* First in-batch edit already took the one
+                                 * undo snapshot of this coalesced batch */
     size_t rebuild_batch;       /* >0: suppress per-key rebuilds (a serial line
                                  * inserts a whole run of characters; rebuilding
                                  * per character starved IDLE and tripped the
@@ -158,6 +160,7 @@ static struct {
     .width_count = 0,
     .render_first = 0,
     .render_busy = false,
+    .batch_undo_marked = false,
     .rebuild_batch = 0,
     .vga_strip = NULL,
     .vga_active = false,
@@ -165,6 +168,7 @@ static struct {
 
 /* Forward declarations (mutual recursion between rendering and editing). */
 static void editor_rebuild(void);
+static void editor_rebuild_sync(void);
 static void editor_render_spans(void);
 static void editor_update_cursor(void);
 static void editor_update_current_line(void);
@@ -1027,8 +1031,256 @@ static void editor_render_spans(void)
     }
 }
 
-/** Rebuild the whole editor content (spans, selection, cursor). */
-static void editor_rebuild(void)
+/* ========================================================================
+ * CHUNKED REBUILD (wrap on, very large documents)
+ * ========================================================================
+ * With wrap on the virtualization window is inactive by design (wrapping
+ * changes the visual row pitch), so editor_rebuild renders EVERY row of the
+ * document in one synchronous pass. For a large document (the bugs.md V8
+ * repro was 14,215 rows / 858 KB) that is multi-seconds of unscheduled work
+ * on the LVGL task: IDLE1 starves and the task watchdog fires. The chunked
+ * pass splits that work across the persistent LVGL timer below: every fire
+ * renders at most P4_CONFIG_EDITOR_REBUILD_BUDGET_MS of rows and returns,
+ * so the LVGL task sleeps between slices and IDLE1 runs. The per-row
+ * wrap-chunk cache is built incrementally in the same slices and installed
+ * when the pass completes; while the pass runs the wrap mappings use their
+ * existing on-the-fly fallback (the cache is published only once complete).
+ * The synchronous path stays byte-identical for wrap-off (windowed)
+ * documents and small documents.
+ */
+
+/* Chunked-pass state (see the section comment above). */
+static lv_timer_t *s_rebuild_timer = NULL;  /* Slice pump, paused when idle */
+static bool s_chunk_active = false;         /* A pass is in progress */
+static bool s_chunk_pending = false;        /* Doc changed mid-pass: restart */
+static editor_doc_t *s_chunk_doc = NULL;    /* Document snapshot of the pass */
+static size_t s_chunk_count = 0;            /* Line count snapshot */
+static size_t s_chunk_row = 0;              /* Next row to process */
+static size_t s_chunk_last = 0;             /* Rows in the pass */
+static size_t *s_chunk_wrap = NULL;         /* Per-row chunk counts in build */
+static size_t s_chunk_wrap_rows = 0;        /* Chunk counts computed so far */
+static lv_coord_t s_chunk_wrap_px = 0;      /* Wrap width snapshot */
+static bool s_chunk_status_fresh = false;   /* A status message was painted
+                                             * mid-pass: the finalize tail must
+                                             * not repaint the default status */
+
+/** True while a chunked pass is mid-flight. Overlay, touch-mapping and
+ *  visual-cursor consumers must wait for the finalize tail (which re-runs
+ *  them against the freshly installed wrap cache): until then the cache is
+ *  unpublished and their on-the-fly fallback walks every row from row 0 -
+ *  the exact multi-second stall this pass exists to avoid (bugs.md V8). */
+static bool editor_chunk_pass_running(void)
+{
+    return s_chunk_active;
+}
+
+/** Abort a running chunked pass and free its scratch state. The view is
+ *  closing (or lost its document), so nothing is rebuilt from here. */
+static void editor_chunk_pass_abort(void)
+{
+    if (s_rebuild_timer != NULL) {
+        lv_timer_pause(s_rebuild_timer);
+    }
+    s_chunk_active = false;
+    s_chunk_pending = false;
+    s_chunk_doc = NULL;
+    s_chunk_count = 0;
+    s_chunk_row = 0;
+    s_chunk_last = 0;
+    s_chunk_wrap_rows = 0;
+    s_chunk_wrap_px = 0;
+    s_chunk_status_fresh = false;
+    editor_mem_free(s_chunk_wrap);
+    s_chunk_wrap = NULL;
+    s_editor_view.render_busy = false;
+}
+
+/** Finalize a completed chunked pass with the same widget tail as the
+ *  synchronous editor_rebuild, so the on-screen result is identical. The
+ *  caller has already installed the wrap-chunk cache and cleared the pass
+ *  state. */
+static void editor_chunk_finish(void)
+{
+    editor_doc_t *doc = s_editor_view.doc;
+    size_t count;
+    lv_coord_t lh = editor_line_height();
+
+    if (s_editor_view.spans == NULL || doc == NULL) {
+        return;
+    }
+    count = editor_doc_line_count(doc);
+
+    /* Non-windowed layout: the spans cover the whole document at row 0 and
+     * the full-height spacer keeps the scroll range equal to the document. */
+    lv_obj_set_y(s_editor_view.spans, 0);
+    lv_obj_set_height(s_editor_view.spans, (lv_coord_t)(count * (size_t)lh));
+    if (s_editor_view.spacer != NULL) {
+        lv_obj_set_height(s_editor_view.spacer,
+                          (lv_coord_t)(count * (size_t)lh));
+    }
+    if (s_editor_view.sel_layer != NULL) {
+        lv_obj_set_size(s_editor_view.sel_layer,
+                        lv_obj_get_width(s_editor_view.surface),
+                        (lv_coord_t)(count * (size_t)lh));
+    }
+    if (s_editor_view.current_line != NULL) {
+        lv_obj_set_width(s_editor_view.current_line,
+                         lv_obj_get_width(s_editor_view.surface));
+    }
+    lv_obj_update_layout(s_editor_view.surface);
+    s_editor_view.render_busy = false;
+
+    editor_update_cursor();
+    editor_update_current_line();
+    editor_build_selection();
+    editor_ensure_cursor_visible();
+    if (s_chunk_status_fresh) {
+        /* A real status message was painted mid-pass (e.g. "wrap on",
+         * "spell on", "saved"); keep it instead of the default status. */
+        s_chunk_status_fresh = false;
+    } else {
+        editor_status_default();
+    }
+}
+
+/** One fire of the persistent rebuild pump: render rows for at most
+ *  P4_CONFIG_EDITOR_REBUILD_BUDGET_MS, then return so the LVGL task sleeps
+ *  between slices and IDLE1 runs (bugs.md V8). */
+static void editor_rebuild_tick_cb(lv_timer_t *timer)
+{
+    editor_doc_t *doc = s_editor_view.doc;
+    uint32_t start_ms = lv_tick_get();
+
+    (void)timer;
+    if (!s_chunk_active || s_editor_view.spans == NULL || doc == NULL) {
+        /* The view closed (or lost its document) under the pass. */
+        editor_chunk_pass_abort();
+        return;
+    }
+
+    /* The document changed shape or identity mid-pass, a rebuild was
+     * requested while slices ran, or the wrap width moved: restart from a
+     * fresh snapshot so no slice ever renders against stale state. */
+    if (doc != s_chunk_doc || s_chunk_pending ||
+        editor_doc_line_count(doc) != s_chunk_count ||
+        editor_wrap_px() != s_chunk_wrap_px) {
+        s_chunk_active = false;
+        if (s_rebuild_timer != NULL) {
+            lv_timer_pause(s_rebuild_timer);
+        }
+        editor_rebuild(); /* Re-routes: chunked restart or synchronous. */
+        return;
+    }
+
+    /* Slice loop: render one row plus its separator, record its wrap chunk
+     * count, and stop as soon as the budget is spent. At least one row
+     * always completes, so a pathological row costs at most one fire. */
+    while (s_chunk_row < s_chunk_last) {
+        editor_render_row(doc, s_chunk_row);
+        s_chunk_wrap[s_chunk_row] = editor_row_chunks(doc, s_chunk_row);
+        s_chunk_wrap_rows = s_chunk_row + 1;
+        s_chunk_row++;
+        if (s_chunk_row >= s_chunk_last) {
+            break; /* Last row: no trailing separator, same as the sync loop. */
+        }
+        editor_add_separator();
+        if (lv_tick_elaps(start_ms) >= P4_CONFIG_EDITOR_REBUILD_BUDGET_MS) {
+            return; /* The next fire continues this pass. */
+        }
+    }
+
+    /* Pass complete: publish the wrap cache built during the slices, then
+     * run the identical finalize tail (clears the pass state's own scratch
+     * copy so the cache ownership moves to the view). */
+    editor_mem_free(s_editor_view.wrap_counts);
+    s_editor_view.wrap_counts = s_chunk_wrap;
+    s_editor_view.wrap_count_rows = s_chunk_count;
+    s_editor_view.wrap_px_used = editor_wrap_px();
+    s_chunk_wrap = NULL;
+    s_chunk_wrap_rows = 0;
+    s_chunk_active = false;
+    s_chunk_pending = false;
+    if (s_rebuild_timer != NULL) {
+        lv_timer_pause(s_rebuild_timer);
+    }
+    editor_chunk_finish();
+}
+
+/** Begin a chunked rebuild of the current wrap-on document across several
+ *  timer slices (the document is too large for one synchronous pass). */
+static void editor_rebuild_start_chunked(void)
+{
+    editor_doc_t *doc = s_editor_view.doc;
+    size_t count;
+
+    if (s_editor_view.spans == NULL || doc == NULL) {
+        return;
+    }
+
+    /* Persistent pump: created lazily on the first chunked rebuild, paused
+     * while idle, never deleted inside lv_timer_exec (F53). */
+    if (s_rebuild_timer == NULL) {
+        s_rebuild_timer = lv_timer_create(editor_rebuild_tick_cb,
+                                          P4_CONFIG_EDITOR_REBUILD_TICK_MS,
+                                          NULL);
+    }
+    if (s_rebuild_timer == NULL) {
+        /* No pump available: the rebuild must never be lost, so take the
+         * slow synchronous path instead of stalling with stale spans. */
+        editor_rebuild_sync();
+        return;
+    }
+
+    count = editor_doc_line_count(doc);
+    s_chunk_doc = doc;
+    s_chunk_count = count;
+    s_chunk_row = 0;
+    s_chunk_last = count;
+    s_chunk_pending = false;
+    s_chunk_wrap_rows = 0;
+    s_chunk_wrap_px = editor_wrap_px();
+    s_chunk_status_fresh = false;
+
+    /* Tagged PSRAM scratch cache for the per-row chunk counts. */
+    editor_mem_free(s_chunk_wrap);
+    s_chunk_wrap = editor_mem_alloc(count * sizeof(size_t));
+    if (s_chunk_wrap == NULL) {
+        /* PSRAM exhausted: never lose the rebuild - synchronous full pass
+         * (its own wrap cache failure path keeps the mappings working). */
+        s_chunk_doc = NULL;
+        s_chunk_count = 0;
+        s_chunk_last = 0;
+        s_chunk_wrap_rows = 0;
+        s_chunk_wrap_px = 0;
+        editor_rebuild_sync();
+        return;
+    }
+
+    editor_width_invalidate();
+
+    /* Clear the spans once; rows are appended slice by slice. */
+    editor_clear_spans(s_editor_view.spans);
+
+    /* Unpublish the wrap cache so the mappings (visual_row / visual_to_doc)
+     * fall back to their on-the-fly path while the pass runs. */
+    editor_mem_free(s_editor_view.wrap_counts);
+    s_editor_view.wrap_counts = NULL;
+    s_editor_view.wrap_count_rows = 0;
+    s_editor_view.wrap_px_used = s_chunk_wrap_px;
+
+    s_editor_view.render_first = 0;
+    s_editor_view.render_busy = true;
+    s_chunk_active = true;
+
+    lv_timer_set_period(s_rebuild_timer, P4_CONFIG_EDITOR_REBUILD_TICK_MS);
+    lv_timer_reset(s_rebuild_timer);
+    lv_timer_resume(s_rebuild_timer);
+}
+
+/** Rebuild the whole editor content synchronously (spans, selection,
+ *  cursor). This is the pre-chunked full pass; it stays byte-identical for
+ *  windowed (wrap-off) documents and small documents. */
+static void editor_rebuild_sync(void)
 {
     editor_doc_t *doc = s_editor_view.doc;
     size_t count;
@@ -1074,6 +1326,33 @@ static void editor_rebuild(void)
     editor_build_selection();
     editor_ensure_cursor_visible();
     editor_status_default();
+}
+
+/** Rebuild the editor content, routing a very large wrap-on (non-windowed)
+ *  document through the chunked pass (bugs.md V8) and everything else
+ *  through the byte-identical synchronous path. */
+static void editor_rebuild(void)
+{
+    editor_doc_t *doc = s_editor_view.doc;
+    size_t count;
+
+    if (s_editor_view.spans == NULL || doc == NULL) {
+        return;
+    }
+    if (s_chunk_active) {
+        /* A chunked pass is running: flag it stale instead of rebuilding
+         * inline; the running pass restarts from the current state on its
+         * next fire, so every slice stays bounded. */
+        s_chunk_pending = true;
+        return;
+    }
+    count = editor_doc_line_count(doc);
+    if (s_editor_view.wrap && !editor_windowing_active() &&
+        count > P4_CONFIG_EDITOR_CHUNK_ROWS) {
+        editor_rebuild_start_chunked();
+        return;
+    }
+    editor_rebuild_sync();
 }
 
 /** Shift the render window when the cursor moves outside it (Go-to-Line,
@@ -1251,6 +1530,13 @@ static void editor_preview_show(void)
         markdown_render_doc(joined, rendered, total * 2 + 64);
     }
     editor_mem_free(joined);
+
+    /* Preview is committed now: stop a chunked rebuild pass before its
+     * slices keep appending source rows into the replaced span group.
+     * Exiting preview rebuilds through the normal routing. */
+    if (editor_chunk_pass_running()) {
+        editor_chunk_pass_abort();
+    }
 
     /* Preview replaces the source spans; reset any virtualized window and
      * give the group the full source height (preview is capped at 96 KB). */
@@ -1594,6 +1880,11 @@ static void editor_ensure_cursor_visible(void)
     if (surface == NULL || doc == NULL) {
         return;
     }
+    if (editor_chunk_pass_running()) {
+        /* Wrapped position math walks the visual rows; the finalize tail
+         * re-runs this once the wrap cache is installed. */
+        return;
+    }
     lv_obj_update_layout(surface);
     scroll_y = lv_obj_get_scroll_y(surface);
     view_h = lv_obj_get_height(surface);
@@ -1645,11 +1936,17 @@ static void editor_ensure_cursor_visible(void)
  * STATUS BAR + PROMPT
  * ======================================================================== */
 
-/** Paint a literal status-bar string (never a format). */
+/** Paint a literal status-bar string (never a format). While a chunked
+ *  rebuild pass is running, a real message set here must survive the pass's
+ *  finalize tail (which would otherwise repaint the default status and wipe
+ *  feedback such as "spell on" or "saved" set mid-pass). */
 static void editor_status_raw(const char *text)
 {
     if (s_editor_view.status != NULL && text != NULL) {
         lv_label_set_text(s_editor_view.status, text);
+        if (s_chunk_active) {
+            s_chunk_status_fresh = true;
+        }
     }
 }
 
@@ -2157,6 +2454,13 @@ static void editor_quit_signal(void)
 /** Reposition the cursor and selection without rebuilding the text. */
 static void editor_layout_update(void)
 {
+    /* A chunked pass re-runs these overlays at its finalize tail (the wrap
+     * cache is unpublished until then, so running them now would walk every
+     * visual row). The document state is already correct. */
+    if (editor_chunk_pass_running()) {
+        return;
+    }
+
     /* A cursor jump can leave the materialized window behind (Go-to-Line,
      * page move, arrow at a window edge): shift it before scrolling. */
     editor_render_follow_cursor();
@@ -2176,6 +2480,11 @@ static void editor_page_move(int delta)
     size_t i;
 
     if (doc == NULL || s_editor_view.surface == NULL) {
+        return;
+    }
+    if (editor_chunk_pass_running()) {
+        /* Wrapped page moves walk the visual rows; defer to the finalize
+         * tail, which runs with the installed wrap cache. */
         return;
     }
     lines = (size_t)(lv_obj_get_height(s_editor_view.surface) / lh);
@@ -2281,6 +2590,11 @@ static void editor_move_cursor(editor_key_t key)
     bool sh = s_editor_view.shift_held;
 
     if (doc == NULL) {
+        return;
+    }
+    if (editor_chunk_pass_running()) {
+        /* Wrapped Up/Down steps walk the visual rows; defer cursor keys to
+         * the finalize tail, which runs with the installed wrap cache. */
         return;
     }
 
@@ -2633,7 +2947,18 @@ static void editor_apply_ascii(char ch)
     if (doc->selection_active) {
         editor_doc_selection_delete(doc);
     }
-    editor_doc_undo_mark(doc);
+    /* One undo snapshot per coalesced batch (one serial line), not one per
+     * character: under the snapshot threshold every mark serializes the
+     * whole document, so a 14k-line file paid a full-doc copy per typed
+     * char (bugs.md V8 residual). The mark still happens immediately before
+     * the first mutation, so the snapshot is the pre-line state exactly as
+     * the per-character marks produced. */
+    if (s_editor_view.rebuild_batch == 0) {
+        editor_doc_undo_mark(doc);
+    } else if (!s_editor_view.batch_undo_marked) {
+        s_editor_view.batch_undo_marked = true;
+        editor_doc_undo_mark(doc);
+    }
     editor_doc_insert_char(doc, ch);
     if (s_editor_view.rebuild_batch == 0) {
         editor_rebuild();
@@ -2650,8 +2975,13 @@ void editor_view_batch_end(void)
     if (s_editor_view.rebuild_batch > 0) {
         s_editor_view.rebuild_batch--;
     }
-    if (s_editor_view.rebuild_batch == 0 && s_editor_view.doc != NULL) {
-        editor_rebuild();
+    if (s_editor_view.rebuild_batch == 0) {
+        /* The batch (one serial line) consumed its single undo snapshot;
+         * the next batch marks again before its first mutation. */
+        s_editor_view.batch_undo_marked = false;
+        if (s_editor_view.doc != NULL) {
+            editor_rebuild();
+        }
     }
 }
 
@@ -2998,6 +3328,8 @@ bool editor_view_open(editor_doc_t *doc, editor_control_t *control)
 
     s_editor_view.render_first = 0;
     s_editor_view.render_busy = false;
+    s_editor_view.rebuild_batch = 0;
+    s_editor_view.batch_undo_marked = false;
 
     /* Deferred content build on a later LVGL pass (synchronous fallback so
      * the surface is never left blank when the async queue is full). */
@@ -3030,6 +3362,10 @@ void editor_view_close(void)
         return;
     }
     editor_view_clear_vga_preview();
+
+    /* A chunked rebuild pass may be mid-slice; stop it and free its scratch
+     * state so no later fire touches widgets or documents being torn down. */
+    editor_chunk_pass_abort();
 
     /* Pause, never delete: the persistent timer stays in LVGL's list and the
      * callback no-ops while the view is closed. */
@@ -3525,6 +3861,13 @@ static void editor_touch_drag(lv_event_t *event)
 static void editor_touch_event_cb(lv_event_t *event)
 {
     lv_event_code_t code = lv_event_get_code(event);
+
+    /* A chunked rebuild pass is mid-flight: touch mapping walks the visual
+     * rows (multi-second on a very large document), so defer input to the
+     * finalize tail, which re-places cursor and selection. */
+    if (editor_chunk_pass_running()) {
+        return;
+    }
 
     switch (code) {
     case LV_EVENT_PRESSED:

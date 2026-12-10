@@ -218,6 +218,31 @@ buffers:
     type: size_t
     description: "Maximum document rows materialized as LVGL spans at once; larger files render a window around the cursor/scroll (kept small: the span group is rebuilt per edit)"
     range: "64..4096"
+  editor_rebuild_budget_ms:
+    value: 10
+    type: int
+    description: >-
+      Work budget per chunked-rebuild timer fire in milliseconds of row
+      processing (P4_CONFIG_EDITOR_REBUILD_BUDGET_MS): with wrap on, a very
+      large document renders at most this much per LVGL timer slice so the
+      task yields between slices and IDLE1 runs (bugs.md V8).
+    range: "1..100"
+  editor_rebuild_tick_ms:
+    value: 15
+    type: int
+    description: >-
+      Period of the persistent chunked-rebuild LVGL timer
+      (P4_CONFIG_EDITOR_REBUILD_TICK_MS); created lazily and paused while
+      idle so session open/close never mutates the timer list.
+    range: "5..100"
+  editor_chunk_rows:
+    value: 512
+    type: size_t
+    description: >-
+      Above this row count a non-windowed (wrap-on) rebuild goes through the
+      chunked pass instead of one synchronous full render
+      (P4_CONFIG_EDITOR_CHUNK_ROWS); wrap-off keeps the windowed path.
+    range: "64..65536"
   editor_tab_width:
     value: 4
     type: int
