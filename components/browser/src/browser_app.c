@@ -528,6 +528,11 @@ static void browser_app_close(void *ctx_ptr)
         tui_raw_input_unsubscribe(browser_app_raw_input);
         ctx->raw_subscribed = false;
     }
+    /* The app narrowed the engine's view rows to its 23 page rows (open);
+     * restore the full-page default, or every later one-shot `browser <url>`
+     * render would stop at the app's row count and register no links
+     * (bugs.md V25-adjacent, found by the s20 link legs). */
+    browser_engine_set_view_rows(0);
     tui_deinit();   /* restore the shell transcript */
 }
 
