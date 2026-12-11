@@ -353,7 +353,7 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V10 | `task_wdt` (IDLE0 starved) during the on-board Unity suite: `p4heap`'s tagged-block registry was a flat array, so freeing a 65k-line editor document was O(n^2) (68.6 s measured) | FIXED |
 | V11 | The host `webapp`/`browser`/`web_screens` gates silently ran a stale `host_webapp_render.elf`, so a real baseline drift went unnoticed for a day | FIXED (rebaselined) - freshness guard OPEN |
 | V12 | COM3 floods `OKOKOK...` (~512 KB/s) after a **watchdog** reset, hanging every console read; the harness's `hard_reset` used that reset flavour - **fixed** (RTS reset + `console_state()` verification) | FIXED |
-| V13 | Screenshot while the browser app modal is open desyncs the console stream (raw BMPX bytes, then silence); `s20_website` cannot finish | OPEN - reproduced on both boards |
+| V13 | Screenshot while the browser app modal is open desyncs the console stream (raw BMPX bytes, then silence); `s20_website` cannot finish | FIXED - the "board answers nothing" tail was the V25 confirm-close deadlock; `s20_website` completes 12/12 on both boards |
 | V14 | `s25_apps_gallery` CALC drive misses `[M-SHEET-CALC-CLOSE]`; the sent `q` reaches the shell as `Unknown command: q` (the modal closed first) | OPEN - needs a board repro |
 | V15 | Wi-Fi `esp_wifi_connect()` always fails with reason **201 NO_AP_FOUND**, even for an open SoftAP hosted by the sibling board, while `wifi scan` lists every AP | NOT REPRODUCIBLE 2026-12-10 - both boards connect 5/5 after reflash; diagnostics in place |
 | V16 | `chat peer` (and any `networking_wifi_connect_to`) re-ran Wi-Fi runtime init while already started: `esp_wifi_init()` failed `ESP_ERR_INVALID_STATE` and wedged Wi-Fi into `failed` | FIXED - verified on COM3 |
@@ -364,6 +364,11 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V21 | `httpget` printed nothing on an HTTP error status (e.g. 401) - only ERRORLEVEL changed | FIXED - status/error is printed |
 | V22 | Chat was one-way by construction: the peer board never ran a chat service (`chat send`/`poll` always `ESP_ERR_INVALID_STATE`) and the host could not learn the peer's IP, so it could not reply either | FIXED - bidirectional chat verified on hardware (9/9 checks) |
 | V24 | COM3 does not boot on USB plug-in: the chip is held until a host-side DTR/RTS reset ritual runs (ROM USB-Serial/JTAG reset logic reacting to host line states; no firmware fix is possible) | OPEN - host-side auto-boot landed (`ensure_booted`); plug-in actor experiment pending |
+| V25 | The browser app's confirm-close deadlocked the input task: `modal_runtime_signal` re-took the NON-recursive dispatch mutex from inside `handle_serial_line`/`handle_usb_key` - the board answered nothing until a hard reset | FIXED - the app signals the session event group directly (the `surf_request_close` pattern), both boards verified |
+| V26 | Saving a large wrap-ON document while the chunked rebuild pass was still running panicked: `assert failed: stbtt_FindGlyphIndex stb_truetype_htcw.h:1780` inside the pass (COM6 tiny_ttf font, 2/2 repro) | FIXED - worker SD access (save/save-as/reload/open/spell/autosave) is held while a pass runs and raised at the pass's settle points; 3/3 no-panic on COM6 |
+| V27 | `camera init` on Tab5 panicked - stack protection fault in `isp_task` (the prebuilt esp_video 1.1.2 hard-codes a 4 KB ISP task stack; no Kconfig knob) | FIXED - 8 KB via the managed-component patch pattern; init completes. `camera snap` now fails honestly (vendor AWB CCM out of range) - camera stays experimental |
+| V28 | `mpick` could never open: the option scan started at argv[2], skipping argv[1] where `/items` lives - always Usage + errorlevel 2 (since v1.6.0 RC 835eff5c); CALC.BAT exited immediately | FIXED - the scan starts at argv[1]; mpick opens and the CALC keypad works on both boards |
+| V29 | A PIM vCard FN containing a space stored the FN as the db index key verbatim; the space-delimited INDEX.TXT parser dropped the line, so the record vanished from count/find. A `pim put db <name>` into a missing db silently reported "nothing merged" after DONE | FIXED - every PIM db write routes through the public `pim_db_key()` sanitizer (FN preserved in the payload); the missing-db put prints an explicit error naming the db |
 
 ### V8. `taskLVGL` watchdog while rendering a very large document
 
@@ -779,6 +784,172 @@ is halted in the panic gdb stub, which blocks serial writes).
   browser-modal screenshot, compare the BMPX size header with the bytes the
   reader consumed, and check for a second writer (in-page JS timer output)
   interleaving with the binary stream.
+
+### V25. Browser app confirm-close deadlocked the input task - **FIXED (2026-12-11)**
+
+- **Severity:** HIGH - every browser close over serial wedged the console
+  reader; the board answered nothing until `hard_reset()`. This was the
+  "board answers nothing" tail of V13 and blocked s20's `BROWSER finished`,
+  the s14 BROWSER leg and the s25 browser gallery leg.
+- **Component:** `components/browser/src/browser_app.c` (the only surface
+  signalling `MODAL_EVENT_CLOSE_REQUEST` from inside its input handlers).
+- **Root cause (source-verified):** `browser_app_request_close()` and the
+  armed `'y'` branch called `modal_runtime_signal(MODAL_EVENT_CLOSE_REQUEST)`.
+  `modal_runtime_handle_serial_line()` / `_handle_usb_key()` (modal.c) already
+  hold the NON-recursive `s_modal_mutex` while dispatching to the surface's
+  handler, so the same task re-took the mutex and deadlocked: the console
+  reader (serial) or the key-inject task (USB) blocked forever. Every other
+  surface uses the direct `surf_request_close(eg)` event-group write.
+- **Fix:** `browser_app_open()` keeps the session event group in the app
+  context; both close paths set `MODAL_EVENT_CLOSE_REQUEST` on it directly
+  (the same write `surf_request_close` makes). The two-step confirm UX is
+  unchanged: the first `q` arms the "Close browser?" status prompt, the
+  second `q` closes over serial; y/n/Esc closes over the USB key path.
+- **Found by the fix (follow-up):** the app narrowed the engine to its 23
+  page rows at open and nothing restored them - after the app closed, every
+  later one-shot `browser <url>` render stopped at 23 rows (2617 instead of
+  161366 cells), so the s20 link legs found no links. The close now resets
+  the engine default (`browser_engine_set_view_rows(0)`, whose clamp maps to
+  `P4_CONFIG_TUI_PAGE_ROWS`).
+- **Verification (2026-12-11, both boards):** `launch BROWSER` -> `q` ->
+  "Close browser?" armed (the prompt still renders) -> `q` ->
+  `[M-BROWSER-DONE]` -> a recovery echo answers, 4/4 checks per board;
+  `s20_website` 12/12 on both boards (the previously-dead `BROWSER finished`
+  and the link-navigation legs now pass); the s14 BROWSER leg passes on both
+  boards; the s25 browser leg's TUI mirror reconstructs the screen.
+- **Status:** FIXED.
+
+### V26. Editor save during a chunked rebuild pass panicked in stbtt_FindGlyphIndex - **FIXED (2026-12-11)**
+
+- **Severity:** HIGH - a normal path (saving a large wrap-ON document)
+  panicked the board 2/2 on COM6.
+- **Component:** `components/editor` (editor_view.c chunked pass vs the
+  worker save path), the managed LVGL tiny_ttf glyph cache.
+- **Found on:** 2026-12-11, the merged-firmware board verification (the V8
+  follow-up): on COM6, `\s` while the wrap-ON chunked rebuild of
+  `sd:/MEDIA/large.md` (14,215 rows / 848 KB) was still running panicked:
+  `assert failed: stbtt_FindGlyphIndex stb_truetype_htcw.h:1780` via
+  `editor_rebuild_tick_cb` -> `editor_render_row` -> `editor_width_cache` ->
+  `lv_font_get_glyph_width_internal` -> `tiny_ttf_glyph_cache_create_cb`.
+  COM3's 8x8 bitmap font never touches the card during render, so it never
+  crashed. With the rebuild FINISHED the save was clean (slow, ~31 s).
+- **Root cause:** the editor's Tab5 font is tiny_ttf read lazily from
+  `sd:/FONTS/*.ttf` through the `F:` lv_fs/stdio bridge: while the pass runs,
+  the LVGL task reads font bytes from the card. A concurrent worker SD
+  session (the save's `.bak` copy + `.tmp` atomic write; reload; the spell
+  dictionary write; the autosave crash writer) races the same FATFS volume -
+  `CONFIG_FATFS_FS_LOCK=0` (no per-volume re-entrancy lock) - and the pass
+  then parses garbage bytes as the TTF cmap, reaching `STBTT_assert(0)` at
+  stb_truetype_htcw.h:1780 (an unsupported cmap format).
+- **Fix:** the pass-aware guard design, completed on the request side: the
+  worker-request event bits (SAVE / SAVE-AS / RELOAD / OPEN / SPELL) are
+  HELD while a chunked pass is mid-flight (`editor_worker_signal`) and raised
+  at the pass's settle points (the finalize tail and the abort path), so no
+  worker SD session overlaps the pass's font reads. The worker additionally
+  skips the autosave tick while the view reports a pass in flight
+  (`editor_control_t.view_pass_active`). The markdown-preview entry's
+  existing abort (the V8 template) stays for the preview path, where the
+  view is replaced anyway.
+- **Verification (2026-12-11, COM6):** open `sd:/MEDIA/large.md`, `\w`, then
+  `\s` 1 s into the pass - 3/3 attempts, ZERO panic; the held save lands
+  once the pass settles (`modified=0`), the typed line reaches the saved
+  file (`findstr ZZSAVETRUTH` matches on disk), the clean save after the
+  pass settles still works, the editor quits cleanly and the shell answers.
+  The 848 KB save takes ~31 s on COM6 - slow but honest.
+- **Status:** FIXED.
+
+### V27. `camera init` panicked - isp_task 4 KB stack overflow - **FIXED (2026-12-11)**
+
+- **Severity:** HIGH for the camera surface (deterministic panic on Tab5
+  right after `camera: sensor ready (MIPI-CSI, RGB565)`).
+- **Component:** the managed `espressif/esp_video` 1.1.2 -
+  `src/esp_video_isp_pipeline.c` hard-codes `ISP_TASK_STACK_SIZE 4096`
+  (no Kconfig knob for the task stack; the PSRAM-stack option only changes
+  WHERE the stack lives).
+- **Found on:** 2026-12-11, the merged-firmware board verification (COM6,
+  Tab5): stack protection fault in task `isp_task`, SP 0x4ff6a820 below the
+  bounds 0x4ff6a860-0x4ff6b850 (0x40 bytes below a 4 KB stack), backtrace
+  inside the prebuilt esp_video library (no DWARF).
+- **Fix:** `ISP_TASK_STACK_SIZE` 4096 -> 8192 in the component source, with
+  the matching hunk appended to `tools/managed_patches.patch` (the project's
+  existing pattern for hand-authored managed-component fixes) so a fresh
+  dependency fetch re-applies it. No vendor source was hacked ad hoc.
+- **Verification (2026-12-11, COM6):** `camera init` completes -
+  `camera: sensor ready (MIPI-CSI, RGB565)` with NO panic (the old fault
+  landed immediately after that line, 2/2). `camera init` also completes
+  when driven through `camera snap`'s auto-init.
+- **Newly exposed, recorded (not fixed):** with the panic gone, `camera snap`
+  now FAILS HONESTLY: `camera: snap failed: ESP_FAIL` - the vendor ISP's
+  auto-white-balance computes a CCM matrix outside the hardware range
+  (`E ISP_CCM: esp_isp_ccm_configure(30): Matrix[2][2] value 4.99 is out of
+  range [-4.000000, 4.000000]` -> `isp_video_set_ext_ctrl: failed to
+  reconfigure white balance` -> the capture is refused; the shell survives).
+  That is a vendor AWB/CCM-vs-sensor parameter issue in esp_video, not a
+  stack or integration bug; fixing it would mean patching the vendor
+  algorithm, which is out of bounds for this round. The camera stays
+  labelled experimental (command.md).
+- **Status:** FIXED (init); snap honestly refused - camera experimental.
+
+### V28. `mpick` could never open (argv scan skipped `/items`) - **FIXED (2026-12-11)**
+
+- **Severity:** HIGH for the batch surface - every `mpick` printed Usage with
+  errorlevel 2, so the picker could never open; CALC.BAT (the v1.7 rewrite
+  made mpick its keypad input) exited immediately.
+- **Component:** `components/command/modal_commands.c` (`shell_command_mpick`).
+- **Found on:** 2026-12-11, the merged-firmware board verification; broken
+  since v1.6.0 RC (835eff5c).
+- **Root cause:** the option scan started at `i = 2` (as if a subcommand
+  occupied argv[1], the `mprog /run ...` convention), but mpick has NO
+  subcommand - `/items` lives at argv[1] and was skipped on every invocation.
+- **Fix:** the scan starts at `i = 1` (argv[0] is the command name and is
+  never an option).
+- **Verification (2026-12-11, both boards):** `mpick /items A^|B^|C /title
+  PICK /v:M /t:10` opens the picker (no Usage), a serial `q` cancels it with
+  errorlevel 1 and the shell answers; `launch CALC` reaches its keypad tour
+  (`[M-DOS-CALC]`), the first mpick keypad OPENS and blocks (no immediate
+  `[M-SHEET-CALC-CLOSE]`), `q` cancels it and CALC quits cleanly; the s14
+  CALC drive legs (`[M-SHEET-CALC]` -> `[M-SHEET-CALC-CLOSE]`) pass on both
+  boards; the appdiff CALC baseline (previously missing, blocked by this
+  bug) is captured and compares ok.
+- **Status:** FIXED.
+
+### V29. PIM vCard FN with a space vanished from count/find; missing-db put was silent - **FIXED (2026-12-11)**
+
+- **Severity:** MEDIUM - silent data invisibility on the normal vCard import
+  path (real-world FNs contain spaces), plus a misleading zero-merge report.
+- **Component:** `components/pim` (pim_records.c key sanitizer,
+  pim_store.c commit choke points), `components/command/pim_commands.c`
+  (the `pim put db` report).
+- **Found on:** 2026-12-11, the merged-firmware board verification (a
+  `pim put db contacts` vCard transfer whose FN contained a space).
+- **Root cause:** the vCard commit/upsert paths passed the raw card name as
+  the db record key. INDEX.TXT stores `id cat flags key size`
+  space-separated, so a key containing a space split the line and the index
+  parser dropped it - the record was stored but invisible to count/find.
+  The space-free sanitiser (`pim_rec_key`) already existed for the contact/
+  task CRUD paths but was private to pim_records.c and never reached the
+  vCard/import paths. Separately, a `pim put db <name>` into a db that does
+  not exist ended after DONE with the muted "nothing merged (1 skipped)"
+  (db_add `ESP_ERR_NOT_FOUND` counted as a skip), naming no cause.
+- **Fix:** the sanitizer is now the public `pim_db_key()` (pim.h) and the two
+  shared choke points - `pim_db_commit()` and `pim_db_replace()` - route
+  EVERY PIM db write through it (vCard commit, uid merge, import
+  round-trips): the `k=v` delimiters become spaces and whitespace becomes
+  `_`, so `John Smith` lands as the key `John_Smith` while the payload keeps
+  the original FN (`name=John Smith`). The PIMX frame format is untouched
+  (the bridge/parity gates pin it; `p4sync_gate --check` stayed green). The
+  zero-merge case now checks the db and prints
+  `pim: db <name> does not exist (nothing merged, N skipped)` as an explicit
+  error.
+- **Verification (2026-12-11, COM3):** a vCard with `FN:John Smith` merges
+  (`merged 1 record(s)`), `db count` reports 1, `db find John` lists
+  `key=John_Smith` (the record is VISIBLE - the bug made it vanish), and
+  `pim get db` streams the FN back intact ("John Smith"); a put into a
+  missing db prints the explicit warning naming the db. New unit test
+  `test_pim_db_key_index_safe` (space/delimiter/NULL/truncation) in the
+  on-board suite (863 tests, 0 failures, 2 ignored, both boards).
+- **Status:** FIXED.
+
 
 ### V12. COM3 console flood after a watchdog reset
 
