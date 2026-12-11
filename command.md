@@ -1048,6 +1048,13 @@ are rejected). Live preview is future work. On boards without a camera the
 command reports the gap (ERRORLEVEL 1); a detached camera module fails sensor
 detection and reports NOT_FOUND.
 
+EXPERIMENTAL (bugs.md V27): `camera init` completes (the vendor isp_task runs
+on an 8 KB stack, patched via `tools/managed_patches.patch`), but `camera snap`
+currently fails with `ESP_FAIL` - the vendor ISP auto-white-balance computes a
+CCM matrix outside the hardware range (`ISP_CCM ... out of range`) and the
+capture is refused with an honest error, the shell surviving. The camera stays
+labelled experimental until the vendor AWB path accepts this sensor.
+
 ### volume [<0-100>]
 Set speaker volume through the board codec path (ES8311 on the reference
 board, ES8388 on the Tab5). `volume` with no argument
