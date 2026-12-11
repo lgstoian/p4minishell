@@ -13,6 +13,33 @@ dependencies:
     version: "2.9.0"
     rules:
       - if: "target in [esp32p4]"
+  # esp_sccb_intf is a registry service dependency (never vendored), so the
+  # open >=0.0.5 range the camera stack declares lets a clean resolve upgrade
+  # it (1.0.0 -> 1.1.0). Pin it like main/idf_component.yml does so the unit
+  # tests build the camera modules against the same SCCB driver the firmware
+  # was hardware-validated with.
+  espressif/esp_sccb_intf:
+    version: "1.0.0"
+    rules:
+      - if: "target in [esp32p4]"
+  # The test lane stages one board BSP at a time (EXTRA_COMPONENT_DIRS), so a
+  # clean resolve only sees the staged board's LCD dependencies and rewrites
+  # dependencies.lock per board. Declare the jc1060p470c BSP display set here
+  # (same constraints as its vendored BSP manifest) so the lock reproduces the
+  # hardware-validated union from either board, like main/idf_component.yml
+  # already does for the Tab5 set.
+  espressif/esp_lcd_ek79007:
+    version: "1.*"
+    rules:
+      - if: "target in [esp32p4]"
+  espressif/esp_lcd_jd9165:
+    version: "^1.0.1"
+    rules:
+      - if: "target in [esp32p4]"
+  espressif/esp_lcd_lt8912b:
+    version: ">=0.1.1,<1.0.0"
+    rules:
+      - if: "target in [esp32p4]"
   espressif/esp_hosted:
     version: "3.1.0"
     rules:
