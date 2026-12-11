@@ -3515,6 +3515,11 @@ bool shell_uart_console_write_bytes(const void *data, size_t len,
         if (total_ms == 0 || esp_timer_get_time() >= deadline_us) {
             return false;
         }
+        /* The TX ring is full and the budget has not expired: yield one tick
+         * instead of spinning. This runs at the caller's (worker) priority,
+         * and a hot spin here starves exactly the tasks that would drain the
+         * ring, deepening its own backpressure. */
+        vTaskDelay(1);
     }
     return true;
 #else
