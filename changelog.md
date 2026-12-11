@@ -22,7 +22,10 @@ open bugs see [`bugs.md`](bugs.md).
 > boards (862 tests, 0 failures, 2 ignored each) and verified the Wi-Fi/
 > portal/chat fixes, but the full `p4test` sweep still has open failures
 > ([`bugs.md`](bugs.md) V23), so **no full hardware sign-off is claimed**; the
-> app transcript rebaseline and live network proofs remain open. Every host
+> The 2026-12-11 session merged the V8 editor and V13 console fixes,
+> rebaselined the app transcripts (18/20) and fixed five further defects
+> found on hardware (V25-V29); the strict-green full tier and F27's three
+> consecutive clean sweeps remain open. Every host
 > pass below is a pre-gate (`harness.md` 0/2.2).
 
 ### Added
@@ -198,6 +201,89 @@ open bugs see [`bugs.md`](bugs.md).
   board-vs-board differential instead of being counted as passing; and a boot
   probe swallowed by a modal that ignores the foreground break now hard-resets
   the board once after the third failed probe.
+- **Chunked editor rebuild (V8).** A serial line arriving while the editor
+  showed a very large document rebuilt the whole view synchronously on the
+  LVGL task - with wrap on, windowing is off, so a 14k-line document paid
+  wrap-chunk widths, span building and a full glyph-layout pass with zero
+  yields and starved IDLE1 into the task watchdog. Rebuilds above
+  `P4_CONFIG_EDITOR_CHUNK_ROWS` now run as bounded 10 ms slices on a
+  persistent LVGL timer (wrap-off windowed and small documents keep the old
+  synchronous path byte-identical), serial lines retry queueing instead of
+  being dropped, undo takes one snapshot per coalesced batch, and the
+  visual-row consumers defer while a pass has not published its wrap cache.
+  Hardware-verified on both boards: wrap-on + mid-pass serial line, zero
+  `task_wdt`/`Backtrace`.
+- **Console frame ownership (V13).** The transcript/prompt serial mirror
+  wrote to the console while a framed transfer (screenshot/send/receive/PIM)
+  owned the byte stream; the browser verdict burst landed mid-frame and left
+  the BMPX tail in the host pushback. Mirror writes are now dropped under the
+  console lock for the transfer window, while the `RX_READY`/`TX_DONE`
+  protocol markers keep a dedicated bypass writer. Hardware-verified: COM6
+  interleave K=367 -> 0, pushback prompt-only, `send`/`receive` and PIM vCard
+  transfers byte-exact.
+- **Browser confirm-close deadlock (V25).** The browser app was the only
+  surface signalling the modal close from inside its input handlers while the
+  dispatcher already held the non-recursive modal mutex - a same-task re-take
+  that blocked the console reader forever (the "board answers nothing" tail of
+  V13). It now signals on the session event group like every other surface.
+  Over serial the armed confirm is answered by a second `q`; y/n/Esc is the
+  USB-key contract (the suites were corrected to q-then-q).
+- **`mpick` could never open (V28).** The argument scan started at `argv[2]`,
+  skipping `argv[1]` where `/items` lives - every call printed Usage with
+  errorlevel 2 (since v1.6.0 RC) and CALC.BAT exited instantly.
+- **Editor save during a chunked pass (V26).** Saving a large wrap-on
+  document while the rebuild pass was still running raced the tiny_ttf glyph
+  cache and panicked (Tab5, 2/2 repro); the save path now holds worker SD
+  access until the pass settles.
+- **Tab5 `camera init` stack (V27).** The esp_video `isp_task` overflowed its
+  4 KB stack right after "sensor ready"; doubled to 8 KB. Init completes with
+  no SCCB/I2C errors; `snap` still fails honestly, so `camera` stays
+  experimental in the release notes.
+- **PIM index keys (V29).** A vCard FN containing a space became a db index
+  key the space-delimited parser dropped (record invisible to count/find);
+  keys are now index-safe, and a put against a missing db warns explicitly
+  instead of a silent "nothing merged".
+- **Browser app view restore (V25 follow-up).** Closing the browser app
+  restores the full-page view rows it replaced.
+- **Plug-in auto-boot (V24).** A board freshly plugged in can be held by the
+  ROM's USB-Serial/JTAG host line state and answers nothing until a host-side
+  reset ritual runs (no firmware fix is possible; the P4 eFuse table has no
+  field for it). `shell_session.ensure_booted()` probes with one newline -
+  any traffic means alive (a running board is never reset) - and on silence
+  runs the reset ritual; `Device(boot=True)` (P4Sync and every boot-probing
+  consumer) calls it at connect, so a plugged-in silent board boots in
+  seconds.
+- **Harness and suite corrections from the 2026-12-10 sweep triage (V23).**
+  `run_script` ends blocks at the sentinel's output line, not its echo (the
+  echo can legally print mid-stream of the previous command's output; 5/10
+  mis-slices on both boards). The browser modal's two-step close is driven
+  honestly (`q` -> confirm text -> `q`), with a dedicated s14 driver. The s25
+  TUI-mirror model sizes its grid from `tui status` (the Tab5 portrait grid is
+  ~80x97, not 80x25 - rows past 25 were dropped, `lit_rows=0`) and gives the
+  first content frame a bounded window. The perf smoothness gate moved onto
+  the firmware `gfx stats` counters (fps >= 20, dropped <= 6, derived from the
+  v1.6 hardware record) with the host-side serial-stamped score demoted to an
+  informational note. s29 reads the bounce demo through the post-demo menu
+  barrier (the old read cut the marker's payload at the substring). s28
+  expects the current `[M-RICH-<TAG>-S] <TAG> rev=.. vals=..` marker shape and
+  scopes the DOM check by pausing the TUI mirror around the webapp leg;
+  GFXTOOL.BAT initialises PRIM/PARAM/VIEW before its top menu; s05 runs the
+  slow chkdsk passes as individual commands; s14 lets the palmtop viewer arm
+  its key wait before the close probes; the appdiff drives set `P4_VGA=1` and
+  the staleness criterion is `[M-RICH-`.
+- **Dependency discipline.** A Windows/WSL build race silently upgraded
+  `esp_sccb_intf` 1.0.0 -> 1.1.0 (open manifest range); it is pinned to 1.0.0
+  in BOTH manifests (firmware and test lane) with the esp_h264 pattern - lift
+  only after an on-board camera/SCCB re-verification - and both lock files are
+  normalized and proven byte-stable across a fresh solve. Two pre-gate
+  false-green holes closed: `fw_tu_syntax` no longer counts a SKIP as PASS on
+  a cross-compiler it cannot run, and `fw_link`'s relink now exports
+  `ESP_IDF_VERSION` so the vendored esp_wifi_remote version-pinned Kconfig
+  resolves (`WIFI_RMT_*` kept). The two webapp proof PNGs missed by the
+  inline-separator rebaseline were regenerated and re-signed.
+- **App transcript rebaseline (V3).** 18 of 20 app baselines were captured on
+  board with the v1.7 `[M-RICH-*]` + VGA-tour format (BROWSER and CALC follow
+  their fix verifications).
 
 ### Verified (host/static only)
 - `python tools/config_yaml_gate.py --check` and `--self-test`: PASS.
@@ -225,6 +311,28 @@ open bugs see [`bugs.md`](bugs.md).
 - Full `p4test` sweep: **not green** - open failures are tracked in
   [`bugs.md`](bugs.md) V23; COM3's setup failure was recovered by the
   boot-probe hard reset.
+
+### Verified on hardware (2026-12-11 session - evidence, not sign-off)
+
+- Merged-tree verification (V8 chunked editor rebuild + V13 console frame
+  gate): on-board Unity **862 tests, 0 failures, 2 ignored** on both boards;
+  boot soak **20/20 clean on both boards** (`panics=0 autoexec=1 sd_ready=True
+  warn/err=0`); V13 interleave K=367 -> 0 with `send`/`receive` and PIM vCard
+  transfers byte-exact; V8 wrap-on + mid-pass serial line with zero
+  `task_wdt`/`Backtrace` on both boards.
+- Suites green on the merged tree: s05_storage 59/59 both boards,
+  s29_gfx_web_rich 91/91, s13_perf 13/13 (firmware-measured bounce: fps 43.0,
+  jitter 2.2 ms, dropped 0), s11_connectivity 23/23, s21_wikipedia offline
+  13/14 on COM3, s14_apps ~140 checks per board.
+- App transcript rebaseline (V3): 18/20 app baselines captured on board with
+  the v1.7 format; BROWSER/CALC follow their fix verifications (V25/V28).
+- Five defects found on hardware and fixed the same session (V25-V29): the
+  browser confirm-close deadlock, the `mpick` argv bug, the editor
+  save-during-pass panic, the Tab5 `isp_task` stack, and the PIM index keys.
+- Still open after this session: the strict-green full tier (V2), F27's three
+  consecutive clean sweeps, the V1 screenshot-determinism rebaseline, the V4
+  gallery recapture, the wikipedia live leg, and the s14 palmtop / s25
+  streaming triages recorded in [`bugs.md`](bugs.md).
 
 ## [v1.6.0] - 2026-11-28
 
