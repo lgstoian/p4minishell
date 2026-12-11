@@ -34,7 +34,10 @@
 
 #define ISP_METADATA_BUFFER_COUNT   2
 #define ISP_TASK_PRIORITY           11
-#define ISP_TASK_STACK_SIZE         4096
+/* V27: the stock 4 KB stack overflowed inside the library's own ISP init
+ * path (stack protection fault in "isp_task" right after the sensor is
+ * ready, esp_video 1.1.2); the pipeline init needs the extra headroom. */
+#define ISP_TASK_STACK_SIZE         8192
 #define ISP_TASK_NAME               "isp_task"
 
 #define UNUSED(x)                   (void)(x)
