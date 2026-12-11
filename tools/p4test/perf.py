@@ -140,6 +140,43 @@ def measure_markers(dev: DeviceSession, launch_cmd: str,
     return _stamps_stats(stamps, target_fps)
 
 
+def measure_interactive(session: DeviceSession, wait_marker: str,
+                        marker: str = "[M-FRAME]",
+                        timeout: float = 120.0,
+                        target_fps: Optional[float] = None):
+    """Read until ``wait_marker`` while stamping ``marker`` lines on the wire.
+
+    The interactive counterpart of :func:`run_timed`: the surface is started
+    by a key the suite already sent, so the watched read is driven by
+    ``read_until`` instead of a launch command. Returns ``(text, FrameStats)``
+    where ``text`` is everything read up to the wait marker (so output that
+    precedes it - a firmware stats line, for example - stays in the result)
+    and the stamps are the host-arrival times of the marker lines.
+
+    Stamps are counted per chunk occurrence, so a marker line split across
+    two reads is counted once it completes on the later side; the timing is
+    a host-side cross-check, never the smoothness authority (the firmware's
+    present-to-present counters have no serial bias).
+    """
+    stamps: List[float] = []
+    start = time.time()
+    original = session._read_serial
+    needle = marker.encode()
+
+    def watched(n: int, wait: float) -> bytes:
+        chunk = original(n, wait)
+        if chunk:
+            stamps.extend([time.time()] * chunk.count(needle))
+        return chunk
+
+    session._read_serial = watched
+    try:
+        text = session.read_until(wait_marker.encode(), timeout)
+    finally:
+        session._read_serial = original
+    return text, _stamps_stats(stamps, target_fps)
+
+
 def run_timed(dev: DeviceSession, cmd: str, marker: str, duration: float,
               timeout: float = 200.0,
               target_fps: Optional[float] = None):

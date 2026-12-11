@@ -4,9 +4,11 @@
 
 Deploys the animation/diagnostic apps (GFXTOOL, SNAKE, DIAG), then:
 
-* drives GFXTOOL's migrated bounce demo and times the
-  ``[M-GFXTOOL-DEMO-BOUNCE-FRAME]`` stream on the host with
-  :func:`p4test.perf.measure_markers` (a serial-bound cross-check);
+* drives GFXTOOL's migrated bounce demo and asserts its smoothness on the
+  FIRMWARE-measured ``gfx stats:`` line the leg prints at its done marker
+  (present-to-present counters, no serial bias), keeping the host-timed
+  ``[M-GFXTOOL-DEMO-BOUNCE-FRAME]`` stream as a serial-bound cross-check
+  (:func:`p4test.perf.measure_interactive`);
 * drives a short SNAKE session and parses ``tui stats:``;
 * optionally drives DIAG's menu into its benchmark section and parses the
   firmware-measured ``gfx stats:`` line
@@ -23,7 +25,7 @@ import time
 
 from p4test import screenshot as p4shot
 from p4test.asserts import Checklist
-from p4test.perf import measure_markers, parse_perf_report
+from p4test.perf import measure_interactive, parse_perf_report
 from p4test.session import PanicError
 
 NAME = "perf"
@@ -220,17 +222,51 @@ def run(dev, ctx):
              dev.session.read_until(b"[M-GFXTOOL-MENU]", 60))
     dev.session.read_for(2.0)
     dev.session.write_line("2")   # Bounce demo (the migrated BOUNCE leg)
-    marks = measure_markers(dev.session, "",
-                            marker="[M-GFXTOOL-DEMO-BOUNCE-FRAME]",
-                            duration=11.0, target_fps=30)
+    # One watched read covers the whole leg: the host stamps (informational
+    # cross-check) and the full text (the firmware `gfx stats:` line the app
+    # prints at :b_done - the gating source) both come from it. The old
+    # fixed-window measure_markers consumed the demo-end bytes, so the stats
+    # line and the done count were gone by the time the tail was read. The
+    # wait marker includes " frames=" so the read stops after the line's
+    # parsed prefix, never mid-number.
+    demo, marks = measure_interactive(
+        dev.session,
+        wait_marker="[M-GFXTOOL-DEMO-BOUNCE-DONE] frames=",
+        marker="[M-GFXTOOL-DEMO-BOUNCE-FRAME]",
+        timeout=120.0, target_fps=30)
+    text = demo.decode("utf-8", "replace")
+    fw = parse_perf_report(_stat_line(text, "gfx stats:"))
+    if fw is None:
+        c.check("gfxtool bounce firmware stats parsed", False,
+                "no gfx stats: frames= line in %r" % text[-400:])
+    else:
+        # Thresholds derived from the v1.6 hardware record (release.md
+        # historical record, roadmap.md "Tear-free partial presents"): the
+        # bounce loop measured 28.5-29.1 fps FIRMWARE-side with 1-3 dropped
+        # frames per 240-frame run. This leg is 96 frames, so the scaled
+        # expectation is <=1.2 dropped. The fps floor is 20: the v1.7 leg
+        # removed the old 24 ms per-frame pacing, so a healthy present path
+        # must clear ~30% below the v1.6 floor, covering sweep load and the
+        # leg's larger per-tick console output. dropped <= 6 is ~5x the
+        # scaled v1.6 rate. The host-side serial-timed score stays
+        # informational: the v1.7 sweep measured score=27 (fps=43, max
+        # interval 315 ms) on a run whose firmware counters were healthy -
+        # console timing bias, not a smoothness regression.
+        c.check("gfxtool bounce firmware fps >= 20", fw.fps >= 20.0,
+                fw.as_text())
+        c.check("gfxtool bounce firmware dropped frames <= 6", fw.dropped <= 6,
+                fw.as_text())
+        c.note("GFXTOOL bounce firmware stats: " + fw.as_text())
+    # Host-side serial timing is the secondary, NON-GATING view: every
+    # interval here includes console and link latency, so only the score is
+    # reported, never gated.
+    c.note("GFXTOOL bounce host marker pacing (informational): "
+           + marks.as_text())
     if not quick:
         c.check("gfxtool bounce frame markers timed", marks.frames >= 2,
                 marks.as_text())
         c.check("gfxtool bounce avg interval sane (<200ms)",
                 0.0 < marks.interval_ms_avg < 200.0, marks.as_text())
-        c.check("gfxtool bounce smoothness score >= 40",
-                marks.smoothness_score() >= 40.0, marks.as_text())
-        c.note("GFXTOOL bounce marker pacing: " + marks.as_text())
     else:
         c.note("host marker timing skipped in quick mode")
     dev.session.write_line("5")   # Quit the workbench

@@ -295,6 +295,10 @@ echo [M-GFXTOOL-DEMO-BOUNCE]
 gfx clear 0x101820
 gfx load 0 %APPDRIVE%/BALL.BMP
 gfx particles seed 4242
+rem The suite smoothness gate reads the FIRMWARE's present-to-present counter
+rem (gfx stats, no serial timing bias): scope it to exactly this 96-frame leg
+rem so the workbench tour's frames cannot dilute the measurement.
+gfx stats reset
 set b_score=0
 set b_lives=3
 set b_x=120
@@ -374,6 +378,10 @@ gfx show
 return
 
 :b_done
+rem Publish the leg's own firmware-measured pacing (fps/dropped) before the
+rem done marker: the host-side serial-timed score is biased by the console
+rem and cannot gate smoothness (s13 reads this line).
+gfx stats
 echo [M-GFXTOOL-DEMO-BOUNCE-DONE] frames=%b_n% score=%b_score%
 goto :wt_menu
 
