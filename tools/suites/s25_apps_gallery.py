@@ -455,6 +455,16 @@ def _publish(dev, c, app, bmp, want, source, identity_ok=True):
         os.makedirs(STAGING, exist_ok=True)
         try:
             img.save(path, "PNG", optimize=True)
+            # The staged PNG is the artifact the publish/audit path consumes;
+            # if it did not survive the write (disk full, a sibling staging
+            # purge), that is a recorded failed check, never a suite crash:
+            # the missing file is the capture/deployment failure evidence.
+            if not os.path.exists(path):
+                c.check(check_name, False,
+                        "no staged PNG at %s after the capture from %s "
+                        "(missing artifact: the capture did not produce a "
+                        "frame)" % (path, source or "the app"))
+                return False
             from PIL import Image
             with Image.open(path) as probe:
                 probe.load()
@@ -862,10 +872,22 @@ def run(dev, ctx):
 
     WRITTEN.clear()
     ATTEMPTED.clear()
-    if os.path.isdir(STAGING):
+    # Only the reference-panel run purges the shared staging folder: it is the
+    # only run that writes PNGs there. A non-reference run must never touch
+    # it - its purge used to delete the reference run's staged captures
+    # mid-publish (the concurrent two-board sweep), which aborted the s25
+    # harness with `FileNotFoundError: screenshots/gallery/<app>.png` on the
+    # reference board. Each removal is guarded too: the sibling run can
+    # legally have removed the entry between the listing and this remove, and
+    # a missing artifact is the closing gate's recorded failed check, never a
+    # suite crash.
+    if want == REFERENCE_SIZE and os.path.isdir(STAGING):
         for stale in os.listdir(STAGING):
             if stale.lower().endswith(".png"):
-                os.remove(os.path.join(STAGING, stale))
+                try:
+                    os.remove(os.path.join(STAGING, stale))
+                except FileNotFoundError:
+                    pass
     import tempfile
     tmp = tempfile.mkdtemp(prefix="p4gallery_")
     try:
