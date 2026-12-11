@@ -189,11 +189,16 @@ class DeviceSession:
 
         Policy by caller shape: a fast status/size read wants
         ``stall == timeout`` (any gap is fatal); only a long byte stream
-        needs the split. A ``stall`` larger than ``timeout`` is clamped —
-        the wall clock is always the binding window. Callers that do not
-        pass ``stall`` keep the old single-window behaviour exactly
-        (``stall`` defaults to ``timeout``), so existing callers are
-        unchanged.
+        needs the split. Long-stream stalls must exceed the board's
+        measured worst-case inter-byte gap — under sweep load the console
+        task is priority-1 and gets starved for multi-second windows, so a
+        healthy stream pauses mid-frame (measured >=10 s; the s25 round
+        failed at a 10 s stall with every shortfall ~13 mod 64 bytes, the
+        board stopping after a partial USB packet). A ``stall`` larger
+        than ``timeout`` is clamped — the wall clock is always the binding
+        window. Callers that do not pass ``stall`` keep the old
+        single-window behaviour exactly (``stall`` defaults to
+        ``timeout``), so existing callers are unchanged.
         """
         if stall is None:
             stall = timeout
@@ -598,7 +603,7 @@ class DeviceSession:
 
     def read_binary_frame(self, magic: bytes, size_timeout: float = 15.0,
                           data_timeout: float = 120.0,
-                          stall: float = 10.0) -> bytes:
+                          stall: float = 45.0) -> bytes:
         # Scan through any interleaved log text (the board keeps emitting
         # E/W/I lines while a binary stream is framed) until the magic appears,
         # instead of assuming the very next bytes are the header. Without this,
@@ -614,7 +619,6 @@ class DeviceSession:
         # slow stream (the s25 streaming shortfalls). The 4-byte size read
         # above stays a fast status read (stall == timeout).
         return self.read_exact(size, data_timeout, stall)
-
     # -- panic detection -------------------------------------------------
     def _analyze(self, text: str) -> None:
         """Record any boot reset causes in ``text``, then raise on panics.

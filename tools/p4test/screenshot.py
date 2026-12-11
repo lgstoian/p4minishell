@@ -169,8 +169,12 @@ def capture(dev: DeviceSession, out_dir: Optional[str] = None,
             # v1.4.3 keeps the transcript clean: successful screenshots are
             # header-only, so there is no "streaming" notice to wait for. The
             # BMPX magic is the prelude; read_binary_frame scans past any
-            # interleaved log text.
-            raw = dev.read_binary_frame(b"BMPX", 15.0, timeout, stall=10.0)
+            # interleaved log text. The prelude window is 30 s because the
+            # board can legitimately take ~10 s to start a capture under
+            # sweep load (the console task is priority-1); the payload gets
+            # the stream split (120 s wall clock, 45 s no-progress stall —
+            # the stall must exceed the board's measured worst-case gap).
+            raw = dev.read_binary_frame(b"BMPX", 30.0, timeout, stall=45.0)
             break
         except P4Error as exc:
             last_error = exc
