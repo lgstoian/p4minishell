@@ -586,6 +586,7 @@ typedef struct {
     bool spell_op_ok;                 /**< Set by worker: last spell op succeeded */
     int spell_op;                     /**< 0 = learn word, 1 = forget word */
     char spell_word[P4_CONFIG_SPELL_WORD_MAX + 1]; /**< Word for the spell op */
+    volatile bool view_pass_active;   /**< Set/cleared by the view around a chunked rebuild pass; the worker holds SD access (autosave) while true (V26) */
 } editor_control_t;
 
 #ifdef __cplusplus

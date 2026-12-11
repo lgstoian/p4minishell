@@ -1006,6 +1006,13 @@ static void editor_autosave_tick(editor_control_t *control)
     if (control == NULL || (doc = control->doc) == NULL) {
         return;
     }
+    if (control->view_pass_active) {
+        /* A chunked rebuild pass renders on the LVGL task, reading the
+         * editor's tiny_ttf font straight from the card; an autosave write
+         * here would race the same FATFS volume (bugs.md V26). The tick
+         * fires again as soon as the pass settles. */
+        return;
+    }
     if (P4_CONFIG_EDITOR_AUTOSAVE_SECS <= 0) {
         return;
     }

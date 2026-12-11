@@ -1074,6 +1074,42 @@ static bool editor_chunk_pass_running(void)
     return s_chunk_active;
 }
 
+/* Worker-request bits held while a chunked pass is mid-flight (bugs.md V26).
+ * While the pass runs the LVGL task reads the editor's tiny_ttf font straight
+ * from the card, and a concurrent SD session on the worker (save / reload /
+ * spell dictionary write) races the same FATFS volume: the pass then parses
+ * garbage font bytes and asserts inside stbtt. The held bits are raised at
+ * the pass's settle points (finalize tail / abort). */
+static EventBits_t s_chunk_deferred = 0;
+
+/** Signal one worker-request event bit, or hold it while a chunked pass
+ *  runs (V26 above). */
+static void editor_worker_signal(editor_control_t *ctl, EventBits_t bit)
+{
+    if (ctl == NULL || ctl->event_group == NULL) {
+        return;
+    }
+    if (editor_chunk_pass_running()) {
+        s_chunk_deferred |= bit;
+        return;
+    }
+    xEventGroupSetBits((EventGroupHandle_t)ctl->event_group, bit);
+}
+
+/** Raise the deferred worker-request bits once a chunked pass has settled.
+ *  Called from the finalize tail and the abort path, which run on the LVGL
+ *  task after the last font access of the pass. */
+static void editor_worker_flush_deferred(void)
+{
+    editor_control_t *ctl = s_editor_view.control;
+
+    if (s_chunk_deferred != 0 && ctl != NULL && ctl->event_group != NULL) {
+        xEventGroupSetBits((EventGroupHandle_t)ctl->event_group,
+                           s_chunk_deferred);
+    }
+    s_chunk_deferred = 0;
+}
+
 /** Abort a running chunked pass and free its scratch state. The view is
  *  closing (or lost its document), so nothing is rebuilt from here. */
 static void editor_chunk_pass_abort(void)
@@ -1093,6 +1129,10 @@ static void editor_chunk_pass_abort(void)
     editor_mem_free(s_chunk_wrap);
     s_chunk_wrap = NULL;
     s_editor_view.render_busy = false;
+    if (s_editor_view.control != NULL) {
+        s_editor_view.control->view_pass_active = false;
+    }
+    editor_worker_flush_deferred();
 }
 
 /** Finalize a completed chunked pass with the same widget tail as the
@@ -1141,6 +1181,10 @@ static void editor_chunk_finish(void)
     } else {
         editor_status_default();
     }
+    if (s_editor_view.control != NULL) {
+        s_editor_view.control->view_pass_active = false;
+    }
+    editor_worker_flush_deferred();
 }
 
 /** One fire of the persistent rebuild pump: render rows for at most
@@ -1271,6 +1315,10 @@ static void editor_rebuild_start_chunked(void)
     s_editor_view.render_first = 0;
     s_editor_view.render_busy = true;
     s_chunk_active = true;
+    if (s_editor_view.control != NULL) {
+        /* The worker skips autosave while the pass renders (V26). */
+        s_editor_view.control->view_pass_active = true;
+    }
 
     lv_timer_set_period(s_rebuild_timer, P4_CONFIG_EDITOR_REBUILD_TICK_MS);
     lv_timer_reset(s_rebuild_timer);
@@ -1326,6 +1374,12 @@ static void editor_rebuild_sync(void)
     editor_build_selection();
     editor_ensure_cursor_visible();
     editor_status_default();
+    if (s_editor_view.control != NULL) {
+        s_editor_view.control->view_pass_active = false;
+    }
+    /* A pass that rerouted here (restart found the document below the chunk
+     * threshold) may hold deferred worker-request bits (V26). */
+    editor_worker_flush_deferred();
 }
 
 /** Rebuild the editor content, routing a very large wrap-on (non-windowed)
@@ -2341,9 +2395,7 @@ static void editor_save_as(void)
     snprintf(ctl->save_as_path, sizeof(ctl->save_as_path), "%s",
              s_editor_view.prompt_buf);
     ctl->save_requested = true;
-    if (ctl->event_group != NULL) {
-        xEventGroupSetBits((EventGroupHandle_t)ctl->event_group, EDITOR_EVENT_SAVE);
-    }
+    editor_worker_signal(ctl, EDITOR_EVENT_SAVE);
     editor_status("saving to %s...", s_editor_view.prompt_buf);
 }
 
@@ -2416,10 +2468,7 @@ static void editor_prompt_commit(void)
                  sizeof(s_editor_view.control->open_path), "%s",
                  s_editor_view.prompt_buf);
         s_editor_view.control->open_requested = true;
-        if (s_editor_view.control->event_group != NULL) {
-            xEventGroupSetBits((EventGroupHandle_t)s_editor_view.control->event_group,
-                               EDITOR_EVENT_OPEN);
-        }
+        editor_worker_signal(s_editor_view.control, EDITOR_EVENT_OPEN);
         s_editor_view.prompt = EDITOR_PROMPT_NONE;
         editor_status("opening %s...", s_editor_view.prompt_buf);
         break;
@@ -2657,10 +2706,7 @@ static void editor_request_save(void)
         return;
     }
     ctl->save_requested = true;
-    if (ctl->event_group != NULL) {
-        xEventGroupSetBits((EventGroupHandle_t)ctl->event_group,
-                           EDITOR_EVENT_SAVE);
-    }
+    editor_worker_signal(ctl, EDITOR_EVENT_SAVE);
     editor_status("saving...");
 }
 
@@ -2678,10 +2724,7 @@ static void editor_request_reload(void)
         return;
     }
     ctl->reload_requested = true;
-    if (ctl->event_group != NULL) {
-        xEventGroupSetBits((EventGroupHandle_t)ctl->event_group,
-                           EDITOR_EVENT_RELOAD);
-    }
+    editor_worker_signal(ctl, EDITOR_EVENT_RELOAD);
     editor_status("reloading...");
 }
 static void editor_apply_key(editor_key_t key, char ch)
@@ -3178,6 +3221,7 @@ bool editor_view_open(editor_doc_t *doc, editor_control_t *control)
     s_editor_view.control = control;
     s_editor_view.surface = surface;
     s_editor_view.preview = false;
+    s_chunk_deferred = 0;   /* a fresh session carries no held worker bits */
     s_editor_view.find_case = P4_CONFIG_EDITOR_FIND_CASE_SENSITIVE;
     s_editor_view.wrap = false;
     /* Spellcheck starts on only if a wordlist is already loaded (the worker
@@ -3549,10 +3593,7 @@ static bool editor_spell_request(int op, const char *word)
     snprintf(ctl->spell_word, sizeof(ctl->spell_word), "%s", word);
     ctl->spell_op = op;
     ctl->spell_op_requested = true;
-    if (ctl->event_group != NULL) {
-        xEventGroupSetBits((EventGroupHandle_t)ctl->event_group,
-                           EDITOR_EVENT_SPELL);
-    }
+    editor_worker_signal(ctl, EDITOR_EVENT_SPELL);
     return true;
 }
 
@@ -3713,10 +3754,7 @@ void editor_view_set_save_requested(void)
 {
     if (s_editor_view.control != NULL) {
         s_editor_view.control->save_requested = true;
-        if (s_editor_view.control->event_group != NULL) {
-            xEventGroupSetBits((EventGroupHandle_t)s_editor_view.control->event_group,
-                               EDITOR_EVENT_SAVE);
-        }
+        editor_worker_signal(s_editor_view.control, EDITOR_EVENT_SAVE);
     }
 }
 
