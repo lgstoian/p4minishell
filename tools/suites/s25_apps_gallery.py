@@ -74,6 +74,31 @@ WRITTEN = set()
 # the run never attempted.
 ATTEMPTED = set()
 
+# The serial mirror must model the LIVE TUI grid: the Tab5 portrait panel runs
+# an ~80x97 grid, so the default 25-row model silently drops every row past 25
+# and a healthy mirrored frame reads as lit_rows=0 (the v1.7.0 sweep's mirror
+# failures on COM6). run() fills these from `tui status` before driving apps.
+MIRROR_ROWS = 25
+MIRROR_COLS = 80
+
+
+def _probe_grid(dev, c):
+    """Size the mirror from the live `tui status` grid (80x25 fallback)."""
+    global MIRROR_ROWS, MIRROR_COLS
+    MIRROR_ROWS, MIRROR_COLS = 25, 80
+    try:
+        out = dev.run("tui status", timeout=20)
+        # Same report line p4test/agent.py parses for its live-grid snippets:
+        # "grid fit <panel> -> <cols> x <rows>, cell <w>x<h>".
+        m = re.search(r"grid fit \S+ ->\s*(\d+)\s*x\s*(\d+)", out)
+        if m:
+            MIRROR_COLS, MIRROR_ROWS = int(m.group(1)), int(m.group(2))
+    except PanicError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - fall back to the classic grid
+        c.note("tui status grid probe failed (%s); mirror falls back to 80x25"
+               % exc)
+
 sys.path.insert(0, APPS)
 
 from app_manifest import (  # noqa: E402
@@ -92,6 +117,8 @@ from app_manifest import (  # noqa: E402
 # ``pre``       (delay, line, wait_marker|None) steps before the shot
 # ``shot``      "stream" | ("file", remote) | ("snap", key, marker, remote)
 # ``quit``      lines that take the app back to the shell
+# ``confirm``   for two-step closes: the prompt the first quit line arms;
+#               quit[1] must be the key that answers it (browser: q then y)
 # ``end``       marker proving the clean exit (None = shell echo is enough)
 # ``end_shell`` require a real shell answer after the quit lines
 # ``done``      for one-shots: the marker the app emits before we shoot
@@ -105,10 +132,21 @@ NON_VISUAL = {
     "svc", "memlog", "moodsvc",
 }
 
+# The app-snapshot legs (tcmd, snake) pull a ~1.8 MB BMP through SDFX with up
+# to three attempts at 300 s each (the pull budget documented in _pull_bmp),
+# plus two streaming-capture attempts (~85 s each when they exhaust under
+# load) and the marker waits. A legitimate full-load path therefore costs
+# 3*300 + 2*85 + ~120 s; the v1.7.0 sweep measured tcmd at 975 s and snake at
+# 935 s with every pull attempt exhausted, so the drive bound must cover that
+# arithmetic, not just the interactive phase. The wedge detector still fires
+# on the first marker wait that outlives the whole budget.
+SNAPSHOT_BUDGET = 1200.0
+
 SPECS = [
     # ---- TUI shells and menus -----------------------------------------
     dict(app="tcmd", cmd="launch TCMD", start="[M-TCMD-R]",
          shot=("snap", "p", "[M-TCMD-R]", "TCMD.BMP"),
+         drive_budget=SNAPSHOT_BUDGET,
          quit=["q"], end="[M-TCMD-DONE]"),
     dict(app="diag", cmd="launch DIAG", start="[M-DIAG-MENU]",
          shot="stream", shot_delay=1.0, quit=["9"], end="[M-DIAG-DONE]"),
@@ -126,7 +164,13 @@ SPECS = [
     dict(app="elite", cmd="launch ELITE", start="[M-ELITE-DOCKED]",
          shot="stream", shot_delay=2.0, quit=["5"], end="[M-ELITE-DONE]"),
     dict(app="browser", cmd="launch BROWSER", start="[M-BROWSER]",
-         shot="stream", shot_delay=3.0, quit=["q"], end="[M-BROWSER-DONE]"),
+         shot="stream", shot_delay=3.0,
+         # The browser modal close is a TWO-step confirm by design: the first
+         # key arms "Close browser? (y/n)" and the app's key handler answers
+         # the armed confirm with y/n/Esc ONLY (browser_app.c), so the closing
+         # key is quit[1]=y. `confirm` makes _drive check the armed prompt
+         # before sending it - its arrival is the contract's evidence.
+         confirm="Close browser?", quit=["q", "y"], end="[M-BROWSER-DONE]"),
     dict(app="sheet", cmd="launch SHEET", start="[M-SHEET]",
          shot="stream", shot_delay=2.0, quit=["q"], end="[M-SHEET-CLOSE]"),
     dict(app="calc", cmd="launch CALC", start="[M-SHEET-CALC]",
@@ -154,6 +198,7 @@ SPECS = [
          # demo advance (or exit) before the snapshot key, so send `p` as soon
          # as the Move? prompt is observed (the snap branch waits for it).
          shot=("snap", "p", "[M-SNAKE-SNAP]", "SNAKE.BMP"),
+         drive_budget=SNAPSHOT_BUDGET,
          quit=["q"], end="[M-SNAKE-DONE]"),
     dict(app="mood", cmd="launch MOOD", start="[M-MOOD]",
          pre=[(1.0, "1", "[M-MOOD-TREND]")],
@@ -526,8 +571,10 @@ def _drive(dev, c, spec, want):
     # Every byte the session reads is fed to the mirror screen model, so the
     # TUI the app presents over serial is assertable as text (the firmware
     # mirrors each presented frame with `tui mirror on`). Non-visual apps have
-    # no screen to assert.
-    s.mirror = MirrorFeeder() if visual else None
+    # no screen to assert. The row count is the LIVE grid (see _probe_grid),
+    # not the classic 80x25: a taller panel's rows must be modelled too.
+    s.mirror = (MirrorFeeder(rows=MIRROR_ROWS, cols=MIRROR_COLS)
+                if visual else None)
     started = time.time()
     budget = spec.get("drive_budget", 180.0)
     deadline = started + budget
@@ -590,6 +637,17 @@ def _drive(dev, c, spec, want):
 
     if visual:
         m = s.mirror
+        if m is not None:
+            # The mirror only ever sees what the app has presented so far: the
+            # altscreen-enter repaint paints the still-blank grid first
+            # (frames>0, lit_rows=0), and the app's first content frame can
+            # land seconds later under sweep load. Give it a bounded window
+            # instead of asserting on a race; the requirement itself is
+            # unchanged: the app's TUI must reach the mirror as reconstructable
+            # rows, and a never-lit app still fails the check below.
+            wait_to = min(time.time() + 8.0, deadline)
+            while m.ever_lit() < 3 and time.time() < wait_to:
+                s.read_for(min(0.5, max(0.05, wait_to - time.time())))
         lit = m.ever_lit() if m is not None else 0
         # Modal-only surfaces are LVGL widgets, not TUI cells, so they never
         # reach the mirror: frames == 0 is a NOTE, not a failure. When the app
@@ -653,17 +711,29 @@ def _drive(dev, c, spec, want):
         identity_ok = identity_ok and seen
         done_seen = seen
 
-    # --- Quit before pulling an app-written BMP ----------------------------
+    # ---- quit before pulling an app-written BMP ----------------------------
     exited = True
     if spec.get("quit") or spec.get("end") or spec.get("end_shell"):
         s.read_for(0.5)
         s.read_until(spec.get("prompt", "key?").encode(), 20.0)
         quit_lines = spec.get("quit", [])
         settle = spec.get("quit_settle", 0.6)
-        for index, line in enumerate(quit_lines):
-            if index:
-                s.read_for(settle)
-            s.write_line(line)
+        confirm = spec.get("confirm")
+        if confirm and len(quit_lines) >= 2:
+            # Two-step close contract (browser): the first key arms the
+            # confirm prompt and only y/n/Esc answers it, so the armed text
+            # is asserted (its arrival is the evidence), then quit[1] closes.
+            s.write_line(quit_lines[0])
+            got = _read_until(s, confirm, cap(10.0))
+            c.check("%s armed its close confirm %r" % (app, confirm),
+                    confirm.encode() in got, _tail(got))
+            s.read_for(0.4)
+            s.write_line(quit_lines[1])
+        else:
+            for index, line in enumerate(quit_lines):
+                if index:
+                    s.read_for(settle)
+                s.write_line(line)
         if spec.get("end"):
             guard()
             got = _read_until(s, spec["end"], cap(18.0))
@@ -786,6 +856,8 @@ def run(dev, ctx):
     if want != REFERENCE_SIZE:
         c.note("panel is %dx%d; the docs gallery is the %dx%d reference board "
                "(no PNG will be written on this panel)" % (want + REFERENCE_SIZE))
+    # The mirror needs the LIVE grid before any app is driven.
+    _probe_grid(dev, c)
 
     WRITTEN.clear()
     ATTEMPTED.clear()
