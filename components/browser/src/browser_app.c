@@ -59,6 +59,7 @@ typedef enum {
 
 typedef struct {
     const char *initial_url;
+    EventGroupHandle_t eg;      /**< Session event group handed by modal_surface_run. */
     browser_panel_t panel;
     bool address_mode;
     char address[BROWSER_APP_ADDR_BYTES];
@@ -206,13 +207,19 @@ static void browser_app_set_panel(browser_app_ctx_t *ctx, browser_panel_t panel)
     browser_app_refresh(ctx);
 }
 
-/** Ask for confirmation first; the second call (or 'y') closes. Uses the ONE
- *  modal runtime signal, so no private event group is created. */
+/** Ask for confirmation first; the second call (or 'y') closes. The close is
+ *  signalled on the session event group directly (the same write
+ *  modal_surf.c's surf_request_close makes): modal_runtime_signal would
+ *  re-take the NON-recursive runtime mutex that handle_serial_line /
+ *  handle_usb_key already hold while dispatching, deadlocking the console
+ *  reader (V25). */
 static void browser_app_request_close(browser_app_ctx_t *ctx)
 {
     if (ctx->confirm_close) {
         ctx->confirm_close = false;
-        (void)modal_runtime_signal(MODAL_EVENT_CLOSE_REQUEST);
+        if (ctx->eg != NULL) {
+            xEventGroupSetBits(ctx->eg, MODAL_EVENT_CLOSE_REQUEST);
+        }
         return;
     }
     ctx->confirm_close = true;
@@ -243,7 +250,9 @@ static bool browser_app_key(void *ctx_ptr, uint8_t key_code, uint8_t modifiers,
     if (ctx->confirm_close) {
         if (ascii == 'y' || ascii == 'Y') {
             ctx->confirm_close = false;
-            (void)modal_runtime_signal(MODAL_EVENT_CLOSE_REQUEST);
+            if (ctx->eg != NULL) {
+                xEventGroupSetBits(ctx->eg, MODAL_EVENT_CLOSE_REQUEST);
+            }
             return true;
         }
         if (ascii == 'n' || ascii == 'N' || key_code == 0x29) {
@@ -479,7 +488,7 @@ static bool browser_app_open(void *ctx_ptr, EventGroupHandle_t eg)
 {
     browser_app_ctx_t *ctx = (browser_app_ctx_t *)ctx_ptr;
 
-    (void)eg;
+    ctx->eg = eg;   /* close requests are signalled directly (V25) */
     modal_register_osk_handler(browser_app_osk, ctx);
     browser_engine_init();
     browser_engine_set_view_rows(BROWSER_APP_ROWS);
