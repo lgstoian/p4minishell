@@ -348,7 +348,7 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V5 | F45 USB MSC attach hang: fix applied but never confirmed with a physical stick; keep `usb msc` labelled experimental | OPEN - hardware repro required |
 | V6 | s24 stale-surface quirk (alpha reads black after long sessions until power-cycle) | OPEN - unroot-caused |
 | V7 | Live TLS E2E (`net tls`, `pim net`) blocked by bench topology (F37) | TRACKED - environment |
-| V8 | `taskLVGL` watchdog (CPU 1 starves) while the editor/browser renders a very large document (12k-14k lines); reproduced on COM3, needs a root-cause fix | OPEN - reproduced |
+| V8 | `taskLVGL` watchdog (CPU 1 starves) while the editor/browser renders a very large document (12k-14k lines); reproduced on COM3, needs a root-cause fix | FIXED - board verification pending |
 | V9 | `CORRUPT HEAP: Bad tail` in QuickJS (`js_psram_realloc` -> `multi_heap_get_allocated_size`) while the browser evaluates a live page's script (`browser https://example.com/`) - **root-caused off-board and fixed** | FIXED - board verification pending |
 | V10 | `task_wdt` (IDLE0 starved) during the on-board Unity suite: `p4heap`'s tagged-block registry was a flat array, so freeing a 65k-line editor document was O(n^2) (68.6 s measured) | FIXED |
 | V11 | The host `webapp`/`browser`/`web_screens` gates silently ran a stale `host_webapp_render.elf`, so a real baseline drift went unnoticed for a day | FIXED (rebaselined) - freshness guard OPEN |
@@ -387,7 +387,35 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
   `editor_rebuild` -> `editor_render_spans` -> `editor_render_row` from
   `editor_serial_line_cb`, but the flashed ELF differs from the host build, so the
   frames need a matching-ELF symbolization before the fix.
-- **Status:** OPEN - root cause and fix pending.
+- **Root cause:** a serial line reaches the editor as one `editor_async_call` per
+  line (editor.c), and the callback feeds the typed chars through
+  `editor_view_batch_begin/end` so the line costs one rebuild, not one per char
+  (that part was already fixed by the db4e852f batch coalescing). But with wrap
+  ON the windowing virtualization is inactive by design
+  (`editor_windowing_active()` returns false whenever wrap is on), so that one
+  rebuild renders EVERY row of the document in a single synchronous pass on the
+  LVGL task: `editor_wrap_rebuild` does one tagged-PSRAM realloc plus one
+  `lv_font_get_glyph_width` per character, `editor_render_row` builds heap spans
+  for the whole document, and `lv_obj_update_layout` runs LVGL's per-glyph
+  snippet layout over it all - multi-seconds with zero yield points, so IDLE1
+  starves and the task watchdog fires. A residual of the same shape: docs under
+  the undo snapshot threshold serialized their full content per typed character
+  (`editor_doc_undo_mark` inside `editor_apply_ascii`).
+- **Fix:** (1) `editor_rebuild` routes a wrap-on document above
+  `P4_CONFIG_EDITOR_CHUNK_ROWS` through a chunked pass driven by a persistent
+  LVGL timer: every fire renders at most `P4_CONFIG_EDITOR_REBUILD_BUDGET_MS` of
+  rows (at least one row), builds the per-row wrap-chunk cache incrementally in
+  the same slices, and finalizes exactly like the synchronous tail when done;
+  rebuild requests landing mid-pass coalesce into a stale-flag and the pass
+  restarts from a fresh snapshot, so every slice stays bounded. Wrap-off
+  documents keep the windowed virtualization and small documents keep the
+  synchronous path unchanged. (2) `editor_surface_handle_serial_line` retries the
+  async queueing briefly (a slice can hold the LVGL port lock for one budget
+  window) before the existing drop-with-warning. (3) One serial line now costs
+  ONE undo snapshot: the first in-batch `editor_apply_ascii` marks once instead
+  of marking per character. Residual (documented, not fixed): a giant
+  single-line document cannot be subdivided by row chunking.
+- **Status:** FIXED - board verification pending.
 
 ### V9. `CORRUPT HEAP: Bad tail` while QuickJS parses a live page script
 
