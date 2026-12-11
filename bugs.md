@@ -369,6 +369,7 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V27 | `camera init` on Tab5 panicked - stack protection fault in `isp_task` (the prebuilt esp_video 1.1.2 hard-codes a 4 KB ISP task stack; no Kconfig knob) | FIXED - 8 KB via the managed-component patch pattern; init completes. `camera snap` now fails honestly (vendor AWB CCM out of range) - camera stays experimental |
 | V28 | `mpick` could never open: the option scan started at argv[2], skipping argv[1] where `/items` lives - always Usage + errorlevel 2 (since v1.6.0 RC 835eff5c); CALC.BAT exited immediately | FIXED - the scan starts at argv[1]; mpick opens and the CALC keypad works on both boards |
 | V29 | A PIM vCard FN containing a space stored the FN as the db index key verbatim; the space-delimited INDEX.TXT parser dropped the line, so the record vanished from count/find. A `pim put db <name>` into a missing db silently reported "nothing merged" after DONE | FIXED - every PIM db write routes through the public `pim_db_key()` sanitizer (FN preserved in the payload); the missing-db put prints an explicit error naming the db |
+| V30 | s25 streaming shortfalls (one wall-clock `read_exact` window expired against a healthy-but-slow ~46-69 KB/s stream, retries re-burned the budgets), the shared-staging purge race that aborted the COM3 gallery run (`FileNotFoundError: chat.png`), and the s14 palmtop viewer close (a `_shell_echo` probe that can never pass there + blind `q` retries cascading through :palm_back) | FIXED - no-progress `stall` window under the unchanged timeout backstop (per-caller policy, host canaries), reference-only guarded staging purge, marker/state close protocol (`[M-SHOWCASE-PALMTOP]` as the evidence, one ui-state-gated `q`); firmware TX-full spin now yields, the screenshot stream closes with a byte-accounted verdict, and the two board-side tail mechanisms are fixed: the IDF USJ ISR/writer interrupt-enable race (forced TX-ring drain at every stream end, `drain=R` in the verdict) and the priority-1 console-task starvation gaps (stall 45/60 s rides them) |
 
 ### V8. `taskLVGL` watchdog while rendering a very large document
 
@@ -948,6 +949,96 @@ is halted in the panic gdb stub, which blocks serial writes).
   missing db prints the explicit warning naming the db. New unit test
   `test_pim_db_key_index_safe` (space/delimiter/NULL/truncation) in the
   on-board suite (863 tests, 0 failures, 2 ignored, both boards).
+- **Status:** FIXED.
+
+
+### V30. s25 streaming shortfalls + shared-staging abort; s14 palmtop viewer close — **FIXED (2026-12-11)**
+
+- **Severity:** MEDIUM (harness reliability: lost captures and blown drive
+  budgets on healthy boards, plus a cross-board race that aborted the gallery
+  sweep; one s14 leg cascading backwards)
+- **Components:** host harness (`tools/p4test/session.py::read_exact`,
+  `screenshot.py::capture`, `sdbridge.py::pull_file`,
+  `suites/s25_apps_gallery.py`, `suites/s14_apps.py`) and firmware
+  observability (`components/shell/shell.c`,
+  `components/command/serial_commands.c`); the firmware protocol itself was
+  innocent in every finding.
+- **Root causes (established, 2026-12-11):**
+  1. `read_exact` enforced one wall-clock window. Under sweep load a BMPX/SDFX
+     stream sustains ~46-69 KB/s (vs ~512 KB/s idle), so the 40 s capture
+     window expired against a payload still arriving structurally clean
+     (V13-diag K==0); the shortfall was the in-flight tail, not lost bytes.
+     Every retry then re-burned its window, blowing drive budgets to ~950 s.
+  2. The COM3 `FileNotFoundError: screenshots/gallery/chat.png` abort was the
+     shared-staging race, not a lost capture: both boards' gallery runs purge
+     the same `screenshots/gallery` folder, so the non-reference run deleted
+     the reference run's staged PNGs mid-publish and the unguarded
+     `os.remove()` crashed the suite. (The capture that should have produced
+     chat.png had failed short - cause 1 - which is what made the artifact
+     missing.)
+  3. The s14 palmtop crypt leg probed `_shell_echo` while closing the note
+     viewer. That probe can NEVER pass there (the shell does not own input
+     between the viewer closing and the leg-menu `list` reopening), and each
+     blind `q` retry closed a freshly reopened menu modal, cascading backwards
+     through `:palm_back`.
+- **Fixes:**
+  1. `read_exact` gained a no-progress `stall` window (default = timeout, so
+     existing callers are unchanged) under the unchanged absolute `timeout`
+     backstop: it fails early only when no byte arrives for `stall` seconds.
+     Policy: frame payload 120 s/10 s, screenshot capture 120 s/10 s, SDFX
+     pull 300 s/20 s, V13 diag 180 s/10 s. Four host-only canaries
+     (`read_exact_self_test`) prove gap-raises-early, trickle-completes, and
+     unchanged default behaviour; `capture()` also quiet-drains before a
+     retry instead of a blind sleep.
+  2. The staging purge runs only on the reference panel, every removal
+     tolerates a sibling's removal, and `_publish` records a missing staged
+     PNG as the failed check it is.
+  3. One `q` after the 4 s arm window, then `[M-SHOWCASE-PALMTOP]` as the
+     viewer-closed evidence; a second `q` only when `ui state /b` still
+     reports `modal=viewer`. No blind retry. The browser close drivers keep
+     their verified q-then-q contract.
+- **Firmware observability (same round):** `shell_uart_console_write_bytes`
+  yields one tick when the TX ring is full instead of spinning at worker
+  priority; the screenshot stream now closes with the `send` path's
+  byte-accounted verdict (`screenshot: streamed N/N bytes in T ms (KB/s,
+  drain=R)`) and `serial_write_raw` returns the accepted byte count.
+- **Root cause of the residual tail (measured 2026-12-12):** with the stall
+  window in place the shortfalls shrank to 22-333 bytes and every one was
+  ~13 mod 64 bytes - the board stopping mid-frame after a partial USB
+  packet. The instrumented capture clone (`tools/repro_s25_capture.py`)
+  proved the host side was fine (mirror cost 0.39 s total, reads
+  continuous) while one read saw no byte for 10.3 s. Two board-side
+  mechanisms, both fixed:
+  1. the IDF USJ ISR/writer interrupt-enable is a read-modify-write on the
+     same register, and the ISR's no-data branch (which disables
+     `USB_SERIAL_JTAG_INTR_SERIAL_IN_EMPTY`) can come out last with bytes
+     still queued in the driver TX ring; a framed stream ending with a TUI
+     page on the glass then has no follow-up console write to un-stick it.
+     `shell_uart_console_rx_end` now forces the drain (wait_tx_done per
+     20 ms tick, re-arming the TX interrupt on every timeout, 500 ms
+     budget; `drain=R` in the verdict line reports the re-arms);
+  2. under sweep load the console task is priority-1 and is starved for
+     multi-second windows, so a healthy stream pauses mid-frame for >=10 s.
+     The host's no-progress stall must exceed that gap: BMPX payload 45 s
+     (prelude window 30 s), SDFX pull 60 s (the SD read path's own O6
+     contention tail exceeds 60 s), V13 diag 45 s. The wall clocks are
+     unchanged.
+- **Verification (2026-12-11/12, both boards):**
+  - s14_apps **153/180 on both boards** (was 151/180; the delta is exactly
+    the two palmtop legs - "note viewer closed" and "crypt returned to the
+    leg menu" - now green on both, no new failures; the remaining 27 are the
+    known pre-existing modules-section race class, identical on both boards).
+  - s25_apps_gallery **COM6 97/97 (1079.6 s)** and **COM3 98/98 (1043.3 s,
+    zero failed attempts)** on the drain firmware - every streaming capture
+    and every SDFX snapshot pull succeeded on the first attempt, all PNGs
+    staged, drive budgets respected (the pre-fix sweeps burned ~950 s on one
+    app's retries).
+  - Serial-stream round (`tools/verify_serial_streams.py`) 7/7 on both
+    boards: byte-exact 256 KB receive/send, CRC-checked receive, and the
+    framed screenshot verdict printing `streamed N/N bytes` at 744 KB/s
+    (COM3, 2.4 ms/ms) and 735 KB/s (COM6), `drain=0`.
+  - Regressions on the drain firmware: s09_editor 36/36 (COM6) and
+    s20_website 12/12 (both boards).
 - **Status:** FIXED.
 
 
