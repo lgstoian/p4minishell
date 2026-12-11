@@ -16,20 +16,28 @@ See [`readme.md`](readme.md) for the feature tour and
 
 ### Open hardware verification (v1.7.0)
 
-The 2026-12-10 session on COM3/COM6 closed the Wi-Fi/portal/chat defects
-(V15-V22) and made the on-board Unity suite green on both boards, but no full
-sign-off is claimed. Still open:
+The 2026-12-10 session closed the Wi-Fi/portal/chat defects (V15-V22) and made
+the on-board Unity suite green on both boards. The 2026-12-11 session merged
+the V8 chunked editor rebuild and the V13 console frame gate (both
+hardware-verified: unit 862/0/2 and boot soak 20/20 re-banked on the merged
+firmware), rebaselined the app transcripts (V3, 18/20) and fixed five further
+defects found on hardware (V25-V29). Still open before sign-off:
 
-- **Full `p4test` sweep triage** - the first complete `--keep-going` sweep has
-  failing suites, tracked with triage direction in [`bugs.md`](bugs.md) V23
-  (the renderer text-joining bug is fixed; COM3 `wikipedia` H1 is
-  viewport-dependent, and `v16_features`, `gfx_web_rich`, `storage`, `perf`,
-  flaky `data`, `apps`/`apps_gallery` timing, `website` V13 and the `debug`
-  harness parse remain). V13 and V14 are still open defects.
+- **Strict-green full tier + F27** - three consecutive clean full `p4test`
+  sweeps on both boards plus the dogfood soak ([`bugs.md`](bugs.md) F27); the
+  suite-level triage of the 2026-12-10 sweep is done (V23 classifications
+  landed as harness/app fixes), the remaining reds are the V25/V28-dependent
+  browser/CALC legs and the s14 palmtop / s25 streaming triages.
+- **V1/V2/V4** - the screenshot-determinism rebaseline + two verification
+  passes, the `apps_gallery` MOOD timing re-proof, and the DOS gallery/live
+  -Wikipedia recapture (the wikipedia live leg additionally needs the bench on
+  a live network; the offline text-joining fix holds, the live page needs its
+  own look).
 - **Deferred-hardware acceptance** - captive portal, TLS `CERTS` store, BLE HID
   host, serial PIM sync and record editing have focused-path evidence but no
   full acceptance gate ([`release.md`](release.md) §0); verify them or label
-  them experimental before release.
+  them experimental before release. `camera` stays experimental (V27: init
+  verified on the 8 KB `isp_task` stack, snap still fails honestly).
 
 ### Tear-free partial presents on the DSI panels
 
