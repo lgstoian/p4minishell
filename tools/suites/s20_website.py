@@ -64,7 +64,16 @@ def run(dev, ctx):
     except Exception as exc:  # noqa: BLE001
         c.check("showcase screenshot captured", False, str(exc))
 
-    dev.session.write_line("q")   # close the browser modal
+    # The browser modal's close is a TWO-step confirm by design:
+    # `browser_app_request_close` arms "Close browser? (y/n)" on the first
+    # close key, and the app's key handler answers that confirm with y/n/Esc
+    # ONLY (browser_app.c) - so the second key must be `y`. The confirm text
+    # arriving is itself evidence of the contract, so it is checked.
+    dev.session.write_line("q")
+    confirm = dev.session.read_until(b"Close browser?", 15.0)
+    c.check("browser close confirm armed", b"Close browser?" in confirm,
+            confirm[-200:].decode("utf-8", "replace"))
+    dev.session.write_line("y")
     rest = dev.session.read_until(b"[M-BROWSER-DONE]", 90)
     rest_text = rest.decode("utf-8", "replace")
     c.expect("BROWSER finished", "[M-BROWSER-DONE]", rest_text)
