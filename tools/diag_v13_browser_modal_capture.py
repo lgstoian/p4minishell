@@ -244,7 +244,12 @@ def main() -> int:
 
         payload = None
         try:
-            payload = session.read_exact(declared, FRAME_DATA_TIMEOUT)
+            # The payload is a long byte stream, not a status read: the stall
+            # window (no byte for 10 s) fails early on a genuinely dead
+            # device, while a healthy-but-slow stream keeps the full wall
+            # clock (the s25 streaming shortfalls).
+            payload = session.read_exact(declared, FRAME_DATA_TIMEOUT,
+                                         stall=10.0)
             c.check("payload read (read_exact always succeeds)",
                     len(payload) == declared,
                     "%d/%d bytes" % (len(payload), declared))

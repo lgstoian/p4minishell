@@ -132,7 +132,7 @@ def parse_bmp(data: bytes) -> Bmp:
 
 
 def capture(dev: DeviceSession, out_dir: Optional[str] = None,
-            name: Optional[str] = None, timeout: float = 40.0,
+            name: Optional[str] = None, timeout: float = 120.0,
             unwind: bool = True) -> Bmp:
     """Grab the live screen (works while a modal/editor is open).
 
@@ -170,7 +170,7 @@ def capture(dev: DeviceSession, out_dir: Optional[str] = None,
             # header-only, so there is no "streaming" notice to wait for. The
             # BMPX magic is the prelude; read_binary_frame scans past any
             # interleaved log text.
-            raw = dev.read_binary_frame(b"BMPX", 15.0, timeout)
+            raw = dev.read_binary_frame(b"BMPX", 15.0, timeout, stall=10.0)
             break
         except P4Error as exc:
             last_error = exc
@@ -178,7 +178,11 @@ def capture(dev: DeviceSession, out_dir: Optional[str] = None,
                 if not unwind:
                     # A foreground app owns the input and will never yield it;
                     # leave it alive and let the caller record the miss.
-                    time.sleep(0.6)
+                    # Drain before retrying instead of a blind sleep: a frame
+                    # (or app chatter) still in flight must not be racing the
+                    # next attempt's reset_input/marker wait (the s25
+                    # streaming shortfall made attempt 2 start mid-stream).
+                    dev.quiet_for(budget=2.0, floor=0.4)
                     continue
                 # A foreground app owning the input (a `key?` prompt) swallows
                 # the screenshot line; send the documented foreground break so
@@ -189,7 +193,10 @@ def capture(dev: DeviceSession, out_dir: Optional[str] = None,
                     dev.write(b"\x03\r\n")
                 except Exception:  # noqa: BLE001
                     pass
-                time.sleep(0.6)
+                # Quiet-drain (not a blind sleep): after the break the app
+                # still emits its abort tail and the console re-opens; racing
+                # that stream made attempt 2 read a mid-flight frame.
+                dev.quiet_for(budget=2.0, floor=0.4)
                 continue
             raise
     if raw is None:

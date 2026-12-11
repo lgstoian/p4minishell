@@ -54,7 +54,7 @@ PANICS = (
 )
 
 __all__ = ["DeviceSession", "P4Error", "PanicError", "read_until_self_test",
-           "script_self_test"]
+           "read_exact_self_test", "script_self_test"]
 
 
 class P4Error(RuntimeError):
@@ -168,21 +168,62 @@ class DeviceSession:
                 return chunk
         return b""
 
-    def read_exact(self, n: int, timeout: float = 30.0) -> bytes:
-        """Read exactly ``n`` bytes, using the pushback buffer first."""
+    def read_exact(self, n: int, timeout: float = 30.0,
+                   stall: Optional[float] = None) -> bytes:
+        """Read exactly ``n`` bytes, using the pushback buffer first.
+
+        Two windows, because a healthy-but-slow board stream is not a dead one
+        (the s25 streaming notes: under load a BMPX/SDFX stream sustains
+        ~46-69 KB/s versus ~512 KB/s idle, so a wall-clock window expired
+        against a payload that was still arriving structurally clean — the
+        shortfall was the in-flight tail, not lost bytes):
+
+          * ``stall`` (default: ``timeout``) is the NO-PROGRESS window. The
+            read fails early only when no byte has arrived for ``stall``
+            seconds; a caller's per-chunk progress keeps resetting it. Long
+            byte streams get a small stall (10-20 s) so a genuinely stalled
+            device fails within seconds, while the transfer keeps its full
+            wall-clock budget.
+          * ``timeout`` stays the absolute backstop: even a continuous
+            trickle cannot outlive it.
+
+        Policy by caller shape: a fast status/size read wants
+        ``stall == timeout`` (any gap is fatal); only a long byte stream
+        needs the split. A ``stall`` larger than ``timeout`` is clamped —
+        the wall clock is always the binding window. Callers that do not
+        pass ``stall`` keep the old single-window behaviour exactly
+        (``stall`` defaults to ``timeout``), so existing callers are
+        unchanged.
+        """
+        if stall is None:
+            stall = timeout
+        stall = min(stall, timeout)
         out = bytearray()
         if self._rx:
             take = min(n, len(self._rx))
             out += self._rx[:take]
             del self._rx[:take]
         end = time.time() + timeout
-        while len(out) < n and time.time() < end:
-            chunk = self._read_serial(n - len(out), max(0.1, end - time.time()))
-            if not chunk:
-                continue
-            out += chunk
+        last_byte = time.time()
+        stalled = False
+        while len(out) < n:
+            if time.time() >= end:
+                break
+            chunk = self._read_serial(
+                n - len(out),
+                max(0.05, min(stall, end - time.time())))
+            if chunk:
+                out += chunk
+                last_byte = time.time()
+            elif time.time() - last_byte >= stall:
+                stalled = True
+                break
         if len(out) != n:
-            raise P4Error("read_exact(%d) got %d bytes" % (n, len(out)))
+            if stalled:
+                raise P4Error("read_exact(%d) got %d bytes: no byte for "
+                              "%.1fs (stall window)" % (n, len(out), stall))
+            raise P4Error("read_exact(%d) got %d bytes within %.1fs"
+                          % (n, len(out), timeout))
         return bytes(out)
 
     def read_until(self, marker: bytes, timeout: float = 15.0,
@@ -556,7 +597,8 @@ class DeviceSession:
         return self.read_for(settle)
 
     def read_binary_frame(self, magic: bytes, size_timeout: float = 15.0,
-                          data_timeout: float = 60.0) -> bytes:
+                          data_timeout: float = 120.0,
+                          stall: float = 10.0) -> bytes:
         # Scan through any interleaved log text (the board keeps emitting
         # E/W/I lines while a binary stream is framed) until the magic appears,
         # instead of assuming the very next bytes are the header. Without this,
@@ -566,7 +608,12 @@ class DeviceSession:
         # through to reading a size out of stale transcript bytes.
         prelude = self.read_until(magic, size_timeout, required=True)
         size = int.from_bytes(self.read_exact(4, size_timeout), "little")
-        return self.read_exact(size, data_timeout)
+        # The payload is a long byte stream, not a status read: the stall
+        # window (no byte for `stall` seconds) is what fails early on a
+        # genuinely dead device, while the wall clock only bounds the healthy
+        # slow stream (the s25 streaming shortfalls). The 4-byte size read
+        # above stays a fast status read (stall == timeout).
+        return self.read_exact(size, data_timeout, stall)
 
     # -- panic detection -------------------------------------------------
     def _analyze(self, text: str) -> None:
@@ -648,6 +695,102 @@ def read_until_self_test() -> int:
         print("  [%s] %s" % ("PASS" if ok else "FAIL", name))
     bad = sum(1 for _n, ok in checks if not ok)
     print("read_until self-test: %s (%d canaries)"
+          % ("PASS" if bad == 0 else "FAIL", len(checks)))
+    return 1 if bad else 0
+
+
+def read_exact_self_test() -> int:
+    """Host-only red canary for the stall-aware read_exact (no board needed).
+
+    Proves the three properties the streaming fix depends on: (a) a quiet gap
+    longer than the stall window fails early even with the wall clock left,
+    (b) a continuous (here: fast) trickle completes instead of being killed by
+    a total-duration stall, and (c) a caller that does not pass ``stall``
+    keeps the old single-window behaviour (stall == timeout).
+    """
+    import time as _time
+
+    class _TimedFake:
+        """A reader whose byte source honours the read window by sleeping."""
+
+        def __init__(self, chunks, sleep_per_call=0.0, sleep_first_call=0.0):
+            self._rx = bytearray()
+            self._chunks = list(chunks)
+            self._sleep = sleep_per_call
+            self._first_sleep = sleep_first_call
+            self.calls = 0
+
+        def _read_serial(self, n, _timeout):
+            self.calls += 1
+            if self.calls == 1 and self._first_sleep:
+                _time.sleep(self._first_sleep)
+            elif self._sleep:
+                _time.sleep(self._sleep)
+            chunk = self._chunks.pop(0) if self._chunks else b""
+            # The real serial read returns at most n bytes per call and the
+            # unread remainder stays in the OS buffer; keep it queued so the
+            # pushback+serial handoff splits exactly like live I/O.
+            if len(chunk) > max(0, n):
+                self._chunks.insert(0, chunk[max(0, n):])
+                chunk = chunk[:max(0, n)]
+            return chunk
+
+    checks = []
+
+    # (a) A gap with no byte for longer than `stall` raises, even though the
+    # wall-clock `timeout` still had plenty of budget left. The old code
+    # would have burned the full 5 s window before failing.
+    fake = _TimedFake(chunks=[], sleep_first_call=0.2)
+    started = _time.time()
+    raised = False
+    stalled_msg = False
+    try:
+        DeviceSession.read_exact(fake, 4, timeout=5.0, stall=0.1)
+    except P4Error as exc:
+        raised = True
+        stalled_msg = "stall window" in str(exc)
+    elapsed = _time.time() - started
+    checks.append(("gap > stall raises early within timeout",
+                   raised and stalled_msg and elapsed < 4.9))
+
+    # (b) A continuous trickle completes inside the wall clock: progress
+    # keeps resetting the stall clock, so the transfer is never killed for
+    # taking longer than the stall window in total (the slow total is the
+    # point - a total-duration interpretation of `stall` would fail this).
+    fake = _TimedFake(chunks=[b"1", b"2", b"3", b"4", b"5", b"6", b"7", b"8"],
+                      sleep_per_call=0.02)
+    got = DeviceSession.read_exact(fake, 8, timeout=3.0, stall=0.2)
+    checks.append(("continuous trickle completes within timeout",
+                   got == b"12345678"))
+
+    # (c) Default behaviour is unchanged for existing callers: no `stall`
+    # argument behaves as stall == timeout (one silent window, then raise).
+    fake = _TimedFake(chunks=[])
+    fake._rx = bytearray(b"ab")
+    fake._chunks = [b"c"]
+    raised = False
+    started = _time.time()
+    try:
+        DeviceSession.read_exact(fake, 4, timeout=0.3)
+    except P4Error:
+        raised = True
+    elapsed = _time.time() - started
+    checks.append(("default (stall == timeout) unchanged",
+                   raised and 0.25 <= elapsed < 1.0))
+
+    # Pushback consumption still wins over the serial reader, and the unread
+    # serial remainder stays queued (the OS buffer equivalent) for the next
+    # read instead of being lost.
+    fake = _TimedFake(chunks=[b"tail"])
+    fake._rx = bytearray(b"head")
+    got = DeviceSession.read_exact(fake, 6, timeout=1.0)
+    checks.append(("pushback consumed first",
+                   got == b"headta" and fake._chunks == [b"il"]))
+
+    for name, ok in checks:
+        print("  [%s] %s" % ("PASS" if ok else "FAIL", name))
+    bad = sum(1 for _n, ok in checks if not ok)
+    print("read_exact self-test: %s (%d canaries)"
           % ("PASS" if bad == 0 else "FAIL", len(checks)))
     return 1 if bad else 0
 

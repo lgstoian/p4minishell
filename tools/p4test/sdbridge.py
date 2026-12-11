@@ -241,7 +241,13 @@ def pull_file(dev: DeviceSession, remote: str, timeout: float = 120.0) -> bytes:
                 continue
             raise P4Error(last_error)
         size = struct.unpack("<I", dev.read_exact(4, 15.0))[0]
-        payload = dev.read_exact(size, timeout)
+        # A 1.8 MB BMP payload is a long stream (the app-written snapshot
+        # path): fail early on a genuinely stalled device (no byte for
+        # `stall` seconds) while a healthy-but-slow stream keeps the full
+        # wall-clock budget (the s25 streaming shortfalls: the old
+        # single-window read expired against the in-flight tail and each
+        # retry re-burned the whole window).
+        payload = dev.read_exact(size, timeout, stall=20.0)
         # The device re-enables its console reader only AFTER emitting TX DONE
         # (components/command/serial_commands.c). Returning as soon as the
         # payload is read lets the next command arrive while that reader is

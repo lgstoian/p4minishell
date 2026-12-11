@@ -49,7 +49,7 @@ from .asserts import Checklist, SuiteResult
 from .device import Device
 from .local_config import wifi_credentials
 from .session import (PANICS, P4Error, PanicError, read_until_self_test,
-                      script_self_test)
+                      read_exact_self_test, script_self_test)
 from . import panic_symbols
 
 # Fast tier: the per-area smoke subset that gates feature delivery in
@@ -958,6 +958,8 @@ def _self_test_summary() -> int:
             print("     expected %r got %r" % (expected, got))
     # read_until's missing-marker canary is a host-only check too.
     if read_until_self_test() != 0:
+        bad += 1
+    if read_exact_self_test() != 0:
         bad += 1
     if script_self_test() != 0:
         bad += 1
