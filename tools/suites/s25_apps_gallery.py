@@ -166,11 +166,12 @@ SPECS = [
     dict(app="browser", cmd="launch BROWSER", start="[M-BROWSER]",
          shot="stream", shot_delay=3.0,
          # The browser modal close is a TWO-step confirm by design: the first
-         # key arms "Close browser? (y/n)" and the app's key handler answers
-         # the armed confirm with y/n/Esc ONLY (browser_app.c), so the closing
-         # key is quit[1]=y. `confirm` makes _drive check the armed prompt
-         # before sending it - its arrival is the contract's evidence.
-         confirm="Close browser?", quit=["q", "y"], end="[M-BROWSER-DONE]"),
+         # key arms "Close browser? (y/n)" and over SERIAL the armed confirm
+         # is answered by a second `q` (browser_app_serial routes it to
+         # request_close; y/n/Esc is the USB-key contract). `confirm` makes
+         # _drive check the armed prompt before sending it - its arrival is
+         # the contract's evidence.
+         confirm="Close browser?", quit=["q", "q"], end="[M-BROWSER-DONE]"),
     dict(app="sheet", cmd="launch SHEET", start="[M-SHEET]",
          shot="stream", shot_delay=2.0, quit=["q"], end="[M-SHEET-CLOSE]"),
     dict(app="calc", cmd="launch CALC", start="[M-SHEET-CALC]",

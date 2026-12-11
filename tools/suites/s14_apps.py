@@ -887,10 +887,10 @@ def _snake(dev, c):
 def _browser(dev, c):
     """Drive the browser app modal. The close is a TWO-step confirm by design:
     `browser_app_request_close` arms "Close browser? (y/n)" on the first close
-    key, and while that confirm is armed the app's key handler answers y/n/Esc
-    ONLY (browser_app.c) - a second `q` is swallowed and the modal stays up,
-    which is what wedged the COM6 sweep leg. So the exit is q -> y, and the
-    confirm text arriving is itself a check of the contract."""
+    key. Over SERIAL the armed confirm is answered by a second `q`
+    (browser_app_serial routes it to request_close; y/n/Esc is the USB-key
+    contract), so the exit is q -> q. The confirm text arriving is itself a
+    check of the contract."""
     s = dev.session
     s.reset_input()
     s.write_line("launch BROWSER")
@@ -906,7 +906,7 @@ def _browser(dev, c):
     confirm = s.read_until(b"Close browser?", 15)
     c.check("BROWSER close confirm armed", b"Close browser?" in confirm,
             confirm[-200:].decode("utf-8", "replace"))
-    s.write_line("y")
+    s.write_line("q")
     tail = s.read_until(b"[M-BROWSER-DONE]", 40)
     c.check("BROWSER exit marker [M-BROWSER-DONE]",
             "[M-BROWSER-DONE]" in tail.decode("utf-8", "replace"),
