@@ -503,10 +503,11 @@ pixels_ready:
                                     : 0u;
 
                 shell_print_ok("screenshot: streamed %lu/%lu bytes in %u ms "
-                               "(%lu KB/s)",
+                               "(%lu KB/s, drain=%lu)",
                                (unsigned long)streamed,
                                (unsigned long)total_size, ms,
-                               (unsigned long)(rate / 1024u));
+                               (unsigned long)(rate / 1024u),
+                               (unsigned long)shell_uart_console_tx_drain_rearms());
             }
         }
     }
