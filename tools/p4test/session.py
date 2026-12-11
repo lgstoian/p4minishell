@@ -493,24 +493,48 @@ class DeviceSession:
         return PROMPT_ANY.sub("", strip_ansi(line)).strip()
 
     def _split_script(self, text: str, cmds, tags) -> dict:
-        """Cut the batched transcript into one response block per sentinel."""
+        """Cut the batched transcript into one response block per sentinel.
+
+        The block for ``cmds[i]`` runs from the previous sentinel's output
+        line up to THIS sentinel's output line. The console prints a queued
+        line's prompt+echo as soon as the line is accepted, which can be
+        while the worker is still streaming the previous command's deferred
+        output (``sd info``'s fs-stats tail, a slow chkdsk pass) - so the
+        console echo of ``echo <tag>`` can sit in the MIDDLE of this block,
+        and ending the block at that echo mis-slices it (the v1.7.0 sweep's
+        5/10 ``sd info`` mis-slices, on both boards). The worker is serial,
+        so the tag's own OUTPUT line can never precede this command's
+        output; ending there keeps every such tail in the right block. The
+        interior sentinel bookkeeping (the early echo line, prompt re-prints)
+        is dropped below, so a clean transcript splits exactly as before.
+        """
         lines = text.splitlines()
         out = {}
-        tag_at, echo_at = {}, {}
+        tag_at = {}
         for i, line in enumerate(lines):
-            probe = self._line_probe(line)
+            raw = strip_ansi(line)
             for tag in tags:
-                if probe == tag and tag not in tag_at:
+                if tag in tag_at:
+                    continue
+                # Mirror _marked's normalisation: the console can glue the
+                # prompt and the tag output onto one line.
+                probe = PROMPT_ANY.sub("", raw.replace("echo " + tag, "")).strip()
+                if probe == tag:
                     tag_at[tag] = i
-                if probe == "echo " + tag and tag not in echo_at:
-                    echo_at[tag] = i
         for index, tag in enumerate(tags):
             start = tag_at[tags[index - 1]] + 1 if index else 0
-            stop = echo_at.get(tag, tag_at.get(tag, len(lines)))
+            stop = tag_at[tag]
             seg = lines[start:max(start, stop)]
             # The submitted command's own console echo leads the block.
             if seg and self._line_probe(seg[0]) == cmds[index].strip():
                 seg = seg[1:]
+            # Sentinels are harness bookkeeping: an early console echo of this
+            # block's own `echo <tag>` (see above) is dropped wherever it sits.
+            seg = [line for line in seg
+                   if self._line_probe(line) not in ("echo " + tag, tag)]
+            # A trailing prompt re-print belongs to the console, not the block.
+            while seg and self._line_probe(seg[-1]) == "":
+                seg.pop()
             out[tag] = "\n".join(seg).strip("\n")
         return out
 
@@ -685,6 +709,29 @@ def script_self_test() -> int:
     except P4Error:
         raised = True
     checks.append(("missing sentinels raise", raised))
+    # A deferred output tail can trail the console's early echo of the NEXT
+    # queued sentinel (the console prints the prompt+echo when the line is
+    # accepted, while the worker is still running the previous command). The
+    # block must keep that tail instead of ending at the early echo line.
+    inter = _ScriptFake(["sd info", "disk detail"], {}, ["TAGA", "TAGB"])
+    inter._chunks = [(
+        "sd info\r\n"
+        "sd.mount_point: /sdcard\r\n"
+        "sd.fs_total: 15.0 GiB\r\n"
+        "PS /sdcard> echo TAGA\r\n"
+        "sd.fs_used: 79.8 MiB\r\n"
+        "sd.fs_free: 14.9 GiB\r\n"
+        "TAGA\r\n"
+        "PS /sdcard> disk detail\r\n"
+        "disk.number: 0\r\n"
+        "PS /sdcard> echo TAGB\r\n"
+        "TAGB\r\n"
+        "PS /sdcard> ").encode()]
+    got = inter.run_script(["sd info", "disk detail"], timeout=2.0)
+    checks.append(("deferred tail survives an early sentinel echo",
+                   "sd.fs_free:" in got.get("TAGA", "") and
+                   "sd.fs_used:" in got.get("TAGA", "") and
+                   "disk.number: 0" in got.get("TAGB", "")))
     for name, ok in checks:
         print("  [%s] %s" % ("PASS" if ok else "FAIL", name))
     bad = sum(1 for _n, ok in checks if not ok)

@@ -230,12 +230,18 @@ def run(dev, ctx):
     c.expect("chkdsk reports free", "available", out_check)
     out_fix = dev.run("chkdsk /F", timeout=180)
     c.expect("chkdsk /f scans", "file(s)", out_fix)
-    outs = dev.run_script(("sd info", "disk detail"), timeout=120,
-                          labels=("sd", "disk"))
-    c.expect("sd info mount point", "sd.mount_point:", outs["sd"])
-    c.expect("sd info free space", "sd.fs_free:", outs["sd"])
-    c.expect("disk detail number", "disk.number:", outs["disk"])
-    c.expect("disk detail capacity", "disk.capacity:", outs["disk"])
+    # `sd info` prints its fs-stats block (fs_used/fs_free/cluster_bytes) as
+    # deferred output that can trail the next queued line's console echo, and
+    # `disk detail` behaves the same after its header line. Batched sentinels
+    # then mis-slice both blocks (5/10 boards in the v1.7.0 sweep, on both
+    # hardware records); run the pair as individual marker-synchronised
+    # commands, like the slow chkdsk passes above.
+    out_sd = dev.run("sd info", timeout=60)
+    c.expect("sd info mount point", "sd.mount_point:", out_sd)
+    c.expect("sd info free space", "sd.fs_free:", out_sd)
+    out_disk = dev.run("disk detail", timeout=60)
+    c.expect("disk detail number", "disk.number:", out_disk)
+    c.expect("disk detail capacity", "disk.capacity:", out_disk)
 
     # ---- cleanup: recursive remove with confirmation -----------------
     _confirm_destructive(dev, "rd /s /p %s" % D)
