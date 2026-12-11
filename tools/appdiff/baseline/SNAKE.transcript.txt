@@ -2,36 +2,39 @@ launch SNAKE
 [M-SNAKE]
 title: set to 'Snake'
 [M-RICH-SNAKE] board language tour
-[M-RICH-SNAKE-F] coord=N
-SHUD=score
 N
-[M-RICH-SNAKE-K] eaten=N   (xN)
-[M-RICH-SNAKE-S] pad=score.....
-DOS_THEME=green
+[M-RICH-SNAKE-K] host=pN
+[M-RICH-SNAKE-K] port=N
+[M-RICH-SNAKE-F] result=N
+[M-RICH-SNAKE-S] SNAKE rev=inimNp count=N pad=pNmini---- vals=pN,N
+[M-RICH-SNAKE-T] code=N msg=errorlevel N
 [M-DOS-SNAKE] screen=SNAKE-ARENA panels=N head="SNAKE" theme=green bars=N table=N spark=N status=Y
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-len=N
-score=N
-S[N]=N   (xN)
-fx=N
+╔══════════════════════════════════ SNAKE ★ �══════════════════════════════════╗║ ║║ ║║ ║║╔══════════════════════════════════ VGA ═══════════════════════════════════╗ ║║║ ║ ║║║ VGA NxN / N colours / SNAKE ║ ║║║ ║ ║║║ ║ ║║║ ║ ║║║ ║ ║║║ ║ ║║║ ║ ║║║ ║ ║║║ ║ ║║║ ║ ║║║ ║ ║║╚══════════════════════════════════════════════════════════════════════════╝ ║║ ║║ ║║ ║╚══════════════════════════════════════════════════════════════════════════════╝ [M-VGA-SNAKE] mode=NxN colors=N
+gfx: vga canvas NxN (N KB VRAM + N KB RGBN, N palette entries)
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NFFFF
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NANEAN
+gfx vga image: bad slot 'sd:/BALL.BMP' (N..N)
+gfx vga scale: usage: gfx vga scale
+gfx vga: mode=indexed w=N h=N vram_bytes=N palette=N scale=N
+[M-VGA-SNAKE-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-SNAKE-DONE]
+┌──────────────────────────────────────────────────────────────────────────────┐│ │└──────────────────────────────────────────────────────────────────────────────┘│ score= ││ score= wasd │fx=N
 fy=N
-col=N   (xN)
-prev=N
-S[N]=N
-prev=N
-S[N]=N
-prev=N
-S[N]=N
-prev=N
-col=N
-prev=N
-S[N]=N
-prev=N
-S[N]=N
-prev=N
-S[N]=N
-prev=N
-[M-SNAKE-DONE]
+╔══════════════════════════════════ SNAKE ★ �══════════════════════════════════╗║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║╚══════════════════════════════════════════════════════════════════════════════╝║ Score N ║║ vN.N ║║ Length N ║║ wasd move ║║ Enter on serial ║║ p snap q quit ║║ Ns per step ║║ * ║q=N
+║ @ ║q=N
+║ O@ ║q=N
+║ OO@ ║q=N
+O q=N
+╔══════════════════════════════════ SNAKE ★ �══════════════════════════════════╗║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║╚══════════════════════════════════════════════════════════════════════════════╝║ Score N ║║ vN.N ║║ Length N ║║ wasd move ║║ Enter on serial ║║ p snap q quit ║║ Ns per step ║║ * ║q=N
+║ @ ║q=N
+║ O@ ║q=N
+║ OO@ ║q=N
+O q=N
+╔══════════════════════════════════ SNAKE ★ �══════════════════════════════════╗║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║╚══════════════════════════════════════════════════════════════════════════════╝║ Score N ║║ vN.N ║║ Length N ║║ wasd move ║║ Enter on serial ║║ p snap q quit ║║ Ns per step ║║ * ║q=N
+║ @ ║q=N
+║ O@ ║q=N
+║ OO@ ║q=N
+O q=N
+║ OO@ QUIT ║║ Score ║[M-SNAKE-DONE]

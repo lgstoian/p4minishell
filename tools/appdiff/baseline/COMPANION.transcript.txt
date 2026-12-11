@@ -1,55 +1,24 @@
 launch COMPANION
 title: set to 'PN Companion'
 [M-RICH-COMPANION] menu language tour
-[M-RICH-COMPANION-K] system=SYS
-[M-RICH-COMPANION-K] files=FILES
-CW=companion
-[M-RICH-COMPANION-F] value=N
-[M-RICH-COMPANION-S] pad=companion...
-DOS_THEME=amber
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
-pipe: at most N stages are supported
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
-[M-DOS-COMPANION] screen=COMPANION-HUB panels=N head="PN COMPANION" theme=amber bars=N table=Y spark=N status=Y
-[C-MENU]
+N
+[M-RICH-COMPANION-K] host=pN
+[M-RICH-COMPANION-K] port=N
+[M-RICH-COMPANION-F] result=N
+[M-RICH-COMPANION-S] COMPANION rev=inimNp count=N pad=pNmini---- vals=pN,N
+[M-RICH-COMPANION-T] code=N msg=errorlevel N
+╔═════════════════════════════════════ PN ═════════════════════════════════════╗║ ║╚══════════════════════════════════════════════════════════════════════════════╝────────────────────────────────────────────────────────────────────────────────║ [M-RICH-COMPANION] ║╔═════════════════ MODULES ══════════════════╗ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ╚════════════════════════════════════════════╝ pipe: at most N stages are supported
+╔═════════════════ MODULES ══════════════════╗ ┌───────── ACTIVITY ──────────┐ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ╚════════════════════════════════════════════╝ └─────────────────────────────┘ ║ ║ │ [###############.......] │ ║ ║ │ TASKS###########.......] │ ║ ║ │ [#######...............] │ ║ ║ │ IDLE####...............] │ ┌──────────────────────────────────────────────────────────────────────────────┐│ │└──────────────────────────────────────────────────────────────────────────────┘│ hub=companion ││ hub=companion N │[M-DOS-COMPANION] screen=COMPANION-HUB panels=N head="PN COMPANION" theme=amber bars=N table=Y spark=N status=Y
+║╔══════════════════════════════════ VGA ═══════════════════════════════════╗ │ ║║ ║ │ ║║ ║ │ ║║ ║ │ ║║ ║ │ ║║ ║ │ ║║ ║ │ ║║ ║ │ ║║ ║ │ ║║ ║ │ ╚║ ║─┘ ║ ║ ║ ║ ╚══════════════════════════════════════════════════════════════════════════╝ ║║ VGA NxN / N colours / COMPANION ║ │ [M-VGA-COMPANION] mode=NxN colors=N
+gfx: vga canvas NxN (N KB VRAM + N KB RGBN, N palette entries)
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NFFFF
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NANEAN
+gfx vga image: bad slot 'sd:/BALL.BMP' (N..N)
+gfx vga scale: usage: gfx vga scale
+gfx vga: mode=indexed w=N h=N vram_bytes=N palette=N scale=N
+[M-VGA-COMPANION-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-COMPANION-DONE]
+Pure-batch helper for PNMiniShell (sd:) ┌──────────────────────────────────── Main ────────────────────────────────────┐│ ││ ││ ││ ││ ││ ││ ││ ││ ││ ││ ││ ││ │└──────────────────────────────────────────────────────────────────────────────┘│ What would you like to do? ││ Live System - dashboard & status ││ File Tools - browse, view, notes ││ Network - wifi, ping, fetch ││ Fun / Demos - games, calc, RGB ││ Settings - brightness, volume │┌──────────────────────────────────────────────────────────────────────────────┐│ │└──────────────────────────────────────────────────────────────────────────────┘└───Use list to select, ESC to cancel──────────────────────────────────────────┘ Pure-batch helper for PNMiniShell[M-RICH-COMPANION] [C-MENU]
 [C-EXIT]

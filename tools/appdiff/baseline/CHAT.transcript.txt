@@ -1,0 +1,23 @@
+launch CHAT
+[M-CHAT]
+title: set to 'Chat'
+[M-RICH-CHAT] message language tour
+N
+[M-RICH-CHAT-K] host=pN
+[M-RICH-CHAT-K] port=N
+[M-RICH-CHAT-F] result=N
+[M-RICH-CHAT-S] CHAT rev=inimNp count=N pad=pNmini---- vals=pN,N
+[M-RICH-CHAT-T] code=N msg=errorlevel N
+╔═════════════════════════════════════ PN ═════════════════════════════════════╗║ ║╚══════════════════════════════════════════════════════════════════════════════╝────────────────────────────────────────────────────────────────────────────────║ [M-RICH-CHAT] ║ ╔══════════════════ INBOX ═══════════════════╗ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ╚════════════════════════════════════════════╝ ╔══════════════════ INBOX ═══════════════════╗ ┌────────── PEER ───────────┐ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ╚════════════════════════════════════════════╝ └───────────────────────────┘ ║ ║ │ [##################..] │ ║ ║ │ LINK###############..] │ ║ ║ │ [#######.............] │ ║ ║ │ QUEUE###.............] │ ┌──────────────────────────────────────────────────────────────────────────────┐│ │└──────────────────────────────────────────────────────────────────────────────┘│ host=offline ││ host=offline N │[M-DOS-CHAT] screen=CHAT-INBOX panels=N head="PN CHAT" theme=ice bars=N table=N spark=N status=Y
+╔══════════════════════════════════ VGA ═══════════════════════════════════╗│ ║ ║│ ║ ║│ ║ ║│ ║ ║│ ║ ║│ ║ ║│ ║ ║│ ║ ║│ ║ ║┘ ║ ║ ║ ║ ║ ║ ╚══════════════════════════════════════════════════════════════════════════╝ ║ VGA NxN / N colours / CHAT ║│ [M-VGA-CHAT] mode=NxN colors=N
+gfx: vga canvas NxN (N KB VRAM + N KB RGBN, N palette entries)
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NFFFF
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NANEAN
+gfx vga image: bad slot 'sd:/BALL.BMP' (N..N)
+gfx vga scale: usage: gfx vga scale
+gfx vga: mode=indexed w=N h=N vram_bytes=N palette=N scale=N
+[M-VGA-CHAT-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-CHAT-DONE]
+[M-RICH-CHAT] seq+str Board-to-board chat over the local linkHAT] seq+str ┌──────────────────────────────────── Menu ────────────────────────────────────┐│ ││ ││ ││ ││ ││ ││ ││ ││ ││ ││ │└──────────────────────────────────────────────────────────────────────────────┘│ N Host start/stop the SoftAP host ││ N Join join the host AP ││ N Send send a message ││ N Poll fetch new messages ││ N Log show the local log ││ N Status host/peer/sequence state ││ N Clear clear inbox and log ││ N Help command reference ││ N Quit │┌──────────────────────────────────────────────────────────────────────────────┐│ │└──────────────────────────────────────────────────────────────────────────────┘└───Tip: the host prints IP; the peer joins that address.─────────────┘[M-CHAT-DONE]

@@ -2,40 +2,22 @@ launch MOOD
 [M-MOOD]
 title: set to 'Mood'
 [M-RICH-MOOD] palette language tour
-[M-RICH-MOOD-K] calm=green
-[M-RICH-MOOD-K] strained=red
-MDW=mood
-[M-RICH-MOOD-F] pct=N
-[M-RICH-MOOD-S] pad=mood....
-DOS_THEME=green
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-SPX=N
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-[M-DOS-MOOD] screen=MOOD-LIVE panels=N head="MOOD" theme=green bars=N table=N spark=N status=Y
-rgb: LED off
+N
+[M-RICH-MOOD-K] host=pN
+[M-RICH-MOOD-K] port=N
+[M-RICH-MOOD-F] result=N
+[M-RICH-MOOD-S] MOOD rev=inimNp count=N pad=pNmini---- vals=pN,N
+[M-RICH-MOOD-T] code=N msg=errorlevel N
+╔════════════════════════════════════ MOOD ════════════════════════════════════╗║ ║╚══════════════════════════════════════════════════════════════════════════════╝ ────────────────────────────────────────────────────────────────────────────────║ [M-RICH-MOOD] ║║ [Mboard mood from live heap (mem includes PSRAM) ║ ╔══════════════ SAMPLE ══════════════╗ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ╚════════════════════════════════════╝ ║ [#] ║ ║ [#] [#] ║ ║ [#] [#] [#] ║ ║ [#] [#] [#] [#] ║ ║ [#] [#] [#] [#] [#] ║ ║ [#] [#] [#] [#] [#] [N] ║ ╔══════════════ SAMPLE ══════════════╗ ┌────────────── GAUGE ──────────────┐ ║ ║ │ │ ║ ║ │ │ ║ [#] [#] [#] [#] [#] [N] ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ╚════════════════════════════════════╝ └───────────────────────────────────┘ ║ [#] [#] [#] [#] [#] [N] ║ │ [###################.......] │ ║ [#] [#] [#] [#] [#] [N] ║ │ HEAP################.......] │ ║ ║ │ [############..............] │ ║ ║ │ PSRAM########..............] │ ┌──────────────────────────────────────────────────────────────────────────────┐│ │└──────────────────────────────────────────────────────────────────────────────┘│ mood=CALM ││ mood=CALM N │[M-DOS-MOOD] screen=MOOD-LIVE panels=N head="MOOD" theme=green bars=N table=N spark=N status=Y
+╔══════════════════════════════════ VGA ═══════════════════════════════════╗│ ║ ║│ ║ ║│ ║ ║│ ║ ║│ ║ ║│ ║ ║│ ║ ║│ ║ ║│ ║ ║│ ║ ║┘ ║ ║ ║ ║ ╚══════════════════════════════════════════════════════════════════════════╝ ║ VGA NxN / N colours / MOOD ║│ [M-VGA-MOOD] mode=NxN colors=N
+gfx: vga canvas NxN (N KB VRAM + N KB RGBN, N palette entries)
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NFFFF
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NANEAN
+gfx vga image: bad slot 'sd:/BALL.BMP' (N..N)
+gfx vga scale: usage: gfx vga scale
+gfx vga: mode=indexed w=N h=N vram_bytes=N palette=N scale=N
+[M-VGA-MOOD-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-MOOD-DONE]
+[M-RICH-MOOD] map/forKc local HH:MM:NM-RICH-MOOD] map/forKcrgb: LED off

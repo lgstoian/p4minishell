@@ -1,0 +1,20 @@
+launch SHEET
+[M-SHEET]
+[M-RICH-SHEET] csv grid language tour
+N
+[M-RICH-SHEET-K] host=pN
+[M-RICH-SHEET-K] port=N
+[M-RICH-SHEET-F] result=N
+[M-RICH-SHEET-S] SHEET rev=inimNp count=N pad=pNmini---- vals=pN,N
+[M-RICH-SHEET-T] code=N msg=errorlevel N
+title: set to 'MicroSheet'
+N   (xN)
+[M-SHEET-LOAD] file=sd:/SHEET.CSV rows=N cols=N
+keyboard.nav=on
+╔═════════════════════════════════ MICROSHEET ═════════════════════════════════╗║ ║╚══════════════════════════════════════════════════════════════════════════════╝────────────────────────────────────────────────────────────────────────────────║ csv ║╔═══════════════════════════════════ GRID ═══════════════════════════════════╗ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ╚════════════════════════════════════════════════════════════════════════════╝ ┌──────────────────────────────────────────────────────────────────────────────┐│ │└──────────────────────────────────────────────────────────────────────────────┘│ file=sd:/SHEET.CSV ││ file=sd:/SHEET.CSV IJKL │║ ROW A B C D E F ║ ║ N ║ ║ N ║ ║ N ║ ║ N ║ ║ CURSOR RN CN ║ echo PNTAG
+N
+[M-SHEET-RECALC] rows=N cols=N
+[M-DOS-SHEET] screen=SHEET-GRID panels=N head="MICROSHEET" theme=amber bars=N table=Y spark=N status=Y
+Move IJKL / edit E / save S / quit Q q
+keyboard.nav=off
+[M-SHEET-CLOSE]

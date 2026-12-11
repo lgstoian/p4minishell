@@ -1,53 +1,25 @@
 launch ADVENT
-room=courtyard
-ITEM[lantern]=N
-ITEM[key]=N
-ITEM[amulet]=N
-score=N
-moves=N
 [M-ADV]
 title: set to 'Adventure'
 [M-RICH-ADV] language tour
-RWORD=lantern
 N
-[M-RICH-ADV-K] hall=north
-[M-RICH-ADV-K] garden=east
-The system cannot find the batch label specified - advscore
+[M-RICH-ADV-K] host=pN
+[M-RICH-ADV-K] port=N
 [M-RICH-ADV-F] result=N
-[M-RICH-ADV-S] rev=nretnal count=N pad=lantern...
-room=courtyard
-DOS_THEME=amber
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
+[M-RICH-ADV-S] ADV rev=inimNp count=N pad=pNmini---- vals=pN,N
+[M-RICH-ADV-T] code=N msg=errorlevel N
 [M-DOS-ADVENT] screen=ADVENT-MAP panels=N head="COURTYARD" theme=amber bars=N table=N spark=N status=Y
-moves=N
+╔═════════════════════════════════ COURTYARD ══════════════════════════════════╗║ [M-RICH-ADV] ║──────────────────────────────────────────────────────────────────────────────── ┌─────────────── MAP ────────────────┐ ╔════════════ INVENTORY ════════════╗ ╔══════════════════════════════════ VGA ═══════════════════════════════════╗║ ║ ║║ ║ VGA NxN / N colours / ADV ║║ ║ ║║ ║ ║║ ║ ║║ ║ ║║ ║ ║║ ║ ║║ ║ ║╝ ║ ║ ║ ║ ║ ║ ╚══════════════════════════════════════════════════════════════════════════╝ ┌──────────────────────────────────────────────────────────────────────────────┐│ room=COURTYARD n/e/s/w │└──────────────────────────────────────────────────────────────────────────────┘ [M-VGA-ADV] mode=NxN colors=N
+gfx: vga canvas NxN (N KB VRAM + N KB RGBN, N palette entries)
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NFFFF
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NANEAN
+gfx vga image: bad slot 'sd:/BALL.BMP' (N..N)
+gfx vga scale: usage: gfx vga scale
+gfx vga: mode=indexed w=N h=N vram_bytes=N palette=N scale=N
+[M-VGA-ADV-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-ADV-DONE]
+A quiet stone courtyard. A hall lies north, a garden east. Exits: n e (ADVENT on sd:) moves=N
 ---
 [M-ADV-QUIT]

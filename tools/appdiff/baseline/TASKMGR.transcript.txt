@@ -1,0 +1,56 @@
+launch TASKMGR
+title: set to 'Task Manager'
+[M-TMGR]
+[M-RICH-TMGR] stacked sessions + language tour
+Usage: mstack /push|/pop|/suspend|/resume|/switch|/top|/list|/depth|/find|/focus|/alpha|/clear   (xN)
+frame bound
+frame.cols/rows N x N
+N
+[M-RICH-TMGR-K] host=pN
+[M-RICH-TMGR-K] port=N
+[M-RICH-TMGR-F] result=N
+[M-RICH-TMGR-S] TMGR rev=inimNp count=N pad=pNmini---- vals=pN,N
+[M-RICH-TMGR-T] code=N msg=errorlevel N
+Usage: mstack /push|/pop|/suspend|/resume|/switch|/top|/list|/depth|/find|/focus|/alpha|/clear
+╔════════════════════════════════════ TASK ════════════════════════════════════╗║ ║╚══════════════════════════════════════════════════════════════════════════════╝ ────────────────────────────────────────────────────────────────────────────────║ [M-RICH-TMGR] ║╔══════════════ PROCESS ═══════════════╗ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ╚══════════════════════════════════════╝ pipe: at most N stages are supported
+╔══════════════ PROCESS ═══════════════╗ ┌─────────────── CPU ───────────────┐ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ └───────────────────────────────────┘ ║ ║ │ [##################..........] │ ║ ║ │ CPU################..........] │ ║ ║ ┌────────────── EVENT ──────────────┐ ║ ║ │ │ ║ ║ │ │ ╚══════════════════════════════════════╝ │ │ │ │ └───────────────────────────────────┘ ╚══════════════════════════════════════╝ │ [.] │ ╚══════════════════════════════════════╝ │ [.] [.] │ ╚══════════════════════════════════════╝ │ [.] [.] [.] │ ╚══════════════════════════════════════╝ │ [.] [.] [.] [#] │ ╚══════════════════════════════════════╝ │ [.] [.] [.] [#] [#] │ ╚══════════════════════════════════════╝ │ [.] [.] [.] [#] [#] [N] │ ┌──────────────────────────────────────────────────────────────────────────────┐│ │└──────────────────────────────────────────────────────────────────────────────┘│ jobs=live ││ jobs=live N │[M-DOS-TASKMGR] screen=TMGR-OVERVIEW panels=N head="TASK MANAGER" theme=green bars=N table=Y spark=N status=Y
+║╔══════════════════════════════════ VGA ═══════════════════════════════════╗ │ ║║ ║ │ ║║ ║ │ ║║ ║ │ ║║ ║ │ ║║ ║─┘ ║║ ║ ║║ ║─┐ ║║ ║ │ ║║ ║ │ ╚║ ║ │ ║ ║ │ ║ ║─┘ ╚══════════════════════════════════════════════════════════════════════════╝ ║║ VGA NxN / N colours / TMGR ║ │ [M-VGA-TMGR] mode=NxN colors=N
+gfx: vga canvas NxN (N KB VRAM + N KB RGBN, N palette entries)
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NFFFF
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NANEAN
+gfx vga image: bad slot 'sd:/BALL.BMP' (N..N)
+gfx vga scale: usage: gfx vga scale
+gfx vga: mode=indexed w=N h=N vram_bytes=N palette=N scale=N
+[M-VGA-TMGR-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-TMGR-DONE]
+Jobs, services and events (mem reports heap + PSRAM). Pick an action: Background jobs
+bgN: idle   (xN)
+bgN: unavailable
+Name Sta Prio Core HeadB CPU%
+IDLEN RDY N N N N%   (xN)
+Tmr Svc BLK N -N N N%
+USB HID Host BLK N N N N%
+USB MSC BLK N N N N%
+bgN SUS N -N N N%   (xN)
+eh_rpc_rx BLK N -N N N%
+eh_rpc_tx BLK N -N N N%
+esp_timer RDY N N N N%
+ipcN SUS N N N N%   (xN)
+led BLK N -N N N%
+sdio_process_rx BLK N -N N N%
+sdio_read BLK N -N N N%
+sdio_rx_buf BLK N -N N N%
+sdio_write BLK N -N N N%
+shell_cmd RUN N N N N%
+shell_uart BLK N -N N N%
+sheltlm BLK N N N N%
+sys_evt BLK N N N N%
+taskLVGL RDY N N N N%
+tiT BLK N -N N N%
+usb_host_lib BLK N N N N%
+usb_module BLK N N N N%
+Services
+no services installed
+[M-TMGR-BACK]

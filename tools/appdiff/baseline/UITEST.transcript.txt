@@ -1,6 +1,17 @@
 launch UITEST
 [M-UITEST] touch automation demo
 [M-DOS-UITEST] screen=UITEST-HEADLESS panels=N head="NONE" theme=mono bars=N table=N spark=N status=N
+╔══════════════════════════════════ VGA ═══════════════════════════════════╗ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ╚══════════════════════════════════════════════════════════════════════════╝ ║ VGA NxN / N colours / UITEST ║ [M-VGA-UITEST] mode=NxN colors=N
+gfx: vga canvas NxN (N KB VRAM + N KB RGBN, N palette entries)
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NFFFF
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NANEAN
+gfx vga image: bad slot 'sd:/BALL.BMP' (N..N)
+gfx vga scale: usage: gfx vga scale
+gfx vga: mode=indexed w=N h=N vram_bytes=N palette=N scale=N
+[M-VGA-UITEST-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-UITEST-DONE]
 title: set to 'UI Test'
 ui.state: modal=none keyboard=hidden mode=text_lower editor=closed modified=N row=N col=N lines=N readonly=N preview=N wrap=N nav=off path=(unnamed) input= ghost= search= cursor=N,N link=(none)
 ui.targets: N
@@ -10,10 +21,16 @@ N N N N N Tab
 N N N N N Stop
 N N N N N textarea
 touch targets: N
-ui.hit: N obj
+ui.hit: N !
 hit at N,N: N
 ui.state: modal=none keyboard=hidden mode=text_lower editor=closed modified=N row=N col=N lines=N readonly=N preview=N wrap=N nav=off path=(unnamed) input= ghost= search= cursor=N,N link=(none)
 [M-RICH-UITEST] focus+layout+scroll+route
+N
+[M-RICH-UITEST-K] host=pN
+[M-RICH-UITEST-K] port=N
+[M-RICH-UITEST-F] result=N
+[M-RICH-UITEST-S] UITEST rev=inimNp count=N pad=pNmini---- vals=pN,N
+[M-RICH-UITEST-T] code=N msg=errorlevel N
 focus (none)
 focus.count N
 Usage: tui layout <row|column|grid> <x> <y> <w> <h> <count> [cols] [gap]

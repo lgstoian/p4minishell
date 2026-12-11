@@ -2,50 +2,25 @@ launch NOTES
 [M-NOTE]
 title: set to 'Zettelkasten'
 [M-RICH-NOTE] category language tour
-[M-RICH-NOTE-K] N=Fleeting
-[M-RICH-NOTE-K] N=Permanent
-NT=Zettelkasten
 N
-[M-RICH-NOTE-F] len=N
-[M-RICH-NOTE-S] e=N pad=Zettelkasten....
-DOS_THEME=mono
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
-PSTYLE=single
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
-PSTYLE=single
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
-PSTYLE=single
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
-PSTYLE=single
-draw list: cannot open /sdcard/NOTES.TXT
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PACC=N
-PSTYLE=single
-[M-DOS-NOTES] screen=NOTES-ZETTEL panels=N head="ZETTELKASTEN" theme=amber bars=N table=N spark=N status=Y
-[M-NOTE-MENU]
+[M-RICH-NOTE-K] host=pN
+[M-RICH-NOTE-K] port=N
+[M-RICH-NOTE-F] result=N
+[M-RICH-NOTE-S] NOTE rev=inimNp count=N pad=pNmini---- vals=pN,N
+[M-RICH-NOTE-T] code=N msg=errorlevel N
+╔════════════════════════════════ ZETTELKASTEN ════════════════════════════════╗║ ║╚══════════════════════════════════════════════════════════════════════════════╝────────────────────────────────────────────────────────────────────────────────║ [M-RICH-NOTE] ║╔════════ CATEGORIES ════════╗ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ╚════════════════════════════╝ ╔════════ CATEGORIES ════════╗ ┌─────────────────── NOTE ────────────────────┐ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ╚════════════════════════════╝ └─────────────────────────────────────────────┘ draw list: cannot open /sdcard/NOTES.TXT
+┌──────────────────────────────────────────────────────────────────────────────┐│ │└──────────────────────────────────────────────────────────────────────────────┘│ store=db ││ store=db N │[M-DOS-NOTES] screen=NOTES-ZETTEL panels=N head="ZETTELKASTEN" theme=amber bars=N table=N spark=N status=Y
+║╔══════════════════════════════════ VGA ═══════════════════════════════════╗ │ ║║ ║ │ ║║ ║ │ ║║ ║ │ ║║ ║ │ ║║ ║ │ ║║ ║ │ ║║ ║ │ ║║ ║ │ ║║ ║ │ ╚║ ║─┘ ║ ║ ║ ║ ╚══════════════════════════════════════════════════════════════════════════╝ ║║ VGA NxN / N colours / NOTE ║ │ [M-VGA-NOTE] mode=NxN colors=N
+gfx: vga canvas NxN (N KB VRAM + N KB RGBN, N palette entries)
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NFFFF
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NANEAN
+gfx vga image: bad slot 'sd:/BALL.BMP' (N..N)
+gfx vga scale: usage: gfx vga scale
+gfx vga: mode=indexed w=N h=N vram_bytes=N palette=N scale=N
+[M-VGA-NOTE-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-NOTE-DONE]
+[M-RICH-NOTE] map/str/func linked notes on the db store [M-RICH-NOTE] map/str/func [M-NOTE-MENU]
 N
 Unknown command: N

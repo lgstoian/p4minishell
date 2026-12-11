@@ -1,0 +1,61 @@
+launch WRITER
+set: 'ERR' is a read-only system variable
+[M-WRITER]
+[M-DOS-WRITER] screen=WRITER-HEADLESS panels=N head="NONE" theme=mono bars=N table=N spark=N status=N
+╔══════════════════════════════════ VGA ═══════════════════════════════════╗ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ╚══════════════════════════════════════════════════════════════════════════╝ ║ VGA NxN / N colours / WRITER ║ [M-VGA-WRITER] mode=NxN colors=N
+gfx: vga canvas NxN (N KB VRAM + N KB RGBN, N palette entries)
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NFFFF
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NANEAN
+gfx vga image: bad slot 'sd:/BALL.BMP' (N..N)
+gfx vga scale: usage: gfx vga scale
+gfx vga: mode=indexed w=N h=N vram_bytes=N palette=N scale=N
+[M-VGA-WRITER-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-WRITER-DONE]
+title: set to 'Writer Deck'
+[M-RICH-WRITER] draft word tour
+N
+[M-RICH-WRITER-K] host=pN
+[M-RICH-WRITER-K] port=N
+[M-RICH-WRITER-F] result=N
+[M-RICH-WRITER-S] WRITER rev=inimNp count=N pad=pNmini---- vals=pN,N
+[M-RICH-WRITER-T] code=N msg=errorlevel N
+WRITER: PNMiniShell writerdeck (WRITER on sd:)
+WRITER: templates need apps/push_templates.py; spell needs apps/push_dicts.py
+WRITER: template NOTE.MD present
+WRITER: template LETTER.MD present
+WRITER: template LOG.MD present
+N file(s) copied to /sdcard/WRITERDEMO.MD
+WRITER: seeded WRITERDEMO.MD from template NOTE
+Appended: /sdcard/WRITERDEMO.MD   (xN)
+WRITER: wrote WRITERDEMO.MD
+Note
+Details
+Action items
+- [ ]
+Writer Deck
+Drafted on the PNMiniShell writerdeck.
+N. templates
+N. focus mode
+N. markdown export
+- [x] text export
+- [ ] html + print exports
+markdown: exported sd:/WRITERDEMO.MD -> sd:/WRITERDEMO.HTML (html)
+markdown: exported sd:/WRITERDEMO.MD -> sd:/WRITERDEMO.TXT (text)
+markdown: exported sd:/WRITERDEMO.MD -> sd:/WRITERDEMO.PRN (print)
+WRITER: spell wordlist DICTS/en.words present
+redirection: failed to write edit NOTES.TXT /focus (ESP_FAIL)
+shell: Failed to redirect command output to edit NOTES.TXT /focus
+redirection: failed to write edit DIARY.TXT /template NOTE (ESP_FAIL)
+shell: Failed to redirect command output to edit DIARY.TXT /template NOTE
+redirection: failed to write open the file and press Spell (needs DICTS\en.words) (ESP_FAIL)
+shell: Failed to redirect command output to open the file and press Spell (needs DICTS\en.words)
+redirection: failed to write httpd start, then open /WRITERDEMO.HTML (ESP_FAIL)
+shell: Failed to redirect command output to httpd start, then open /WRITERDEMO.HTML
+WRITER: one or more steps failed
+[M-RICH-WRITER] export language tour
+[M-RICH-WRITER-F] minutes=N
+N
+[M-RICH-WRITER-FINAL] rev=tropxe t=N
+[M-WRITER-DONE]

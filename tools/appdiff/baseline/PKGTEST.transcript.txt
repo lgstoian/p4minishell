@@ -1,0 +1,24 @@
+launch PKGTEST
+[M-PKGTEST]
+[M-DOS-PKGTEST] screen=PKGTEST-HEADLESS panels=N head="NONE" theme=mono bars=N table=N spark=N status=N
+╔══════════════════════════════════ VGA ═══════════════════════════════════╗ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ╚══════════════════════════════════════════════════════════════════════════╝ ║ VGA NxN / N colours / PKGTEST ║ [M-VGA-PKGTEST] mode=NxN colors=N
+gfx: vga canvas NxN (N KB VRAM + N KB RGBN, N palette entries)
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NFFFF
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NANEAN
+gfx vga image: bad slot 'sd:/BALL.BMP' (N..N)
+gfx vga scale: usage: gfx vga scale
+gfx vga: mode=indexed w=N h=N vram_bytes=N palette=N scale=N
+[M-VGA-PKGTEST-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-PKGTEST-DONE]
+title: set to 'Package Test'
+pkgtest: installed package is running on sd:
+[M-RICH-PKGTEST] manifest language tour
+N
+[M-RICH-PKGTEST-K] host=pN
+[M-RICH-PKGTEST-K] port=N
+[M-RICH-PKGTEST-F] result=N
+[M-RICH-PKGTEST-S] PKGTEST rev=inimNp count=N pad=pNmini---- vals=pN,N
+[M-RICH-PKGTEST-T] code=N msg=errorlevel N
+[M-PKGTEST-DONE]

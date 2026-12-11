@@ -1,34 +1,7 @@
 launch DIAG
-REPORT=sd:/DIAG.TXT
 [M-DIAG]
 title: set to 'PN Diagnostics'
-DOS_THEME=green
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-pipe: at most N stages are supported
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-SPX=N
-PFG=N
-PBG=N
-PACC=N
-PSTYLE=double
-[M-DOS-DIAG] screen=DIAG-HEALTH panels=N head="PN DIAGNOSTICS" theme=green bars=N table=Y spark=N status=Y
-[M-DIAG-MENU]
+╔═════════════════════════════════════ PN ═════════════════════════════════════╗║ ║╚══════════════════════════════════════════════════════════════════════════════╝────────────────────────────────────────────────────────────────────────────────║ [M-RICH-DIAG] ║╔═════════════ SUBSYSTEMS ═════════════╗ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ╚══════════════════════════════════════╝ pipe: at most N stages are supported
+╔═════════════ SUBSYSTEMS ═════════════╗ ┌────────────── FRAME ──────────────┐ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ║ ║ │ │ ╚══════════════════════════════════════╝ └───────────────────────────────────┘ ║ ║ │ [.] │ ║ ║ │ [.] [#] │ ║ ║ │ [.] [#] [.] │ ║ ║ │ [.] [#] [.] [#] │ ║ ║ │ [.] [#] [.] [#] [#] │ ║ ║ │ [.] [#] [.] [#] [#] [N] │ ┌──────────────────────────────────────────────────────────────────────────────┐│ │└──────────────────────────────────────────────────────────────────────────────┘│ health=PASS ││ health=PASS N..N │[M-DOS-DIAG] screen=DIAG-HEALTH panels=N head="PN DIAGNOSTICS" theme=green bars=N table=Y spark=N status=Y
+║ System health, capabilities and frame-rate benchmark ║┌──────────────────────────────── Diagnostics ─────────────────────────────────┐│ ││ ││ ││ ││ ││ ││ ││ ││ ││ ││ ││ ││ │└──────────────────────────────────────────────────────────────────────────────┘│ Full report ││ Identity software / board / build ││ System heap + PSRAM, CPU, tasks, clock ││ Storage SD card, disk, recycle bin ││ Network Wi-Fi, DNS, sockets ││ Devices audio, LED, USB, battery ││ Benchmark graphical frame rate + jitter ││ Capabilities feature checklist │┌──────────────────────────────────────────────────────────────────────────────┐│ │└──────────────────────────────────────────────────────────────────────────────┘│ Select a diagnostic; Exit returns to the shell │[M-DIAG-MENU]
 [M-DIAG-DONE]

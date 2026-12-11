@@ -4,7 +4,13 @@ launch GFXTOOL
 title: set to 'GFX Tool'
 gfx: canvas NxN (N KB PSRAM)
 [M-RICH-GFXTOOL] smooth toolkit tour
+N
+[M-RICH-GFXTOOL-K] host=pN
+[M-RICH-GFXTOOL-K] port=N
+RF_VAL=N
 [M-RICH-GFXTOOL-F] area=N
+[M-RICH-GFXTOOL-S] GFXTOOL rev=inimNp count=N pad=pNmini---- vals=pN,N
+[M-RICH-GFXTOOL-T] code=N msg=errorlevel N
 gfx: filled N pixel(s)
 gfx: slot N loaded NxN (N KB PSRAM)
 sx=N
@@ -29,20 +35,18 @@ gfx tile draw: bad/empty map 'N'
 gfx: layer N 'BADGE' NxN alpha=N z=N
 [M-RICH-GFXTOOL-TILELAYER] tile map + alpha layer stamped
 [M-GFXTOOL-IMG]
-PRIM=line
-PARAM=N
-VIEW=after
-STEPS=N
-[M-GFXTOOL-UI] state=menu prim=line param=N view=after
-STEPS=N
-VPRIM=line
-VP=N
-EY=N
-CX=N
-CY=N
-gfx tile draw: bad/empty map 'N'
-Tool q (timed out)
-UI=done
+[M-GFXTOOL-MENU]
 [M-GFXTOOL-UI] state=done prim=line param=N view=after
 gfx: saved /sdcard/GFXTOOL.BMP (N bytes)
+[M-VGA-GFXTOOL] mode=NxN colors=N
+gfx: vga canvas NxN (N KB VRAM + N KB RGBN, N palette entries)
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NFFFF
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NANEAN
+gfx vga image: bad slot 'sd:/BALL.BMP' (N..N)
+gfx vga scale: usage: gfx vga scale
+gfx vga: mode=indexed w=N h=N vram_bytes=N palette=N scale=N
+[M-VGA-GFXTOOL-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-GFXTOOL-DONE]
 [M-GFXTOOL-DONE]
