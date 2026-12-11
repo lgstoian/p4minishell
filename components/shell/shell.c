@@ -62,6 +62,7 @@
 #include <time.h>
 #include <driver/gpio.h>
 #include <driver/usb_serial_jtag.h>
+#include <hal/usb_serial_jtag_ll.h>
 #include <esp_vfs_dev.h>
 #include <fcntl.h>
 #include <esp_lvgl_port.h>
@@ -3662,8 +3663,73 @@ void shell_uart_console_rx_begin(void)
     }
 }
 
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+/* Re-arm count from the last shell_uart_console_tx_drain(): 0 for a healthy
+ * one-attempt drain, >0 when the ISR/writer RMW race was actually hit and
+ * recovered. Surfaced in the screenshot stream's verdict line so the tail
+ * behaviour is observable instead of inferred. */
+static volatile uint32_t s_uart_tx_drain_rearms = 0;
+
+uint32_t shell_uart_console_tx_drain_rearms(void)
+{
+    return s_uart_tx_drain_rearms;
+}
+
+/**
+ * Force the USB-Serial/JTAG TX ring to drain, bounded by @p budget_ms.
+ *
+ * One usb_serial_jtag_wait_tx_done() attempt per tick; on every timeout the
+ * TX interrupt is re-armed so the ISR can drain whatever the RMW race left
+ * queued (see shell_uart_console_rx_end for the mechanism). A healthy ring
+ * reports idle on the first attempt, so the common cost of this call is one
+ * driver semaphore check, not a wait.
+ */
+static void shell_uart_console_tx_drain(uint32_t budget_ms)
+{
+    int64_t deadline_us = esp_timer_get_time() + (int64_t)budget_ms * 1000;
+
+    /* The driver's wait_tx_done has no installed check (it dereferences the
+     * driver object directly), and early-boot callers must not crash it. */
+    if (!s_uart_mirror_ready || !usb_serial_jtag_is_driver_installed()) {
+        return;
+    }
+    s_uart_tx_drain_rearms = 0;
+    while (esp_timer_get_time() < deadline_us) {
+        if (usb_serial_jtag_wait_tx_done(
+                pdMS_TO_TICKS(P4_CONFIG_UART_TX_DRAIN_TICK_MS)) == ESP_OK) {
+            return;
+        }
+        s_uart_tx_drain_rearms++;
+        usb_serial_jtag_ll_ena_intr_mask(
+            USB_SERIAL_JTAG_INTR_SERIAL_IN_EMPTY);
+    }
+}
+#endif /* CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG */
+
+#if !CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+uint32_t shell_uart_console_tx_drain_rearms(void)
+{
+    return 0;
+}
+#endif
+
 void shell_uart_console_rx_end(void)
 {
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+    /* The IDF USJ TX path can lose a write's interrupt re-enable: the ISR's
+     * "no data" branch disables USB_SERIAL_JTAG_INTR_SERIAL_IN_EMPTY while a
+     * concurrent usb_serial_jtag_write_bytes() re-arms it through a
+     * read-modify-write on the same register, and one of the two writes can
+     * come out last with the ring non-empty (usb_serial_jtag.c documents the
+     * same race next to its own re-enable). The queued bytes then only go out
+     * when the NEXT console write happens - and a framed stream that ends
+     * with a TUI page on the glass produces none (no prompt repaint while the
+     * page owns the screen), so the host sees the frame stop bytes short and
+     * waits out its whole window (the s25 streaming tail). Every framed
+     * transfer ends through rx_end, so force the drain here: wait for the
+     * driver to report idle, re-arming the TX interrupt on every timeout. */
+    shell_uart_console_tx_drain(P4_CONFIG_UART_TX_DRAIN_BUDGET_MS);
+#endif
     if (s_console_rx_suspended > 0) {
         s_console_rx_suspended--;
     }

@@ -935,6 +935,15 @@ void shell_uart_console_rx_begin(void);
 void shell_uart_console_rx_end(void);
 
 /**
+ * Re-arm count from the most recent TX-ring drain at a framed stream's end
+ * (rx_end). 0 means the ring reported idle on its first attempt; >0 means the
+ * IDF USJ ISR/writer interrupt-enable race was hit and recovered there.
+ * Surfaced in the screenshot stream's verdict line so the tail behaviour is
+ * observable on the wire.
+ */
+uint32_t shell_uart_console_tx_drain_rearms(void);
+
+/**
  * True while a binary transfer owns the console's raw byte stream (between
  * rx_begin and rx_end). Other writers - the TUI serial mirror - must stay
  * silent while this holds, or they corrupt the framed stream.

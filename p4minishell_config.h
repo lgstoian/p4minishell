@@ -3103,6 +3103,21 @@
  *  a full TX ring there would starve the console reader. */
 #define P4_CONFIG_UART_WRITE_TOTAL_MS            30000
 
+/** Poll tick (ms) for shell_uart_console_tx_drain(): one usb_serial_jtag
+ *  wait_tx_done() attempt, then a TX-interrupt re-arm. The IDF USJ
+ *  ISR/writer interrupt-enable is a read-modify-write that can lose a
+ *  concurrent writer's re-enable, leaving the TX interrupt disabled with
+ *  bytes still queued in the driver ring; a framed stream that ends with a
+ *  TUI page on the glass then has no follow-up console write to un-stick it
+ *  and the host sees the frame stop bytes short (the s25 streaming tail). */
+#define P4_CONFIG_UART_TX_DRAIN_TICK_MS          20
+
+/** Total budget (ms) for shell_uart_console_tx_drain() at a framed stream's
+ *  end. A healthy ring drains within one tick; the budget only bounds the
+ *  pathological re-arm retries, and the caller (rx_end) resumes the console
+ *  reader afterwards either way. */
+#define P4_CONFIG_UART_TX_DRAIN_BUDGET_MS        500
+
 /**
  * Grace period, in milliseconds, after the connection monitor first reports
  * "disconnected" before the mirror gives up. The SOF monitor can falsely report
