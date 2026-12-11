@@ -896,7 +896,7 @@ def _browser(dev, c):
     s.write_line("launch BROWSER")
     head = s.read_until(b"[M-BROWSER]", 60)
     c.check("BROWSER start marker [M-BROWSER]",
-            b"[M-BROWSER]" in head.decode("utf-8", "replace"),
+            "[M-BROWSER]" in head.decode("utf-8", "replace"),
             head[-300:].decode("utf-8", "replace"))
     # Let the app finish painting without paying the full fixed wait: end on
     # the first quiet gap, with the old open_wait as a hard cap.
@@ -909,7 +909,7 @@ def _browser(dev, c):
     s.write_line("y")
     tail = s.read_until(b"[M-BROWSER-DONE]", 40)
     c.check("BROWSER exit marker [M-BROWSER-DONE]",
-            b"[M-BROWSER-DONE]" in tail.decode("utf-8", "replace"),
+            "[M-BROWSER-DONE]" in tail.decode("utf-8", "replace"),
             tail[-300:].decode("utf-8", "replace"))
 
 
