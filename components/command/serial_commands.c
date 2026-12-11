@@ -105,14 +105,20 @@ static inline void rgb565_to_bmp_row(uint8_t *dst, const uint16_t *src, uint32_t
  * chunks for the driver's TX ring (4 KB) and completes partial writes under a
  * bounded total wait, so a big payload cannot be truncated under backpressure
  * and a host that stops reading cannot wedge the command worker. Shared with
- * the serial transfer engine below (and future `pim` frames). */
-bool serial_write_raw(const void *data, size_t len)
+ * the serial transfer engine below (and future `pim` frames).
+ *
+ * @return the number of bytes accepted: == @p len on success, 0 when the
+ * bounded writer gave up (it completes partial writes internally, so a 0
+ * already means the whole write failed). Callers byte-account against it so
+ * a verdict line can report the real streamed count like the `send` path. */
+size_t serial_write_raw(const void *data, size_t len)
 {
     /* One shared writer completes partial writes under a bounded total wait
      * (chunked internally for the TX ring), so a full screenshot/send frame is
      * never truncated by transient TX backpressure. */
     return shell_uart_console_write_bytes(data, len,
-                                          P4_CONFIG_UART_WRITE_TOTAL_MS);
+                                          P4_CONFIG_UART_WRITE_TOTAL_MS)
+               ? len : 0u;
 }
 
 /* Serial binary-stream framing shared by `screenshot`, `send`, the `receive`
@@ -460,21 +466,48 @@ pixels_ready:
          * console echo interleaves with the BMP payload. */
         shell_uart_console_rx_begin();
         serial_write_frame_header(P4_CONFIG_SCREENSHOT_BMP_MAGIC, (uint32_t)total_size);
-        bool written = serial_write_raw(bmp_header, sizeof(bmp_header));
+        /* Byte-accounted verdict, like the `send` path: every chunk's return
+         * is the count the TX ring accepted, so the closing line reports the
+         * real streamed bytes and rate (and the failure line the shortfall).
+         * `streamed` counts the BMP payload only (54-byte header + rows); the
+         * 8-byte frame prelude is protocol, not image bytes. */
+        int64_t start_us = esp_timer_get_time();
+        size_t streamed = serial_write_raw(bmp_header, sizeof(bmp_header));
+        bool written = (streamed == sizeof(bmp_header));
         for (int32_t y = (int32_t)height - 1; y >= 0 && written; y--) {
             const uint16_t *row = (const uint16_t *)((const uint8_t *)draw_buf->data +
                                                        (uint32_t)y * draw_buf->header.stride);
             rgb565_to_bmp_row(row_buf, row, width);
-            written = serial_write_raw(row_buf, row_bytes);
+            size_t got = serial_write_raw(row_buf, row_bytes);
+            streamed += got;
+            if (got != (size_t)row_bytes) {
+                written = false;
+                break;
+            }
         }
         shell_uart_console_rx_end();
         free(row_buf);
 
         if (!written) {
-            shell_print_error("screenshot: stream write failed");
+            shell_print_error("screenshot: stream write failed "
+                              "(streamed %lu/%lu bytes)",
+                              (unsigned long)streamed,
+                              (unsigned long)total_size);
             batch_set_errorlevel(1);
         } else {
             header_notify(HEADER_NOTIFY_INFO, "screenshot streamed", 2000);
+            {
+                uint32_t ms = (uint32_t)((esp_timer_get_time() - start_us) / 1000);
+                uint32_t rate = ms > 0
+                                    ? (uint32_t)(((uint32_t)streamed * 1000u) / ms)
+                                    : 0u;
+
+                shell_print_ok("screenshot: streamed %lu/%lu bytes in %u ms "
+                               "(%lu KB/s)",
+                               (unsigned long)streamed,
+                               (unsigned long)total_size, ms,
+                               (unsigned long)(rate / 1024u));
+            }
         }
     }
 
@@ -581,7 +614,7 @@ bool serial_xfer_stream_file(FILE *file, size_t offset, size_t count,
                 stream_ok = false;
                 break;
             }
-            if (!serial_write_raw(buf, got)) {
+            if (serial_write_raw(buf, got) != got) {
                 stream_ok = false;
                 break;
             }
@@ -603,7 +636,7 @@ bool serial_xfer_stream_file(FILE *file, size_t offset, size_t count,
         trailer[1] = (uint8_t)((final_crc >> 8) & 0xFFu);
         trailer[2] = (uint8_t)((final_crc >> 16) & 0xFFu);
         trailer[3] = (uint8_t)((final_crc >> 24) & 0xFFu);
-        if (!serial_write_raw(trailer, sizeof(trailer))) {
+        if (serial_write_raw(trailer, sizeof(trailer)) != sizeof(trailer)) {
             stream_ok = false;
         }
     }
@@ -630,7 +663,7 @@ bool serial_xfer_stream_buffer(const uint8_t *data, size_t len,
     }
     serial_write_frame_header(magic4, (uint32_t)len);
     if (len > 0) {
-        if (!serial_write_raw(data, len)) {
+        if (serial_write_raw(data, len) != len) {
             return false;
         }
     }
@@ -639,7 +672,7 @@ bool serial_xfer_stream_buffer(const uint8_t *data, size_t len,
     trailer[1] = (uint8_t)((final_crc >> 8) & 0xFFu);
     trailer[2] = (uint8_t)((final_crc >> 16) & 0xFFu);
     trailer[3] = (uint8_t)((final_crc >> 24) & 0xFFu);
-    return serial_write_raw(trailer, sizeof(trailer));
+    return serial_write_raw(trailer, sizeof(trailer)) == sizeof(trailer);
 }
 
 /* Bounded append helper for the `send /diag` report. */

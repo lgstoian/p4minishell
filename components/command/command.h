@@ -911,9 +911,11 @@ uint32_t shell_crc32_update(uint32_t crc, const uint8_t *data, size_t len);
  * implemented in serial_commands.c). Shared by `screenshot`, `send`,
  * `receive` ACKs, and future `pim` frames.
  *
- * @return true when every byte was accepted by the TX ring.
+ * @return the number of bytes accepted: == @p len on success, 0 when the
+ * bounded writer gave up (it completes partial writes internally, so a 0
+ * already means the whole write failed).
  */
-bool serial_write_raw(const void *data, size_t len);
+size_t serial_write_raw(const void *data, size_t len);
 
 /**
  * 8-byte binary-stream frame header: 4-byte magic + 4-byte little-endian
