@@ -63,12 +63,12 @@ NONSTOP = [
 
 # Plain drives (smoke + screenshot): (name, start, exit_line, exit_marker,
 # open_wait, shot). The interaction-heavy apps (SHOWCASE, GFXTOOL) each get a
-# dedicated deep driver below instead.
+# dedicated deep driver below, and BROWSER gets its own close driver: its
+# modal close is a two-step confirm (see _browser), not a single exit key.
 DRIVE = [
     ("PICS", "[M-PICS]", "5", None, 4.0, True),
     ("COMPANION", "[C-MENU]", "6", "[C-EXIT]", 2.0, True),
     ("CHAT", "[M-CHAT]", "9", "[M-CHAT-DONE]", 2.0, False),
-    ("BROWSER", "[M-BROWSER]", "q", "[M-BROWSER-DONE]", 6.0, True),
     ("SHEET", "[M-SHEET]", "q", "[M-SHEET-CLOSE]", 3.0, False),
     ("CALC", "[M-SHEET-CALC]", "q", "[M-SHEET-CALC-CLOSE]", 4.0, False),
     ("PIM", "[M-PIM]", "5", "[M-PIM-DONE]", 4.0, False),
@@ -335,13 +335,24 @@ def _drive(dev, c, name, start, exit_line, exit_marker, open_wait, shot):
     if shot:
         _screenshot(dev, c, "apps_%s" % name.lower())
     if exit_line is not None:
-        dev.session.write_line(exit_line)
-    if exit_marker is not None:
-        tail = dev.session.read_until(exit_marker.encode(), 40)
-        c.check("%s exit marker %s" % (name, exit_marker),
-                exit_marker in tail.decode("utf-8", "replace"),
-                tail[-300:].decode("utf-8", "replace"))
-    else:
+        if exit_marker is None:
+            dev.session.write_line(exit_line)
+        else:
+            # A list-driven app's selection can race the modal opening (the
+            # menu repaints before the list owns input - the COM6 sweep lost
+            # exactly this exit once, and every later app cascaded). Keep
+            # offering the exit key until the marker actually arrives; a
+            # missing marker still fails the check below.
+            tail = b""
+            for _ in range(3):
+                dev.session.write_line(exit_line)
+                tail = dev.session.read_until(exit_marker.encode(), 15)
+                if exit_marker.encode() in tail:
+                    break
+            c.check("%s exit marker %s" % (name, exit_marker),
+                    exit_marker in tail.decode("utf-8", "replace"),
+                    tail[-300:].decode("utf-8", "replace"))
+    if exit_marker is None:
         c.check("%s returned to the shell" % name, _shell_echo(dev), "")
 
 
@@ -635,10 +646,20 @@ def _notes(dev, c):
     s.read_for(2.0)
     # "Back" is the 8th menu entry; send twice so a slow listing (or a late
     # dialog) that swallowed the first line cannot leave the menu open.
+    # A key that lands before the menu owns input again is lost (the same
+    # modal-arm race the palmtop viewer close probes hit, V14) - keep
+    # offering Back until the shell actually answers.
     s.write_line("8")
     s.read_for(2.0)
     s.write_line("8")
-    c.check("NOTES returned to the shell", _shell_echo(dev), "")
+    notes_back = _shell_echo(dev)
+    for _ in range(3):
+        if notes_back:
+            break
+        s.read_for(1.0)
+        s.write_line("8")
+        notes_back = _shell_echo(dev)
+    c.check("NOTES returned to the shell", notes_back, "")
 
 
 def _elite(dev, c):
@@ -860,6 +881,35 @@ def _snake(dev, c):
     dev.session.write_line("q")
     tail = dev.session.read_until(b"[M-SNAKE-DONE]", 40)
     c.check("SNAKE done marker", b"[M-SNAKE-DONE]" in tail,
+            tail[-300:].decode("utf-8", "replace"))
+
+
+def _browser(dev, c):
+    """Drive the browser app modal. The close is a TWO-step confirm by design:
+    `browser_app_request_close` arms "Close browser? (y/n)" on the first close
+    key, and while that confirm is armed the app's key handler answers y/n/Esc
+    ONLY (browser_app.c) - a second `q` is swallowed and the modal stays up,
+    which is what wedged the COM6 sweep leg. So the exit is q -> y, and the
+    confirm text arriving is itself a check of the contract."""
+    s = dev.session
+    s.reset_input()
+    s.write_line("launch BROWSER")
+    head = s.read_until(b"[M-BROWSER]", 60)
+    c.check("BROWSER start marker [M-BROWSER]",
+            b"[M-BROWSER]" in head.decode("utf-8", "replace"),
+            head[-300:].decode("utf-8", "replace"))
+    # Let the app finish painting without paying the full fixed wait: end on
+    # the first quiet gap, with the old open_wait as a hard cap.
+    dev.wait_quiet(budget=6.0, floor=1.5)
+    _screenshot(dev, c, "apps_browser")
+    s.write_line("q")
+    confirm = s.read_until(b"Close browser?", 15)
+    c.check("BROWSER close confirm armed", b"Close browser?" in confirm,
+            confirm[-200:].decode("utf-8", "replace"))
+    s.write_line("y")
+    tail = s.read_until(b"[M-BROWSER-DONE]", 40)
+    c.check("BROWSER exit marker [M-BROWSER-DONE]",
+            b"[M-BROWSER-DONE]" in tail.decode("utf-8", "replace"),
             tail[-300:].decode("utf-8", "replace"))
 
 
@@ -1256,10 +1306,10 @@ def run(dev, ctx):
     _diag(dev, c)
     _drive(dev, c, *DRIVE[1])    # COMPANION smoke + screenshot
     _drive(dev, c, *DRIVE[2])    # CHAT
-    _drive(dev, c, *DRIVE[3])    # BROWSER
-    _drive(dev, c, *DRIVE[4])    # SHEET
-    _drive(dev, c, *DRIVE[5])    # CALC
-    _drive(dev, c, *DRIVE[6])    # PIM
+    _browser(dev, c)             # BROWSER: two-step confirm close
+    _drive(dev, c, *DRIVE[3])    # SHEET
+    _drive(dev, c, *DRIVE[4])    # CALC
+    _drive(dev, c, *DRIVE[5])    # PIM
     _modules(dev, c)             # the 9 COMPANION/PIM launch apps
     _companion_deep(dev, c)
     # Services use marker-synced `service install` calls; a foreground app left
