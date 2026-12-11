@@ -369,11 +369,16 @@ def _bounce(dev, c):
     c.expect("GFXTOOL menu reached", "[M-GFXTOOL-MENU]", head)
     s.read_for(2.0)
     s.write_line("2")   # Bounce demo (the migrated BOUNCE leg)
-    # 96 frames at the measured 27-29 fps stretch well past 240 s when the
-    # full sweep loads LVGL/heap; keep the honest DONE marker as the gate but
-    # give it the same budget class as the apps_gallery MOOD legs (V23).
-    demo = s.read_until(b"[M-GFXTOOL-DEMO-BOUNCE-DONE]", 420.0)
-    demo = demo.decode("utf-8", "replace")
+    # Read through the demo INTO the post-demo top menu. The done marker is
+    # preceded by nothing, but the read must not stop AT it: a marker-shaped
+    # read_until returns at the marker substring and cuts the rest of the
+    # line ("frames=96 score=..."), which is exactly how the sweep lost the
+    # done count while the app had printed it. The workbench always echoes
+    # [M-GFXTOOL-MENU] after :b_done, so the menu marker is the honest
+    # end-of-leg barrier; 96 frames at the measured 27-29+ fps stretch well
+    # past 240 s when the full sweep loads LVGL/heap, so keep the MOOD-class
+    # budget (V23).
+    demo = s.read_until(b"[M-GFXTOOL-MENU]", 420.0).decode("utf-8", "replace")
     c.expect("bounce demo started", "[M-GFXTOOL-DEMO-BOUNCE]", demo)
     c.expect("bounce demo finished",
              "[M-GFXTOOL-DEMO-BOUNCE-DONE] frames=", demo)
