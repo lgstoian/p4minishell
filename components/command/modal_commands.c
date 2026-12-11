@@ -749,7 +749,9 @@ bool shell_command_mpick(int argc, char **argv)
     int selected = -1;
     int i;
 
-    for (i = 2; i < argc; i++) {
+    /* argv[0] is the command name; mpick has no subcommand, so its options
+     * start at argv[1] (bugs.md V28: the i=2 start skipped `/items` there). */
+    for (i = 1; i < argc; i++) {
         if (shell_text_equals_ignore_case(argv[i], "/items") && i + 1 < argc) {
             items_arg = argv[++i];
         } else if (shell_text_equals_ignore_case(argv[i], "/title") && i + 1 < argc) {
