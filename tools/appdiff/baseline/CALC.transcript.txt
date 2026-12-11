@@ -1,0 +1,16 @@
+launch CALC
+[M-SHEET-CALC]
+[M-RICH-CALC] keypad language tour
+N
+[M-RICH-CALC-K] host=pN
+[M-RICH-CALC-K] port=N
+[M-RICH-CALC-F] result=N
+[M-RICH-CALC-S] CALC rev=inimNp count=N pad=pNmini---- vals=pN,N
+[M-RICH-CALC-T] code=N msg=errorlevel N
+title: set to 'Pocket Calculator'
+keyboard.nav=on
+╔══════════════════════════════════ FX-NP ═══════════════════════════════════╗║ ║╚══════════════════════════════════════════════════════════════════════════════╝────────────────────────────────────────────────────────────────────────────────║ modal ║╔══════════════════════════════════ KEYPAD ══════════════════════════════════╗ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ╚════════════════════════════════════════════════════════════════════════════╝ ┌──────────────────────────────────────────────────────────────────────────────┐│ │└──────────────────────────────────────────────────────────────────────────────┘│ page=NUM ││ page=NUM FN │[M-SHEET-CALC-RESULT] expr= result=N
+[M-SHEET-CALC-HISTORY] n=N last=none
+[M-DOS-CALC] screen=CALC-KEYPAD panels=N head="FX-NP" theme=ice bars=N table=N spark=N status=Y
+keyboard.nav=off
+[M-SHEET-CALC-CLOSE]

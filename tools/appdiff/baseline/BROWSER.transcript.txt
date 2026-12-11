@@ -1,0 +1,36 @@
+launch BROWSER
+[M-BROWSER]
+[M-DOS-BROWSER] screen=BROWSER panels=N head="PN BROWSER" theme=ice bars=N table=N spark=N status=Y
+╔══════════════════════════════════ VGA ═══════════════════════════════════╗ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ║ ╚══════════════════════════════════════════════════════════════════════════╝ ║ VGA NxN / N colours / BROWSER ║ [M-VGA-BROWSER] mode=NxN colors=N
+gfx: vga canvas NxN (N KB VRAM + N KB RGBN, N palette entries)
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NFFFF
+gfx vga: palette[N]=N
+gfx vga: palette[N]=NANEAN
+gfx vga image: bad slot 'sd:/BALL.BMP' (N..N)
+gfx vga scale: usage: gfx vga scale
+gfx vga: mode=indexed w=N h=N vram_bytes=N palette=N scale=N
+[M-VGA-BROWSER-SCENE] frame+fill+pixel+image+present+scale+stats
+[M-VGA-BROWSER-DONE]
+title: set to 'Browser'
+[M-BROWSER-OPEN]
+sd:/WEB/INDEX.HTML +==================================================================+ | PNMINISHELL // SYSTEM MONITOR [N] BOARD [N] DOCS [Q] | +==================================================================+ ? DEVICE DASHBOARD ==================== +--- SYSTEM TABLE -----------------------------------------------+ | SUBSYSTEM STATE DETAIL | +------------------------------------------------------------------+ JS online: DOM + CSS + image + events SUBSYSTEM STATE DETAIL -------------------------------------- CPU ESPN-PN N MHz dual-core RADIO ESPN-CN Wi-Fi over SDIO STORAGE microSD N.N GiB FAT DISPLAY MIPI-DSI N x N +--- LOGO / CELL PREVIEW ------------------------------------------+ links browser.open.request=sd:/WEB/INDEX.HTML
+browser.open.effective=sd:/WEB/INDEX.HTML
+browser.open.status=N
+browser.open.mime=-
+browser.open.charset=-
+browser.open.bytes=N/N
+browser.open.redirects=N
+browser.open.renderable=N
+browser.open.caps=none
+browser.open.images=N:ok=N,resized=N,missing=N,fallback=N
+browser.open.ms=N
+browser.open.verdict=ok
+page | N link(s) | tab N | L links H hist B book T tabs O open Close browser? (y/n) [M-RICH-BROWSER] browser modal app
+N
+[M-RICH-BROWSER-K] host=pN
+[M-RICH-BROWSER-K] port=N
+[M-RICH-BROWSER-F] result=N
+[M-RICH-BROWSER-S] BROWSER rev=inimNp count=N pad=pNmini---- vals=pN,N
+[M-RICH-BROWSER-T] code=N msg=errorlevel N
+[M-BROWSER-DONE]

@@ -206,7 +206,7 @@ dependencies:
   espressif/esp_lcd_touch_gt911:
     dependencies: []
     source:
-      path: D:\Code\new\p4minishell\managed_components\espressif__esp_lcd_touch_gt911
+      path: managed_components/espressif__esp_lcd_touch_gt911
       type: local
     version: 1.2.0~1
   espressif/esp_lcd_touch_st7123:
@@ -230,7 +230,7 @@ dependencies:
   espressif/esp_lvgl_port:
     dependencies: []
     source:
-      path: D:\Code\new\p4minishell\managed_components\espressif__esp_lvgl_port
+      path: managed_components/espressif__esp_lvgl_port
       type: local
     version: 2.9.0
   espressif/esp_sccb_intf:
@@ -489,7 +489,7 @@ dependencies:
   lvgl/lvgl:
     dependencies: []
     source:
-      path: D:\Code\new\p4minishell\managed_components\lvgl__lvgl
+      path: managed_components/lvgl__lvgl
       type: local
     version: 9.6.0~1
 direct_dependencies:

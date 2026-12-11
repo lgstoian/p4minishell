@@ -490,7 +490,15 @@ def run_app(dev: Device, name: str, update: bool = False) -> Tuple[str, str]:
             targets = _targets_text(dev)
         else:
             targets = ""
-        if exit_line is not None:
+        if name == "BROWSER":
+            # The app's close is a two-step confirm over serial: the first q
+            # arms "Close browser?", the second closes (the q->q contract the
+            # suites encode; y/n/Esc is the USB-key path).
+            session.write_line("q")
+            out += session.read_until(b"Close browser?", 15,
+                                      required=True).decode("utf-8", "replace")
+            session.write_line("q")
+        elif exit_line is not None:
             session.write_line(exit_line)
         if exit_marker is not None:
             out += session.read_until(exit_marker.encode(), 40, required=True).decode("utf-8", "replace")
