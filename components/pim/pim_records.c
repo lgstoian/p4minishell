@@ -58,10 +58,13 @@ static void pim_rec_clean(const char *value, char *out, size_t out_size)
 
 /**
  * Build an index-safe record key. INDEX.TXT stores `id cat flags key size`
- * space-separated, so a space in a key would split the line; replace runs of
- * whitespace with '_' (the payload keeps the original value).
+ * space-separated, so a space in a key would split the line: the `k=v`
+ * delimiters are replaced with spaces and runs of whitespace with '_'
+ * (the payload keeps the original value). Public (pim.h) because every PIM
+ * db write path must use it - a vCard FN containing a space used to land in
+ * the index verbatim and vanish from count/find (bugs.md V29).
  */
-static void pim_rec_key(const char *value, char *out, size_t out_size)
+void pim_db_key(const char *value, char *out, size_t out_size)
 {
     size_t i;
 
@@ -182,7 +185,7 @@ esp_err_t pim_contact_add(const pim_contact_t *c, uint32_t *out_id)
     if (payload == NULL) {
         return ESP_ERR_NO_MEM;
     }
-    pim_rec_key(c->name, key, sizeof(key));
+    pim_db_key(c->name, key, sizeof(key));
     pim_contact_payload(c, payload, PIM_REC_PAYLOAD_CAP);
     error = db_add(PIM_DB_NAME, PIM_CAT_CONTACT, key, false,
                    payload, strlen(payload), out_id);
@@ -235,7 +238,7 @@ esp_err_t pim_contact_update(uint32_t id, const pim_contact_t *c)
     if (payload == NULL) {
         return ESP_ERR_NO_MEM;
     }
-    pim_rec_key(c->name, key, sizeof(key));
+    pim_db_key(c->name, key, sizeof(key));
     pim_contact_payload(c, payload, PIM_REC_PAYLOAD_CAP);
     error = db_set(PIM_DB_NAME, id, PIM_CAT_CONTACT, key, false,
                    payload, strlen(payload));
@@ -261,7 +264,7 @@ esp_err_t pim_task_add(const pim_task_t *t, uint32_t *out_id)
     if (payload == NULL) {
         return ESP_ERR_NO_MEM;
     }
-    pim_rec_key(t->title, key, sizeof(key));
+    pim_db_key(t->title, key, sizeof(key));
     pim_task_payload(t, payload, PIM_REC_PAYLOAD_CAP);
     error = db_add(PIM_DB_NAME, PIM_CAT_TASK, key, false,
                    payload, strlen(payload), out_id);
@@ -314,7 +317,7 @@ esp_err_t pim_task_update(uint32_t id, const pim_task_t *t)
     if (payload == NULL) {
         return ESP_ERR_NO_MEM;
     }
-    pim_rec_key(t->title, key, sizeof(key));
+    pim_db_key(t->title, key, sizeof(key));
     pim_task_payload(t, payload, PIM_REC_PAYLOAD_CAP);
     error = db_set(PIM_DB_NAME, id, PIM_CAT_TASK, key, false,
                    payload, strlen(payload));

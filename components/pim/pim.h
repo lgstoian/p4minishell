@@ -134,8 +134,17 @@ typedef struct {
 } pim_count_t;
 
 /**
- * Commit one parsed db row (category-validated, key truncated). @return true
- * when the record landed; otherwise skipped++ and false.
+ * Build an index-safe record key: `k=v` delimiters become spaces and runs of
+ * whitespace become '_' (INDEX.TXT is space-delimited; the payload keeps the
+ * original value). Every PIM db write must pass its key through this - a
+ * raw vCard FN with a space used to vanish from count/find (bugs.md V29).
+ */
+void pim_db_key(const char *value, char *out, size_t out_size);
+
+/**
+ * Commit one parsed db row (category-validated, key made index-safe through
+ * pim_db_key). @return true when the record landed; otherwise skipped++ and
+ * false.
  */
 bool pim_db_commit(const char *name, long cat, const char *key,
                    const char *payload, bool secret, pim_count_t *count);

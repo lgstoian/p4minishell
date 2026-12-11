@@ -63,7 +63,10 @@ bool pim_db_commit(const char *name, long cat, const char *key,
         count->skipped++;
         return false;
     }
-    pim_copy_trunc(keybuf, sizeof(keybuf), key);
+    /* Index-safe key: a vCard FN with a space used to land verbatim in
+     * INDEX.TXT and drop out of the space-delimited parser (bugs.md V29).
+     * The payload keeps the original value. */
+    pim_db_key(key, keybuf, sizeof(keybuf));
     if (db_add(name, (uint8_t)cat, keybuf, secret,
                payload != NULL ? payload : "", payload != NULL ? strlen(payload) : 0,
                &id) != ESP_OK) {
@@ -354,8 +357,8 @@ bool pim_db_replace(const char *name, const db_record_info_t *info,
         return false;
     }
     secret = (info->flags & DB_FLAG_SECRET) != 0;
-    pim_copy_trunc(keybuf, sizeof(keybuf),
-                   key != NULL && key[0] != '\0' ? key : info->key);
+    pim_db_key(key != NULL && key[0] != '\0' ? key : info->key,
+               keybuf, sizeof(keybuf));
     if (db_set(name, info->id, info->category, keybuf, secret,
                payload, strlen(payload)) != ESP_OK) {
         if (count != NULL) {

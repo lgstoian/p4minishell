@@ -108,6 +108,28 @@ void test_pim_copy_trunc_basic(void)
     TEST_ASSERT_EQUAL_STRING("", dst);
 }
 
+void test_pim_db_key_index_safe(void)
+{
+    char key[P4_CONFIG_DB_KEY_BYTES];
+
+    /* A space in a record key used to split the INDEX.TXT line and hide the
+     * record from count/find (bugs.md V29); it becomes '_'. */
+    pim_db_key("John Smith", key, sizeof(key));
+    TEST_ASSERT_EQUAL_STRING("John_Smith", key);
+    /* The `k=v` delimiters are replaced the same way. */
+    pim_db_key("a;b=c|d\ne", key, sizeof(key));
+    TEST_ASSERT_EQUAL_STRING("a_b_c_d_e", key);
+    /* Space-free keys pass through untouched. */
+    pim_db_key("contact", key, sizeof(key));
+    TEST_ASSERT_EQUAL_STRING("contact", key);
+    /* NULL and over-long inputs degrade safely. */
+    pim_db_key(NULL, key, sizeof(key));
+    TEST_ASSERT_EQUAL_STRING("", key);
+    pim_db_key("0123456789012345678901234567890123456789",
+               key, sizeof(key));
+    TEST_ASSERT_EQUAL_size_t(sizeof(key) - 1, strlen(key));
+}
+
 void test_pim_mint_uid_shape(void)
 {
     char a[33];

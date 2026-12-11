@@ -335,6 +335,7 @@ extern void test_pim_doc_overflow_cap(void);
 extern void test_pim_doc_ical_escape(void);
 extern void test_pim_doc_ical_prop(void);
 extern void test_pim_copy_trunc_basic(void);
+extern void test_pim_db_key_index_safe(void);
 extern void test_pim_mint_uid_shape(void);
 extern void test_pim_merge_should_replace(void);
 extern void test_pim_carddav_scan_prefixed(void);
@@ -1349,6 +1350,7 @@ void app_main(void)
     RUN_TEST(test_pim_doc_ical_escape);
     RUN_TEST(test_pim_doc_ical_prop);
     RUN_TEST(test_pim_copy_trunc_basic);
+    RUN_TEST(test_pim_db_key_index_safe);
     RUN_TEST(test_pim_mint_uid_shape);
     RUN_TEST(test_pim_merge_should_replace);
     RUN_TEST(test_pim_carddav_scan_prefixed);

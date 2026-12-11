@@ -279,8 +279,15 @@ static int pim_put_stream(unsigned long size, bool verify_crc,
             if (alarms) {
                 shell_print_muted("pim: nothing merged (%d skipped)", count.skipped);
             } else {
-                shell_print_muted("pim: nothing merged into %s (%d skipped)",
-                                  dbname, count.skipped);
+                db_info_t info;
+
+                if (db_info(dbname, &info) == ESP_ERR_NOT_FOUND) {
+                    shell_print_error("pim: db %s does not exist (nothing merged, %d skipped)",
+                                      dbname, count.skipped);
+                } else {
+                    shell_print_muted("pim: nothing merged into %s (%d skipped)",
+                                      dbname, count.skipped);
+                }
             }
             return 1;
         }
