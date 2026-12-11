@@ -817,21 +817,36 @@ def _showcase(dev, c):
     sub = _press(s, "4", "[M-PALM-CRYPT]", settle=4.0, timeout=60.0)
     c.check("palmtop crypt marker", b"[M-PALM-CRYPT]" in sub,
             sub[-300:].decode("utf-8", "replace"))
-    # The viewer modal arms its key wait shortly after the marker; under
-    # sweep pacing a probe/q sent before that lands on the shell as an
-    # unknown command and the modal stays open (V14 race). Let it arm first.
+    # The viewer modal arms its key wait shortly after the marker; let it arm
+    # first (the V14 window). Then close with exactly ONE `q`. `_shell_echo`
+    # can NEVER pass here: the shell does not own input between the viewer
+    # closing and the leg-menu `list` reopening (:sc_palmtop re-enters
+    # immediately), and each blind retry closed a freshly reopened menu
+    # modal, cascading backwards through :palm_back. The leg-menu marker IS
+    # the viewer-closed evidence: it prints only after `view` returned to
+    # the batch and :sc_palmtop re-entered (V14 fix - marker/state protocol,
+    # never a blind retry).
     s.read_for(4.0)
-    viewer_closed = False
-    for _ in range(4):
-        if _shell_echo(dev):
-            viewer_closed = True
-            break
-        s.read_for(1.0)
-        s.write_line("q")
-        s.read_for(2.0)
-    c.check("palmtop note viewer closed", viewer_closed, "")
-    c.check("palmtop crypt returned to the leg menu",
-            _wait(s, "[M-SHOWCASE-PALMTOP]", 60), "")
+    s.write_line("q")
+    leg_menu = _wait(s, "[M-SHOWCASE-PALMTOP]", 45)
+    if not leg_menu:
+        # Evidence-gated recovery ONLY: `ui state` is claimable while a
+        # modal owns the input. Still reporting the viewer is the proof that
+        # the first `q` never reached it; anything else means the q was
+        # consumed elsewhere and another blind send would close the wrong
+        # modal.
+        state = ""
+        try:
+            state = dev.run("ui state /b", timeout=20)
+        except PanicError:
+            raise
+        except Exception:  # noqa: BLE001 - eaten by a surface: no evidence
+            pass
+        if "modal=viewer" in state:
+            s.write_line("q")
+            leg_menu = _wait(s, "[M-SHOWCASE-PALMTOP]", 45)
+    c.check("palmtop note viewer closed", leg_menu, "")
+    c.check("palmtop crypt returned to the leg menu", leg_menu, "")
 
     # 7: Back to the dashboard, then q (item 9): quit the showcase.
     s.read_for(1.0)
