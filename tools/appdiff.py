@@ -129,12 +129,16 @@ TUI_PAGE_APPS = frozenset(("PICS", "COMPANION", "MOOD", "NOTES"))
 FRAME_MAX_RATIO = 0.02
 STRUCT_ERRORS: List[str] = []
 
-# The committed transcripts were captured before the v1.7 [M-VGA-*] markers
+# The committed transcripts were captured before the v1.7 [M-RICH-*] markers
 # existed. A baseline without that marker cannot be compared honestly: the
 # diff would mix a real control-flow change with four releases of marker drift.
 # The gate says so plainly and refuses to print a misleading diff; the only
 # honest fix is a board rebaseline (`--update` with a port attached).
-BASELINE_V17_MARKER = "[M-VGA-"
+# [M-RICH-*] is the criterion because EVERY v1.7 app emits it on its driven
+# path, while [M-VGA-*] is an opt-in surface (P4_VGA=1) that only some apps
+# reach inside the appdiff drives (SHEET.BAT calls no VGA routine at all), so
+# a VGA criterion would leave freshly captured baselines permanently STALE.
+BASELINE_V17_MARKER = "[M-RICH-"
 STALE_NOTE = ("stale baseline (predates v1.7: no %s); rebaseline on a board: "
               "python tools/appdiff.py <PORT> --update" % BASELINE_V17_MARKER)
 
@@ -626,6 +630,13 @@ def main() -> int:
         # changes the service-view branch. These are disposable test artifacts.
         for artifact in ("ADVENT.SAV", "MOODLAST.INI"):
             dev.run("del /f %s" % artifact, timeout=15)
+        # The v1.7 VGA surface is opt-in (%P4_VGA%==1 gates APPLIB's
+        # :vga-panel/:vga-scene); without it no app ever emits the
+        # [M-VGA-<TAG>*] markers and every freshly captured baseline is
+        # flagged STALE by the v1.7 marker gate. Set the opt-in once for the
+        # whole run so a board rebaseline captures the designed transcript.
+        dev.run("set P4_VGA=1", timeout=10)
+
         failures = 0
         for name in apps:
             t0 = time.time()
