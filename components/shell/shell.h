@@ -892,8 +892,22 @@ bool shell_debug_addr_writable(uint32_t addr, size_t len);
 /** Start the UART console reader task. */
 void shell_uart_console_start(void);
 
-/** Write text to the UART console output. */
+/**
+ * Write text to the UART console output. A framed binary transfer
+ * (screenshot/send/receive between rx_begin/rx_end) OWNS the console byte
+ * stream while it runs, so transcript mirrors and prompts are dropped, not
+ * interleaved into the payload (bugs.md V13).
+ */
 void shell_uart_console_write_text(const char *text);
+
+/**
+ * Write framed-transfer PROTOCOL text (RX_READY / TX_DONE boundary markers)
+ * to the UART console output, bypassing the frame-ownership gate: the
+ * transfer module emits these markers INSIDE the suspended window by design
+ * (suspend-before-marker so the host cannot race the resumed reader), and the
+ * host's framing waits for them, so they are part of the binary protocol.
+ */
+void shell_uart_console_write_protocol_text(const char *text);
 
 /**
  * Write raw bytes to the UART console output, completing partial writes.

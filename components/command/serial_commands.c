@@ -881,8 +881,11 @@ void shell_command_receive(int argc, char **argv)
     start_us = esp_timer_get_time();
     shell_uart_console_rx_begin();
 
-    /* Ready marker: the host now streams `size` raw bytes, ACK-paced. */
-    shell_uart_console_write_text("\n" P4_CONFIG_SERIAL_RX_READY_MARKER "\n");
+    /* Ready marker: the host now streams `size` raw bytes, ACK-paced. It is
+     * written inside the suspended window by design (above), so it must use
+     * the protocol writer that bypasses the V13 frame-ownership gate. */
+    shell_uart_console_write_protocol_text(
+        "\n" P4_CONFIG_SERIAL_RX_READY_MARKER "\n");
 
     ok = serial_xfer_receive_pump(file, size, verify_crc, "receive",
                                   &cumulative);
@@ -918,7 +921,7 @@ void shell_command_receive(int argc, char **argv)
     }
 
     shell_sd_end(&session, "receive");
-    shell_uart_console_write_text(P4_CONFIG_SERIAL_RX_DONE_MARKER "\n");
+    shell_uart_console_write_protocol_text(P4_CONFIG_SERIAL_RX_DONE_MARKER "\n");
     {
         uint32_t ms = (uint32_t)((esp_timer_get_time() - start_us) / 1000);
         uint32_t rate = ms > 0 ? (uint32_t)((size * 1000u) / ms) : 0u;
@@ -1100,7 +1103,10 @@ void shell_command_send(int argc, char **argv)
     }
 
     if (stream_ok) {
-        shell_uart_console_write_text("\n" P4_CONFIG_SERIAL_TX_DONE_MARKER "\n");
+        /* Written before rx_end by design (the host reads the boundary before
+         * the console resumes input), so it bypasses the V13 frame gate. */
+        shell_uart_console_write_protocol_text(
+            "\n" P4_CONFIG_SERIAL_TX_DONE_MARKER "\n");
         shell_uart_console_rx_end();
         {
             uint32_t ms = (uint32_t)((esp_timer_get_time() - start_us) / 1000);
