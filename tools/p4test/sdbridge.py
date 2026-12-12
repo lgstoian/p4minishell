@@ -248,7 +248,10 @@ def pull_file(dev: DeviceSession, remote: str, timeout: float = 120.0) -> bytes:
         # worst-case inter-byte gap (>=10 s under sweep load, console task
         # starvation) and the SD read path's own contention tail (O6: sync
         # ops occasionally >60 s), hence 60 s against the 300 s window.
-        payload = dev.read_exact(size, timeout, stall=60.0)
+        # V30's 60 s measured the O6 tail; the 2026-12-12 two-board F27
+        # sweep still saw a >=60 s no-byte window mid-pull under full sweep
+        # load, so the window rides at 120 s against the unchanged 300 s.
+        payload = dev.read_exact(size, timeout, stall=120.0)
         # The device re-enables its console reader only AFTER emitting TX DONE
         # (components/command/serial_commands.c). Returning as soon as the
         # payload is read lets the next command arrive while that reader is

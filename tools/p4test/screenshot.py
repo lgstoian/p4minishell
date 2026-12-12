@@ -172,9 +172,12 @@ def capture(dev: DeviceSession, out_dir: Optional[str] = None,
             # interleaved log text. The prelude window is 30 s because the
             # board can legitimately take ~10 s to start a capture under
             # sweep load (the console task is priority-1); the payload gets
-            # the stream split (120 s wall clock, 45 s no-progress stall —
-            # the stall must exceed the board's measured worst-case gap).
-            raw = dev.read_binary_frame(b"BMPX", 30.0, timeout, stall=45.0)
+            # the stream split (120 s wall clock, 90 s no-progress stall —
+            # the stall must exceed the board's measured worst-case gap:
+            # V30 sized 45 s to the >=10 s starvation gaps, and the 2026-12-
+            # 12 two-board F27 sweep still measured a >=45 s no-byte window
+            # mid-frame under full sweep load).
+            raw = dev.read_binary_frame(b"BMPX", 30.0, timeout, stall=90.0)
             break
         except P4Error as exc:
             last_error = exc
