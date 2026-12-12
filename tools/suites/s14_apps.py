@@ -928,10 +928,53 @@ def _browser(dev, c):
             tail[-300:].decode("utf-8", "replace"))
 
 
+def _wait_modal_state(dev, want, timeout=30.0, poll=2.5):
+    """True only when `ui state /b` reports ``modal=<want>``.
+
+    The `ui` prefix is claimable on the console-reader task even while a
+    modal owns the input or the worker is busy (command_modal_console_
+    command), so this is live state evidence, never a blind wait. Raw serial
+    lines on purpose, NOT marker-synced run(): a poll must not queue echo
+    retries behind the worker the app is blocking.
+    """
+    s = dev.session
+    token = "modal=%s" % want
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        s.reset_input()
+        s.write_line("ui state /b")
+        out = s.read_for(poll)
+        if token in out:
+            return True
+    return False
+
+
+def _menu_ready(dev, timeout=30.0):
+    """True only when a `list` menu modal is open: the V31 state gate for the
+    deep legs' menu presses. `_press` alone races the menu's 3-6 s draw after
+    a start marker (the key is then queued for the busy worker and the leg
+    wedges on the menu); the COM6 legs lost that race under sweep load."""
+    return _wait_modal_state(dev, "list", timeout=timeout)
+
+
 def _modules(dev, c):
-    """Launch each COMPANION sub-app / PIM module standalone and assert its own
-    marker. The host apps gate cannot drive these modal/TUI menu apps (no
-    host-safe cell-grid fixture), so this suite is their launch coverage."""
+    """Launch each COMPANION sub-app / PIM module standalone and assert its
+    own marker. The host apps gate cannot drive these modal/TUI menu apps (no
+    host-safe cell-grid fixture), so this suite is their launch coverage.
+
+    Protocol (the V30 palmtop lesson: marker/state, never blind retries):
+    the exit key is sent only once `ui state /b` reports `modal=list`. The
+    menu opens 3-6 s after the start marker (dashboard draw), so a key sent
+    on a fixed sleep lands BEFORE the modal exists: with no modal active the
+    console queues it for the busy worker, the worker never frees (the app
+    blocks inside the list forever), and the app sits on its menu - every
+    later `launch` line is then dropped by the still-open list and the whole
+    section cascades (measured 2026-12-12: SYS stuck at its dashboard, the
+    back-marker tail byte-identical on COM3 and COM6). The same probe proves
+    the exit: `modal=none` after the key, then the real shell echo. When the
+    menu never cleared, one foreground break cancels the `list`
+    (abort_cancels) and the echo is still the pass signal - a recovery, not
+    a blind retry."""
     s = dev.session
     for name, start, key, back in MODULES:
         s.reset_input()
@@ -946,13 +989,31 @@ def _modules(dev, c):
                     back in tail.decode("utf-8", "replace"),
                     tail[-300:].decode("utf-8", "replace"))
             continue
-        s.read_for(2.0)
-        s.write_line(key)
-        if back is not None:
-            tail = s.read_until(back.encode(), 40)
-            c.check("%s back marker %s" % (name, back),
-                    back in tail.decode("utf-8", "replace"),
-                    tail[-300:].decode("utf-8", "replace"))
+        menu_open = _wait_modal_state(dev, "list")
+        if menu_open:
+            s.write_line(key)
+            if back is not None:
+                tail = s.read_until(back.encode(), 40)
+                c.check("%s back marker %s" % (name, back),
+                        back in tail.decode("utf-8", "replace"),
+                        tail[-300:].decode("utf-8", "replace"))
+        else:
+            # No menu to close (the app never reached its list): sending the
+            # key would be queued for the busy worker - the exact wedge this
+            # protocol exists to prevent. The back-marker check is registered
+            # as the failure it is (never skipped: the check count must not
+            # depend on runtime behaviour), and recovery keeps the rest of
+            # the section independent.
+            c.note("%s: menu modal never reported open; exit key not sent" % name)
+            if back is not None:
+                c.check("%s back marker %s" % (name, back), False,
+                        "menu modal never reported open; exit key not sent")
+        cleared = _wait_modal_state(dev, "none", timeout=20.0)
+        if not cleared:
+            # Evidence-gated recovery ONLY: the exit key never closed the
+            # menu (or none ever opened). One foreground break cancels the
+            # `list`; the real shell echo is still the pass signal.
+            _ensure_shell(dev, c, name, extra_quit=(key,))
         c.check("%s returned to the shell" % name, _shell_echo(dev), "")
 
 
@@ -977,6 +1038,9 @@ def _companion_deep(dev, c):
         if not _wait(s, "[C-MENU]", 50):
             walk = False
             break
+        if not _menu_ready(dev):
+            walk = False
+            break
         tail = _press(s, sel, mark, settle=3.0)
         got.add(mark)
         if backmark.encode() not in tail:
@@ -994,13 +1058,16 @@ def _companion_deep(dev, c):
     s.write_line("call SYS.BAT::main")
     sys_ok = _wait(s, "[M-SYS]", 40)
     if sys_ok:
+        _menu_ready(dev)
         tail = _press(s, "3", "[M-SYS-SAVED]", settle=4.0)   # Save snapshot
         sys_ok = b"[M-SYS-SAVED]" in tail
         if sys_ok:
             _ok(s)
+            _menu_ready(dev)
             tail = _press(s, "4", "[M-SYS-SVC]", settle=4.0)  # Services
             sys_ok = b"[M-SYS-SVC]" in tail
             if sys_ok:
+                _menu_ready(dev)
                 tail = _press(s, "1", "[M-SVC-STATUS]", settle=3.0)
                 sys_ok = b"[M-SVC-STATUS]" in tail
                 if sys_ok:
@@ -1008,12 +1075,14 @@ def _companion_deep(dev, c):
                     s.read_for(4.0)
                     s.write_line("6")   # services Back -> dashboard
                     s.read_for(3.0)
+                    _menu_ready(dev)
                     tail = _press(s, "5", "[M-SYS-PKG]", settle=3.0)  # Packages
                     sys_ok = b"[M-SYS-PKG]" in tail
                     if sys_ok:
                         s.read_for(4.0)
                         s.write_line("5")   # packages Back -> dashboard
                         s.read_for(3.0)
+                        _menu_ready(dev)
                     tail = _press(s, "6", "[M-SYS-BACK]", settle=3.0)  # Back
                     sys_ok = b"[M-SYS-BACK]" in tail
     c.check("SYS deep (save/services/packages)", sys_ok, "")
@@ -1026,6 +1095,7 @@ def _companion_deep(dev, c):
     s.write_line("call FILES.BAT::main")
     files_ok = _wait(s, "[M-FILES]", 40)
     if files_ok:
+        _menu_ready(dev)
         tail = _press(s, "6", "[M-FILES-NOTES]", settle=4.0)   # Note pad
         files_ok = b"[M-FILES-NOTES]" in tail
         if files_ok:
@@ -1053,6 +1123,7 @@ def _companion_deep(dev, c):
     s.write_line("call NET.BAT::main")
     net_ok = _wait(s, "[M-NET]", 40)
     if net_ok:
+        _menu_ready(dev)
         tail = _press(s, "6", "[M-NET-FETCHED]", settle=4.0, timeout=90.0)  # Fetch
         net_ok = b"[M-NET-FETCHED]" in tail
         if net_ok:
@@ -1060,6 +1131,7 @@ def _companion_deep(dev, c):
             s.read_for(3.0)
             s.write_line("q")           # close viewer (or cancel/unknown line)
             s.read_for(3.0)
+            _menu_ready(dev)
             tail = _press(s, "8", "[M-NET-BACK]", settle=3.0)  # Back
             # A q-cancelled main menu may have already emitted the backmark.
             net_ok = b"[M-NET-BACK]" in tail
@@ -1070,7 +1142,7 @@ def _companion_deep(dev, c):
     s.write_line("call FUN.BAT::main")
     fun_ok = _wait(s, "[M-FUN]", 40)
     if fun_ok:
-        s.read_for(4.0)
+        _menu_ready(dev)
         s.write_line("4")               # Calc playground -> ask expr
         s.read_for(3.0)
         s.write_line("6*7")
@@ -1102,20 +1174,22 @@ def _companion_deep(dev, c):
                 s.write_line("ok")
             return _wait(s, marker, wait)
 
-        s.read_for(6.0)  # COM6 paints the Settings menu more slowly
+        _menu_ready(dev)  # COM6 paints the Settings menu slowly: state, not a fixed sleep
         set_stage = "brightness"
         s.write_line("1")               # Set brightness -> ask value
-        s.read_for(3.0)
+        _wait_modal_state(dev, "ask", timeout=20.0)   # the ask owns the next line
         s.write_line("63")
         s.read_for(6.0)
         set_ok = _advance("[M-SET]")    # dismiss Saved dialog -> Settings menu
         if set_ok:
             # Theme: enter, set amber, dismiss, Theme Back -> Settings.
             set_stage = "theme open"
+            _menu_ready(dev)
             tail = _press(s, "6", "[M-SET-THEME]", settle=5.0)
             set_ok = b"[M-SET-THEME]" in tail
             if set_ok:
                 set_stage = "theme saved"
+                _menu_ready(dev)
                 tail = _press(s, "2", "[M-SET-THEME-SAVED]", settle=3.0)
                 set_ok = b"[M-SET-THEME-SAVED]" in tail
                 if set_ok:
@@ -1124,12 +1198,14 @@ def _companion_deep(dev, c):
                     set_ok = _advance("[M-SET-THEME]")
                     if set_ok:
                         set_stage = "theme back"
+                        _menu_ready(dev)
                         tail = _press(s, "6", "[M-SET]", settle=5.0)  # Theme Back
                         set_ok = b"[M-SET]" in tail
     c.check("SET deep (brightness/theme)", set_ok, "" if set_ok else set_stage)
     if set_ok:
         # Leave SET before running shell commands (the menu owns the worker).
         set_stage = "exit"
+        _menu_ready(dev)
         tail = _press(s, "13", "[M-SET-BACK]", settle=5.0)
         set_ok = b"[M-SET-BACK]" in tail
         c.check("SET deep exit", set_ok, "" if set_ok else set_stage)
@@ -1147,13 +1223,15 @@ def _companion_deep(dev, c):
     if not _wait(s, "[M-SET]", 40):
         rot_ok = False
     else:
-        s.read_for(4.0)
+        _menu_ready(dev)
         tail = _press(s, "3", "[M-SET-ROTATE]", settle=5.0)
         rot_ok = b"[M-SET-ROTATE]" in tail
         if rot_ok:
+            _menu_ready(dev)
             tail = _press(s, "5", "[M-SET]", settle=5.0)  # Back
             rot_ok = b"[M-SET]" in tail
         if rot_ok:
+            _menu_ready(dev)
             tail = _press(s, "13", "[M-SET-BACK]", settle=5.0)  # exit
             rot_ok = b"[M-SET-BACK]" in tail
     c.check("SET rotate submenu", rot_ok, "")
@@ -1183,7 +1261,7 @@ def _companion_deep(dev, c):
     s.write_line("call SET.BAT::main")
     quick_ok = _wait(s, "[M-SET]", 40)
     if quick_ok:
-        s.read_for(4.0)
+        _menu_ready(dev)
         tail = _press(s, "14", "[M-SET-QUICK]", settle=3.0)
         quick_ok = b"[M-SET-QUICK]" in tail
     if quick_ok:
@@ -1195,6 +1273,7 @@ def _companion_deep(dev, c):
         s.write_line("ok")          # dismiss "Quick settings applied."
         set_stage = "quick settings exit"
         s.read_for(3.0)
+        _menu_ready(dev)
         tail = _press(s, "13", "[M-SET-BACK]", settle=5.0, timeout=20.0)
         quick_ok = b"[M-SET-BACK]" in tail or _shell_echo(dev)
     c.check("SET quick settings form", quick_ok,

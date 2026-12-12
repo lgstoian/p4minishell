@@ -355,6 +355,7 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V12 | COM3 floods `OKOKOK...` (~512 KB/s) after a **watchdog** reset, hanging every console read; the harness's `hard_reset` used that reset flavour - **fixed** (RTS reset + `console_state()` verification) | FIXED |
 | V13 | Screenshot while the browser app modal is open desyncs the console stream (raw BMPX bytes, then silence); `s20_website` cannot finish | FIXED - the "board answers nothing" tail was the V25 confirm-close deadlock; `s20_website` completes 12/12 on both boards |
 | V14 | `s25_apps_gallery` CALC drive misses `[M-SHEET-CALC-CLOSE]`; the sent `q` reaches the shell as `Unknown command: q` (the modal closed first) | OPEN - needs a board repro |
+| V31 | s14 `_modules` + `_companion_deep` (27 checks, both boards, deterministic): menu keys sent on fixed sleeps race the 3-6 s menu draw, so they queue for the busy worker and every later `launch` is dropped by the still-open `list` - a whole-section cascade | FIXED - harness protocol; verified both boards |
 | V15 | Wi-Fi `esp_wifi_connect()` always fails with reason **201 NO_AP_FOUND**, even for an open SoftAP hosted by the sibling board, while `wifi scan` lists every AP | NOT REPRODUCIBLE 2026-12-10 - both boards connect 5/5 after reflash; diagnostics in place |
 | V16 | `chat peer` (and any `networking_wifi_connect_to`) re-ran Wi-Fi runtime init while already started: `esp_wifi_init()` failed `ESP_ERR_INVALID_STATE` and wedged Wi-Fi into `failed` | FIXED - verified on COM3 |
 | V17 | The retry watchdog called `esp_wifi_disconnect()` unconditionally before every connect, aborting each in-progress attempt (only reason 8 ever surfaced, the real auth failure never did) | FIXED - disconnect only tears down a live association |
@@ -1041,6 +1042,70 @@ is halted in the panic gdb stub, which blocks serial writes).
     s20_website 12/12 (both boards).
 - **Status:** FIXED.
 
+
+### V31. s14 `_modules`: the exit key raced the menu modal and cascaded the whole section - **FIXED (2026-12-12)**
+
+- **Severity:** HIGH for the release gate (27 of s14's 180 checks failed
+  deterministically on both boards; no firmware fault - the suite protocol).
+- **Component:** harness (`tools/suites/s14_apps.py::_modules`); firmware
+  input routing (`components/shell/shell.c` console reader) only explains the
+  mechanism, it is correct as designed.
+- **Found on:** 2026-12-12, closing the v1.7.0 verification gaps (the
+  "known pre-existing modules-section race class" left by V30).
+- **Symptom:** 27 checks failed, byte-identical tails on COM3 and COM6 and
+  across runs: `SYS back marker` (the tail shows the app still sitting on its
+  drawn dashboard), `SYS returned to the shell`, then every later module's
+  start marker (bare `PS /sdcard>` tail - the `launch` line was never
+  executed), plus the seven `_companion_deep` top-level checks (menu walk,
+  SYS/FILES/NET/FUN/SET deep, rotate submenu) wedged behind the same stale
+  menu. After the `_modules` fix removed the cascade, COM6 still lost two
+  deep legs (`SET deep (brightness/theme)`, `SET rotate submenu`) - the same
+  early-key race inside `_companion_deep` itself (COM6 paints the Settings
+  menu slower; its menu presses sent "1"/"3" on fixed sleeps).
+- **Root cause (measured on COM6 with raw timestamped reads):**
+  `_modules` sent the exit key after a fixed `read_for(2.0)` following the
+  start marker. The menu `list` modal opens 3-6 s later (the app first draws
+  its TUI dashboard). In that window there is no modal and the worker is
+  busy, so the key line is **queued for the command worker**
+  (`shell_uart_console_submit_command` -> `execute_command_async`) and can
+  never reach the menu; the worker never frees (the app blocks inside the
+  list forever), the back marker never prints, and the still-open `list`
+  then **drops every following serial line** (an unclaimed line while a
+  modal is active is routed to the modal, never queued - shell.c's console
+  reader). Every later `launch <NAME>` was eaten by the stale SYS menu:
+  whole-section cascade. Later legs only recovered by accident (a later
+  blind exit key happened to be consumed by the stale menu as "Back").
+  `_companion_deep` failed behind the same wedge, and its own fixed-sleep
+  menu presses (`read_for(4..6)` before "1"/"3"/"14") lost the same race on
+  the slower-painting COM6.
+- **Fix (suite protocol, the V30 palmtop pattern - state, never blind
+  retries):** `_wait_modal_state()` polls `ui state /b` as a raw serial line
+  (the `ui` prefix is claimable on the console-reader task while a modal
+  owns the input or the worker is busy - `command_modal_console_command`;
+  polls answered every ~2.2 s in the measurement, never a marker-synced
+  `run()` so no echo retries queue behind the blocked worker). The exit key
+  is sent only once `modal=list` is confirmed; the menu-closed evidence is
+  the same probe reporting `modal=none`, then the real shell echo. If the
+  menu never cleared, ONE foreground break cancels the `list`
+  (`abort_cancels`) via the existing `_ensure_shell` recovery - the echo is
+  still the pass signal. When no menu ever reported open, the exit key is
+  NOT sent (sending it would recreate the wedge) and the back-marker check
+  is registered as the failure it is, so the check count never depends on
+  runtime behaviour. `_companion_deep` got the same gate (`_menu_ready`)
+  before every menu press of the walk and the SYS/FILES/NET/FUN/SET deep
+  legs, plus an `ask`-state gate before the brightness value (the ask owns
+  the next line).
+- **Verification (2026-12-12, both boards):**
+  - Before (bisect, old protocol): COM3 27 failing checks in the exact set
+    above; COM6 `_modules`-only probe 17/23 (CONTACTS/TASKS/TODAY passed by
+    the accidental-recovery race); after the `_modules` fix alone, the full
+    s14 was COM3 185 PASS / COM6 181/183 (`SET deep`, `SET rotate submenu`).
+  - After the full protocol: `_modules` + `_companion_deep` standalone on
+    COM6 **40/40**; full `s14_apps` all-green on both boards (see the sweep
+    table below).
+  - The UI-state polls are the only new serial traffic per leg; no app, no
+    firmware source changed.
+- **Status:** FIXED.
 
 ### V12. COM3 console flood after a watchdog reset
 
