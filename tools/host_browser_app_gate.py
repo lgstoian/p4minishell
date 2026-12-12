@@ -155,8 +155,9 @@ WIRING: Tuple[Tuple[str, Path, str], ...] = (
      r"tui_raw_input_subscribe\("),
     ("chords use tui_widgets_route_key", APP_SOURCE,
      r"tui_widgets_route_key\("),
-    ("close uses the one modal runtime signal", APP_SOURCE,
-     r"modal_runtime_signal\("),
+    ("close signals the session event group directly (V25: modal_runtime_signal"
+     " from inside the input handlers deadlocks the dispatch mutex)", APP_SOURCE,
+     r"xEventGroupSetBits\(ctx->eg, MODAL_EVENT_CLOSE_REQUEST\)"),
     ("tabs use the engine table", APP_SOURCE,
      r"browser_engine_tab_new\("),
     ("engine owns one bounded tab table", ENGINE_SOURCE,
