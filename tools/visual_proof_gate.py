@@ -99,7 +99,7 @@ COMMITTED_SIGNATURES: Dict[str, str] = {
     "portal.png": "e7a528c83def027d1c34fdf0e234ae9f7a9f0e768a6eca99ca83966ffe260d66",
     "product_detail.png": "c1aa0aafe9798536d7399dc5c0e6ff671ab8ec8644afbe2ee36c2895ad15499a",
     "search_results.png": "ebb09c2ec16bc011c276f27af9abe8bc9adca5229d5b6d15f0657de50edd879e",
-    "status_dashboard.png": "03fbfc2e3888f3e1def4b40002a6b8f8792c1bb68208c664ed30a727a1f62872",
+    "status_dashboard.png": "01973d952ee69e068d53fd6d19c16528a16e7a0cad0f4639aa3b36f0599562b3",
     "web-features.png": "ac721f25bce09b2004222abfc9f8a48720e2bd3ce5797ae4e8601eaf6c1d66a9",
     "webapp-forms.png": "5a88ca463e630fb162054e2716c67c709b0001091a393136ce7222a17ca87560",
     "wiki_esp32.png": "54fa4ce52c2d2e506489970b4993c11d840bed51c4688b25c01a0aaadfcb824f",

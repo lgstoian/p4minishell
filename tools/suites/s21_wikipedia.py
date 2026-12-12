@@ -24,6 +24,7 @@ import re
 import time
 
 from p4test import Checklist
+from p4test.session import PROMPT_ANY
 
 
 NAME = "wikipedia"
@@ -43,8 +44,13 @@ MISSING_ALT = "[ESP32 die shot unavailable]"
 PROOF = os.path.join(ROOT, "screenshots", "proof")
 
 IP_RE = re.compile(r"(\d{1,3}(?:\.\d{1,3}){3})")
-TEXT_RE = re.compile(r"^(\d{3})\|(.*)$", re.MULTILINE)
-ATTR_RE = re.compile(r"^(\d{3})@(.*)$", re.MULTILINE)
+# A dump row can be glued to a prompt repaint when the transcript echo of the
+# marker line lands mid-stream (the run() marker is queued while the dump
+# still streams): "PS /sdcard> 002|ESP32". Accept an optional leading prompt
+# (the ONE shared prompt pattern) so the row parses either way.
+_PROMPT_OPT = r"(?:%s)?" % PROMPT_ANY.pattern
+TEXT_RE = re.compile(r"^" + _PROMPT_OPT + r"(\d{3})\|(.*)$", re.MULTILINE)
+ATTR_RE = re.compile(r"^" + _PROMPT_OPT + r"(\d{3})@(.*)$", re.MULTILINE)
 RUN_RE = re.compile(r"(\d+)-(\d+):(\d+)")
 
 
@@ -60,8 +66,11 @@ def _push_fixture(dev, c):
 def _dump(dev):
     # The full logical page (P4_CONFIG_TUI_PAGE_ROWS = 200): the trimmed article
     # is ~100 rows, so a shorter window would miss the link list and the
-    # missing-image alt fallback near the bottom.
-    return dev.run("tui dump /a 1 200", timeout=60)
+    # missing-image alt fallback near the bottom. settle lets the ~400-row
+    # stream finish before run() queues its marker echo - a marker arriving
+    # mid-stream repaints the prompt into the dump (glued row lines; the
+    # 2026-12-12 COM3 sweep failed exactly there, on the H1 row).
+    return dev.run("tui dump /a 1 200", timeout=60, settle=5.0)
 
 
 def _text_rows(dump):

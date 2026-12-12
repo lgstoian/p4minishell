@@ -41,6 +41,7 @@ typedef struct {
     uint32_t css_rules_dropped;        /**< declarations refused by CSS_MAX_RULES */
     uint32_t css_at_rules_skipped;     /**< at-rule blocks flattened or ignored */
     uint32_t image_candidates_dropped; /**< srcset candidates refused by a bounded buffer */
+    uint32_t blank_rows_collapsed;     /**< blank page rows folded by the collapse */
 } render_stats_t;
 
 /** Zero every counter. Call at the start of a page load. */

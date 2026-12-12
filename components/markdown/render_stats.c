@@ -42,4 +42,5 @@ void render_stats_add(const render_stats_t *delta)
     s_render_stats.css_rules_dropped += delta->css_rules_dropped;
     s_render_stats.css_at_rules_skipped += delta->css_at_rules_skipped;
     s_render_stats.image_candidates_dropped += delta->image_candidates_dropped;
+    s_render_stats.blank_rows_collapsed += delta->blank_rows_collapsed;
 }

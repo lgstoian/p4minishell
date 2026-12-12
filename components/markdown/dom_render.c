@@ -65,6 +65,9 @@ typedef struct {
     int depth;              /* nested block depth (render_block recursion) */
     int list_depth;         /* nested ul/ol depth, set by render_list only */
     bool done;
+    bool row_has_content;   /* a cell/link/background touched the current row */
+    int blank_run;          /* consecutive newline()s on a row nothing touched */
+    uint32_t blank_collapsed; /* rows folded away by the blank collapse */
 } render_ctx_t;
 
 /** Deepest block nesting the renderer follows before flattening the rest to
@@ -116,6 +119,11 @@ static void render_link_command(render_ctx_t *c, int x, int y, int w, int h,
         out = cmd;
     }
     c->ops->put_link(c->ops->ctx, x, y, w, h, out);
+    if (y == c->row) {
+        /* A link region counts as content: an overlay-only row is still a
+         * row the page laid out, not a collapsible blank. */
+        c->row_has_content = true;
+    }
 }
 
 typedef struct {
@@ -417,8 +425,27 @@ static void newline(render_ctx_t *c)
 {
     if (c->done) return;
     if (c->ops->tui) {
+        if (!c->row_has_content) {
+            /* Text-browser blank collapse: a row that no cell, link,
+             * background or image touched does not advance the page budget
+             * past the first blank. The Vector 2022 skin's nav chrome spent
+             * the whole 200-row TUI page budget on blank spacer rows, so the
+             * article body never reached the budget (measured 2026-12-12,
+             * live ESP32 article: last chrome row 181, article never
+             * rendered). At most one blank row survives between two content
+             * rows - the classic terminal-browser behavior. */
+            if (c->blank_run >= 1) {
+                c->blank_collapsed++;
+                c->col = c->indent + 1;
+                return;
+            }
+            c->blank_run++;
+        } else {
+            c->blank_run = 0;
+        }
         c->row++;
         c->col = c->indent + 1;
+        c->row_has_content = false;
         if (c->row > c->ops->rows) c->done = true;
     } else {
         if (c->ops->put_ansi) c->ops->put_ansi(c->ops->ctx, "\n");
@@ -460,6 +487,7 @@ static void emit_utf8(render_ctx_t *c, const char *seq, size_t len,
         c->ops->put_cell(c->ops->ctx, c->col, c->row, tmp,
                          fg, st->bg, attr);
         c->col++;
+        c->row_has_content = true;
     } else if (c->ops->put_ansi != NULL) {
         char buf[64];
         size_t n = 0;
@@ -522,6 +550,7 @@ static void emit_text(render_ctx_t *c, const char *text, const style_t *st)
                         c->ops->put_emoji(c->ops->ctx, c->col, c->row, start,
                                           n, &emoji_cells)) {
                         c->col += emoji_cells;
+                        c->row_has_content = true;
                         start += n;
                         continue;
                     }
@@ -1286,6 +1315,9 @@ static void render_box_paint(render_ctx_t *c, const dom_node_t *node,
     int height = row1 - row0 + 1;
 
     if (c->ops->fill_bg == NULL || height < 1 || st->opacity == 0) return;
+    /* A painted box makes its rows content rows: a background-only row is
+     * layout the page asked for, never a collapsible blank. */
+    c->row_has_content = true;
     if (st->shadow_set && st->shadow_alpha > 0 && st->shadow_dos < 16) {
         uint8_t alpha = (uint8_t)(((uint32_t)st->shadow_alpha * st->opacity) / 255u);
 
@@ -1778,5 +1810,11 @@ void dom_render_tree(dom_tree_t *tree, const dom_render_ops_t *ops)
 
         ops->fill_bg(ops->ctx, 1, 1, ops->cols, ops->rows, tree->body->bg,
                      (uint8_t)(((uint32_t)alpha * tree->body->opacity) / 255u));
+    }
+    if (ctx.blank_collapsed != 0) {
+        render_stats_t delta = {0};
+
+        delta.blank_rows_collapsed = ctx.blank_collapsed;
+        render_stats_add(&delta);
     }
 }
