@@ -356,6 +356,7 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V13 | Screenshot while the browser app modal is open desyncs the console stream (raw BMPX bytes, then silence); `s20_website` cannot finish | FIXED - the "board answers nothing" tail was the V25 confirm-close deadlock; `s20_website` completes 12/12 on both boards |
 | V14 | `s25_apps_gallery` CALC drive misses `[M-SHEET-CALC-CLOSE]`; the sent `q` reaches the shell as `Unknown command: q` (the modal closed first) | OPEN - needs a board repro |
 | V31 | s14 `_modules` + `_companion_deep` (27 checks, both boards, deterministic): menu keys sent on fixed sleeps race the 3-6 s menu draw, so they queue for the busy worker and every later `launch` is dropped by the still-open `list` - a whole-section cascade | FIXED - harness protocol; verified both boards |
+| V32 | s21 live leg failed on both boards once the bench had Wi-Fi: the DOM byte budget (4 MB ≈ 673 nodes at ~6.2 KB/node) exhausted mid-table-of-contents, so a real article's body never entered the DOM and `live HTTPS full render` failed | FIXED - `P4_CONFIG_DOM_ARENA_LIMIT_BYTES` 4 MB → 8 MB; live leg 17/17 both boards |
 | V15 | Wi-Fi `esp_wifi_connect()` always fails with reason **201 NO_AP_FOUND**, even for an open SoftAP hosted by the sibling board, while `wifi scan` lists every AP | NOT REPRODUCIBLE 2026-12-10 - both boards connect 5/5 after reflash; diagnostics in place |
 | V16 | `chat peer` (and any `networking_wifi_connect_to`) re-ran Wi-Fi runtime init while already started: `esp_wifi_init()` failed `ESP_ERR_INVALID_STATE` and wedged Wi-Fi into `failed` | FIXED - verified on COM3 |
 | V17 | The retry watchdog called `esp_wifi_disconnect()` unconditionally before every connect, aborting each in-progress attempt (only reason 8 ever surfaced, the real auth failure never did) | FIXED - disconnect only tears down a live association |
@@ -1105,6 +1106,47 @@ is halted in the panic gdb stub, which blocks serial writes).
     table below).
   - The UI-state polls are the only new serial traffic per leg; no app, no
     firmware source changed.
+- **Status:** FIXED.
+
+
+### V32. The live Wikipedia leg could never render a real article: the DOM byte budget held only 673 nodes - **FIXED (2026-12-12)**
+
+- **Severity:** HIGH for the release gate (harness.md's live hard gate failed
+  on both boards; the browser could not render any real article's body).
+- **Component:** `p4minishell_config.h` (`P4_CONFIG_DOM_ARENA_LIMIT_BYTES`),
+  `components/markdown/dom.c` / `dom_arena.c` (budget accounting).
+- **Found on:** 2026-12-12, the first bench session with live Wi-Fi reachable
+  (V7/F37's blocker lifted: COM3 joined `nova1` and fetched the real HTTPS
+  page). The s21 live leg then failed `live HTTPS full render` on both boards
+  with `renderable=1010` and no article text in the dump.
+- **Root cause (measured with instrumented host runs of the shipped parser):**
+  Each DOM node costs **~6.2 KB** - the v1.7.0 attribute slots
+  (href/src/action/srcset/sizes/onclick/onload/bg_src/style plus the 1 KB text
+  buffer) all live in `dom_node_t`. The one DOM byte budget
+  (`dom_budget_allows`: arena bytes + the accounted calloc fallback) is
+  `P4_CONFIG_DOM_ARENA_LIMIT_BYTES` = **4 MB**, so a document could hold only
+  **673 nodes** (`PARSE-END nodes=673` in the trace). The live Vector 2022
+  page needs ~737 nodes to reach the infobox and ~978 for the feature table;
+  the budget exhausted mid-table-of-contents, every later node was dropped
+  (`dom_node_new_in` returns NULL at `total >= LIMIT`), and the article body
+  never entered the DOM. The documented degradation ("past it, nodes fall
+  back to plain calloc") is defeated by the fallback sharing the same 4 MB
+  budget. The blank-row collapse (landed earlier this session) was a real
+  improvement but not this bug's cause - the pre-collapse render died at the
+  same node budget (row 181 vs row 122).
+- **Fix:** `P4_CONFIG_DOM_ARENA_LIMIT_BYTES` 4 MB → **8 MB** (≈1345 nodes),
+  mirrored in `p4minishell_config.yaml`; the stale "~3.6 KB nodes" comment now
+  documents the measured ~6.2 KB. The live article's infobox (737) and
+  feature table (978) fit with margin; the 200-row TUI page window only ever
+  shows the article's first ~120 rows, so deeper nodes stay below the fold.
+  The blank-row collapse (landed earlier this session) is what puts the
+  article inside the 200-row page window at all.
+- **Verification (2026-12-12, both boards):** s21 with `P4_WIFI_LIVE=1` -
+  **17/17 on COM3 and COM6** including `live HTTPS full render`, `live render
+  shows the infobox`, `live render shows the article title` and the proof
+  screenshot saved (`screenshots/proof/wikipedia_live.png`, `web.png`,
+  `wikipedia_live.txt` staged for `tools/publish_proof.py`). Zero compiler
+  warnings on both board builds.
 - **Status:** FIXED.
 
 ### V12. COM3 console flood after a watchdog reset

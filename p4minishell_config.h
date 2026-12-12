@@ -646,13 +646,20 @@
  *  station at run time. */
 #define P4_CONFIG_BROWSER_LIVE                  1
 
-/** Arena block size for parsed DOM nodes (PSRAM). A page builds hundreds of
- *  ~3.6 KB nodes; handing them from a few large blocks keeps the heap out of it. */
+/** Arena block size for parsed DOM nodes (PSRAM). A node costs ~6.2 KB: the
+ *  v1.7.0 attribute slots (href/src/action/onclick/onload/srcset/... and the
+ *  1 KB text buffer) are part of the struct. Handing nodes from a few large
+ *  blocks keeps the heap out of it. */
 #define P4_CONFIG_DOM_ARENA_BLOCK_BYTES         (256 * 1024)
 
-/** Upper bound on arena memory per parsed document. Past it, nodes fall back to
- *  plain calloc so a pathological page still renders instead of failing. */
-#define P4_CONFIG_DOM_ARENA_LIMIT_BYTES         (4 * 1024 * 1024)
+/** Upper bound on arena memory per parsed document (arena bytes + the
+ *  accounted calloc fallback). Past it, nodes fall back to plain calloc while
+ *  the budget lasts, so a pathological page still renders instead of failing.
+ *  8 MB ≈ 1345 nodes: the live ESP32 article's infobox and feature table sit
+ *  at ~737/~978 nodes (measured 2026-12-12); at the previous 4 MB the budget
+ *  held only 673 nodes and every real-world article body past the table of
+ *  contents was dropped, which is what broke the s21 live leg. */
+#define P4_CONFIG_DOM_ARENA_LIMIT_BYTES         (8 * 1024 * 1024)
 
 /** Bounded namespace table per parsed XML/XHTML document. */
 #define P4_CONFIG_DOM_NS_MAX                    16

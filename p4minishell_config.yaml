@@ -3379,12 +3379,12 @@ browser:
   dom_arena_block_bytes:
     value: 262144
     type: int
-    description: "Arena block size for parsed DOM nodes (PSRAM); a page builds hundreds of ~3.6 KB nodes"
+    description: "Arena block size for parsed DOM nodes (PSRAM); a node costs ~6.2 KB with the v1.7.0 attribute slots"
     range: "16384..2097152"
   dom_arena_limit_bytes:
-    value: 4194304
+    value: 8388608
     type: int
-    description: "Upper bound on arena memory per parsed document; beyond it nodes fall back to calloc"
+    description: "Upper bound on arena memory per parsed document (arena bytes + the accounted calloc fallback); 8 MB ~ 1345 nodes so a real article's body past the table of contents still renders"
     range: "65536..33554432"
   dom_ns_max:
     value: 16
