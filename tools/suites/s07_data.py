@@ -21,6 +21,7 @@ import time
 import zipfile
 
 from p4test.asserts import Checklist
+from p4test.session import PROMPT_ANY
 
 NAME = "data"
 TAGS = ["core", "sd"]
@@ -269,7 +270,12 @@ def run(dev, ctx):
     chapter_index = None
     for line in out.splitlines():
         if "chapter.xhtml" in line:
-            head = line.strip().split()
+            # A prompt repaint can glue itself to the manifest line while the
+            # output streams (the run() marker echo lands mid-stream, the
+            # same interleave the s21 H1 hit); strip the ONE shared prompt
+            # pattern before reading the index column.
+            clean = PROMPT_ANY.sub("", line)
+            head = clean.strip().split()
             if head and head[0].isdigit():
                 chapter_index = int(head[0])
                 break
