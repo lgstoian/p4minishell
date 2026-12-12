@@ -178,6 +178,19 @@ open bugs see [`bugs.md`](bugs.md).
   release order decides whether the chip boots (DTR first then RTS is clean;
   RTS first then DTR leaves it silent). `tools/shell_session.py open_port()`
   pre-sets both lines low, so it never resets the board.
+- **s14 modules/deep menu-key cascade (V31, 2026-12-12 session).** The
+  `_modules` section and the companion deep legs sent
+  menu keys on fixed sleeps; the menu `list` opens 3-6 s
+  after a start marker (the app draws its TUI dashboard first), so the
+  key queued for the busy worker, the app blocked inside its menu
+  forever, and the still-open list dropped every later serial line - 27
+  deterministic failing checks on both boards since the coverage
+  landed. The suite now state-gates every menu press on `ui state /b` (`modal=list` before a key,
+  `modal=none` plus the real shell echo as the exit
+  proof, one evidence-gated foreground break when a menu never clears;
+  the V30 palmtop pattern). s14_apps is 185/185 on COM3 and COM6; no
+  app or firmware source changed. test/README.md and harness.md counts
+  refreshed to 863 (the V29 sanitizer test).
 
 - **TUI serial mirror integrity.** Batch `set` no longer echoes assignments
   into the serial mirror (DOS is silent for assignments, and the echo was
