@@ -8,11 +8,12 @@ the Unity framework (included in ESP-IDF) and run in two places:
   (`test/host/`, ESP-IDF `linux` target, 393 cases). See `harness.md` 2.2 and
   section "Host suite" below.
 
-Last recorded hardware baseline (v1.7.0, 2026-12-10, COM3 + COM6): **862 tests, 0 failures, 2 ignored**
-on COM3 and COM6 (before the new trap/native-payload cases). The host lane has
+Last recorded hardware baseline (v1.7.0, 2026-12-10, COM3 + COM6): **863 tests, 0 failures, 2 ignored**
+on COM3 and COM6 (the 863rd case is the v1.7.0 `test_pim_db_key_index_safe`
+sanitizer test). The host lane has
 **393 generated cases** awaiting its next green run; the previously recorded
 285/285 run predates the interpreter-in-host expansion. The current static
-case count is **862** (what `tools/green_guard.py` sees in
+case count is **863** (what `tools/green_guard.py` sees in
 `test/main/test_*.c`: `RUN_TEST` registrations + self-registering `TEST_CASE`s,
 including the v1.6 native-payload/loader, gfx toolkit, TUI frame/widget, modal
 and HTML/JS cases), and the generated host runner expects **393** cases

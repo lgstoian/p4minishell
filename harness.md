@@ -403,10 +403,11 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
 ## 3. Layer 1 — on-target unit tests (Unity)
 
 Pure/headless logic runs on the P4 in `test/` (Unity; the static case count is
-**862** in the current tree - the v1.4.3 browser-cache, grid-resolve and
-interactive-`for` cases, the `trap` cases in `test/main/test_trap.c`, and the
+**863** in the current tree - the v1.4.3 browser-cache, grid-resolve and
+interactive-`for` cases, the `trap` cases in `test/main/test_trap.c`, the
 v1.6 native-payload/loader, gfx toolkit, TUI frame/widget, modal, HTML/CSS/JS
-and batch-expression cases - refresh the hardware count with `tools/unit_run.py`;
+and batch-expression cases, and the v1.7.0 PIM db-key sanitizer case in
+`test_pim.c` - refresh the hardware count with `tools/unit_run.py`;
 includes the software AES-256-GCM vectors in `test_sw_gcm.c`).
 
 ```powershell
