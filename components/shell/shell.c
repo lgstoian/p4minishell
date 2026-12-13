@@ -3683,6 +3683,11 @@ uint32_t shell_uart_console_tx_drain_rearms(void)
  * queued (see shell_uart_console_rx_end for the mechanism). A healthy ring
  * reports idle on the first attempt, so the common cost of this call is one
  * driver semaphore check, not a wait.
+ *
+ * A stale tx-done signal can also answer OK with the ring still queued (the
+ * 2026-12-12 F27 sweep: 13-141 bytes short, then silence - the re-arm never
+ * ran because the drain believed it was done). Never trust one OK: re-arm
+ * and require a second idle report before returning.
  */
 static void shell_uart_console_tx_drain(uint32_t budget_ms)
 {
@@ -3697,7 +3702,14 @@ static void shell_uart_console_tx_drain(uint32_t budget_ms)
     while (esp_timer_get_time() < deadline_us) {
         if (usb_serial_jtag_wait_tx_done(
                 pdMS_TO_TICKS(P4_CONFIG_UART_TX_DRAIN_TICK_MS)) == ESP_OK) {
-            return;
+            s_uart_tx_drain_rearms++;
+            usb_serial_jtag_ll_ena_intr_mask(
+                USB_SERIAL_JTAG_INTR_SERIAL_IN_EMPTY);
+            if (usb_serial_jtag_wait_tx_done(
+                    pdMS_TO_TICKS(P4_CONFIG_UART_TX_DRAIN_TICK_MS)) == ESP_OK) {
+                return;
+            }
+            continue;
         }
         s_uart_tx_drain_rearms++;
         usb_serial_jtag_ll_ena_intr_mask(

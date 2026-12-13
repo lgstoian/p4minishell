@@ -3122,8 +3122,11 @@
 /** Total budget (ms) for shell_uart_console_tx_drain() at a framed stream's
  *  end. A healthy ring drains within one tick; the budget only bounds the
  *  pathological re-arm retries, and the caller (rx_end) resumes the console
- *  reader afterwards either way. */
-#define P4_CONFIG_UART_TX_DRAIN_BUDGET_MS        500
+ *  reader afterwards either way. Raised from 500 ms in 2026-12-12: the
+ *  verified-idle re-check costs one extra tick per drain, and the two-board
+ *  full sweep measured stuck tails (13-141 bytes, then silence) that the
+ *  one-attempt trust never recovered from. */
+#define P4_CONFIG_UART_TX_DRAIN_BUDGET_MS        2000
 
 /**
  * Grace period, in milliseconds, after the connection monitor first reports

@@ -3284,9 +3284,9 @@ task_stacks:
     description: "Poll tick for shell_uart_console_tx_drain(): one usb_serial_jtag wait_tx_done attempt, then a TX-interrupt re-arm. The IDF USJ ISR/writer interrupt-enable is a read-modify-write that can lose a concurrent writer's re-enable, leaving the TX interrupt disabled with bytes queued; a framed stream ending with a TUI page on the glass has no follow-up console write to un-stick it (the s25 streaming tail)."
     range: "5..100"
   uart_tx_drain_budget_ms:
-    value: 500
+    value: 2000
     type: int
-    description: "Total budget for shell_uart_console_tx_drain() at a framed stream's end (rx_end). A healthy ring drains within one tick; the budget bounds only pathological re-arm retries."
+    description: "Total budget for shell_uart_console_tx_drain() at a framed stream's end (rx_end). A healthy ring drains within one tick plus the verified-idle re-check (a stale tx-done can answer OK with the ring still queued); the budget bounds only pathological re-arm retries."
     range: "50..5000"
   uart_mirror_disconnect_grace_ms:
     value: 2000
