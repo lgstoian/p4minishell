@@ -1349,6 +1349,43 @@ is halted in the panic gdb stub, which blocks serial writes).
 
 ### F27. Transient crash in long mixed sweeps — **REOPENED (recurrence 2026-11-03; exit gate open)**
 
+- **Owner's counting rule (2026-12-13, binding for the exit gate):** a sweep
+  run that fails because of a **harness** issue (suite expectation, marker
+  parse, missing artifact path, runner bug, held port) does **not** reset the
+  three-sweep count: fix the harness and resume - the clean sweeps already
+  banked keep standing and the failed run simply does not count. Only a
+  failure attributable to **firmware** (panic, watchdog, crash, or a
+  firmware-behaviour check failing) resets the count to #1. An **ambiguous**
+  failure class is treated conservatively as firmware. Pass-on-retry (FLAKY)
+  quarantines inside a verdict-OK run are recorded but do not fail the run.
+- **2026-12-12/13 exit-gate session ledger (all runs `--tier full --fail-fast
+  --retry 1`, both boards, `P4_WIFI_LIVE=1`):**
+  - `f27_sweep1b` GREEN - banked #1 (1 FLAKY: input-ui pass-on-retry).
+  - `f27_sweep2` fail - **harness**: the s07 epub-manifest index check read a
+    prompt-glued line (fixed: prompt-stripped parse). Not counted, no reset.
+  - `f27_sweep1c` GREEN - banked #2 (1 FLAKY: smoke pass-on-retry).
+  - `f27_sweep2b` fail - **firmware**: s25 gallery streaming tails 13/141
+    bytes short with no byte for >=60 s - the USJ TX-ring drain trusted a
+    stale tx-done and never re-armed (fixed: verified-idle drain, budget
+    2 s). Reset to #1.
+  - `f27_sweep1d` GREEN - banked #1 (2 FLAKY: smoke, canvas pass-on-retry).
+  - `f27_sweep2c` fail - **harness/infra**: COM3 port held by another
+    process (PermissionError), the board was healthy. Not counted, no reset.
+  - `f27_sweep2d` fail - **firmware**: the same streaming tails again at the
+    raised stall windows (13/141 bytes, then permanent silence - the stuck
+    bytes never arrived across minutes of later commands). Reset to #1;
+    verified-idle TX drain landed.
+  - `f27_sweep1e` GREEN - banked #1 (2 FLAKY: smoke = the harness help-check
+    indent brittleness, fixed after; input-ui pass-on-retry).
+  - `f27_sweep2e` fail - **ambiguous, treated as firmware (conservative)**:
+    COM3 smoke's help-usage check lost one indent byte to a prompt/usage
+    interleave; fixed harness-side (prompt-stripped, usage-line check) and
+    restarted from #1.
+  - `f27_sweepA` GREEN - banked #1 (1 FLAKY: input-ui pass-on-retry - the
+    s10 transcript-selection state race, never failed a run).
+  - `f27_sweepB` GREEN - banked #2 (1 FLAKY: data pass-on-retry - one SDFX
+    push's READY frame hiccup, recovered in-sweep).
+
 - **Resolution (2026-09-30, v1.3.0 hardware pass):** two deterministic faults
   were found and fixed, and they account for the F27 class:
   1. **Boot crash applying `CURSOR=`/`CURSOR_BLINK=` from CONFIG.SYS** — a
