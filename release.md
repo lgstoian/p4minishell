@@ -34,7 +34,11 @@ last campaign:
   sweeps (Guru/WDT/silent reboot), unreproducible in targeted re-runs, with a
   2026-11-03 recurrence. **Required to close:** three consecutive clean full
   `p4test_run <COMx>` sweeps on both boards plus a `dogfood` soak, recorded in
-  `bugs.md`. See [`bugs.md`](bugs.md) F27 for the current evidence.
+  `bugs.md`. Counting rule: a sweep that fails on a **harness** issue (suite
+  expectation, marker parse, missing artifact, runner bug) does **not** reset
+  the count — fix the harness and resume; only a **firmware**-attributable
+  failure (or an ambiguous one, treated conservatively as firmware) restarts
+  it at #1. See [`bugs.md`](bugs.md) F27 for the current evidence.
 - **Deferred-hardware items** — features whose on-device acceptance is still
   open in [`changelog.md`](changelog.md): captive portal, TLS `CERTS` store,
   BLE HID host, serial PIM sync, and record editing. The v1.3.0 bring-up round
