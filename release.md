@@ -18,10 +18,11 @@ in their owning docs and are linked, not repeated:
 | Open defects | [`bugs.md`](bugs.md) |
 
 Current target version: **v1.7.0** (`P4_CONFIG_VERSION_*` in
-`p4minishell_config.h`). This is a **board-free release candidate**: the
-hardware rows in §2-§3 and the on-board boxes in §8 are **not** signed off for
-this version; the host/static gates are pre-flight only. Substitute your
-release version throughout.
+`p4minishell_config.h`). Hardware verification is complete on both boards
+(2026-12-13: unit 863/0/2, three consecutive clean full sweeps, dogfood and
+boot soaks, screenshot determinism rebaselined + two passes); the remaining
+open boxes are the project owner's screenshot sign-off and the packaging
+steps below.
 
 ---
 
@@ -416,10 +417,10 @@ Release is ready when **all** boxes below are true:
       host-generated and `docs/apps.md` captions match the DOS screens. No
       device capture is claimed for them. [`web.md`](web.md) records the
       browser proof origins and the host-vs-live reproduction path.
-- [ ] Documentation screenshots re-verified: `python tools/screenshot_gate.py
-      --update` then `python tools/screenshot_gate.py` still needs a completed
-      pass (code fix landed, one 11-frame run observed). The browser dashboard
-      shot comes from `s20_website`.
+- [x] Documentation screenshots re-verified (2026-12-13): `screenshot_gate.py
+      --update` completed with `determinism: OK`, followed by two plain
+      verification passes (`SCREENSHOT GATE OK (11 frames)` each) - the v1.6
+      gap is closed. The browser dashboard shot comes from `s20_website`.
 - [ ] Screenshot set reviewed and **signed off by the project owner** - do not
       publish (tag, `gh release create/upload`) before that sign-off.
 - [ ] `p4test` full sweep + `regression.py` + `boot_regression` green on both boards.

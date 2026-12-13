@@ -1,13 +1,13 @@
-# P4MiniShell — v1.7.0 (release candidate)
+# P4MiniShell — v1.7.0
 
 **Status:** version frozen at v1.7.0 on ESP-IDF v5.5.6. All v1.7 tracks are
-integrated and green on the host/static pre-gates. A hardware session on
-2026-12-10 (COM3 JC1060P470C, COM6 M5Stack Tab5) made the on-board Unity suite
-green on both boards (862 tests, 0 failures, 2 ignored each) and verified the
-Wi-Fi, captive portal and bidirectional chat fixes listed below, but it is not
-full sign-off: the full `p4test` sweep still has open failures (`bugs.md` V23),
-and the app transcript rebaseline and a live HTTPS capture remain open
-(`harness.md` §0/§2.2).
+integrated. Hardware verification on 2026-12-10..13 (COM3 JC1060P470C, COM6
+M5Stack Tab5) is green: on-board Unity **863 tests, 0 failures, 2 ignored** on
+each board, **three consecutive clean full `p4test` sweeps** on both boards
+(F27 closed), dogfood and boot soaks clean, and the app transcript baselines
+re-captured on board (appdiff 20/20). Every host pass below is a pre-gate
+(`harness.md` §0/§2.2); the remaining open items are the screenshot-set
+determinism gate and the project owner's screenshot sign-off.
 
 ## What is in this release
 
@@ -88,6 +88,29 @@ and the app transcript rebaseline and a live HTTPS capture remain open
   tuples; a board whose setup failed is excluded from the board-vs-board
   differential; and a boot probe swallowed by a modal hard-resets the board
   once after the third failed probe.
+- **Chunked editor rebuild (V8).** Very large wrap-on documents rebuilt the
+  whole view synchronously on the LVGL task and starved IDLE1 into the task
+  watchdog. Rebuilds above `P4_CONFIG_EDITOR_CHUNK_ROWS` now run as bounded
+  10 ms slices on a persistent timer; serial lines retry queueing; undo takes
+  one snapshot per batch. Verified on both boards with zero `task_wdt`.
+- **Console frame ownership (V13).** The transcript mirror wrote into framed
+  binary transfers; COM6 interleave K=367 -> 0, `send`/`receive` and PIM
+  transfers byte-exact. The browser confirm-close deadlock (V25) and the
+  post-close view-row restore were fixed with it.
+- **Hardware session fixes (2026-12-11..13).** `mpick` can open (V28, blocked
+  CALC since v1.6.0 RC); the editor save no longer races an in-flight chunked
+  pass into the tiny_ttf cache (V26); the Tab5 camera `isp_task` stack is
+  doubled to 8 KB (V27); PIM index keys are space-safe and a missing db warns
+  (V29). The USB-Serial/JTAG TX drain now verifies idle before trusting
+  tx-done, and a full TX ring yields instead of spinning (V30): streaming
+  captures are byte-exact at 720-744 KB/s with zero drain stalls. DOM budget
+  8 MB so a real article renders (V32); blank page rows collapse (V31-class).
+- **Plug-in boot (V24).** A board held silent by the ROM's USB-Serial/JTAG
+  host line state is probed with one newline and reset only when silent;
+  P4Sync and every boot-probing consumer auto-boot a plugged-in board.
+- **Dependency discipline.** `esp_sccb_intf` is pinned to 1.0.0 in both
+  manifests (lift only after an on-board camera/SCCB re-verification), and
+  both lock files are normalized and stable.
 
 ## Verification so far
 
@@ -124,19 +147,37 @@ and the app transcript rebaseline and a live HTTPS capture remain open
 - Host gates added to CI: config YAML, green-guard, browser, browser verdict,
   JS, MCP, power-ext, USB, PIM, spreadsheet, webapp, screenshot and visual
   proof gates plus their canaries.
-- On-board Unity (2026-12-10, COM3 JC1060P470C + COM6 M5Stack Tab5):
-  **862 tests, 0 failures, 2 ignored** on each board,
+- On-board Unity (2026-12-13, COM3 JC1060P470C + COM6 M5Stack Tab5):
+  **863 tests, 0 failures, 2 ignored** on each board,
   `=== All tests completed ===`.
-- Full `p4test` sweep (2026-12-10): **not green** - open failures are tracked in
-  `bugs.md` V23.
+- Full `p4test` sweep (2026-12-13): **RESULT OK on both boards, no board
+  differential, no slow checks** - the third consecutive clean full sweep
+  (harness-classified failures do not reset the count; firmware ones do).
+  `bugs.md` F27 is closed. Dogfood soak 15 min on each board: no
+  high-severity anomalies. Boot soak: 20/20 clean on both boards.
+- App transcript baselines: re-captured on board (appdiff 20/20, 0 diffs).
+  Gallery: 16 fresh captures published through the identity audit.
+
+## Known limitations (labelled experimental)
+
+- **Camera is experimental.** On the Tab5 `camera init` completes (8 KB ISP
+  task stack; no SCCB/I2C errors) but `camera snap` fails honestly: the
+  vendor AWB computes a CCM matrix outside the sensor's hardware range. The
+  reference board reports "no camera" honestly.
+- **`usb msc` is experimental.** The attach-hang fix (lock released around
+  enumeration) is applied but awaits confirmation with a physical stick
+  (`bugs.md` V5).
+- **Live TLS end-to-end** (`net tls`, `pim net`) is still limited by the bench
+  topology (`bugs.md` V7); unit, refusal-path and CA-store coverage hold.
+- Deferred-hardware features (captive portal, TLS `CERTS` store, BLE HID
+  host, serial PIM sync, record editing) have focused-path evidence but no
+  full acceptance gate.
 
 ## Explicitly not claimed
 
-- No full on-board sign-off for v1.7.0: the 2026-12-10 Unity run (862/0/2 on
-  both boards) and the Wi-Fi/portal/chat checks are evidence, not sign-off.
-  The full `p4test` sweep still has open failures (`bugs.md` V23).
-- No live HTTPS page capture, gallery recapture, or app transcript rebaseline.
-- No hardware sign-off for the graphics or browser work.
+- The screenshot set determinism gate and the project owner's screenshot
+  review are the last open items before sign-off; publishing waits for them.
+- No hardware sign-off is claimed for the experimental items above.
 
 ## Security note
 
