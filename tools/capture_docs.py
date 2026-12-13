@@ -109,7 +109,12 @@ def state_shell_idle(dev, out):
 
 def state_shell_help(dev, out):
     sh(dev, "cls")
-    sh(dev, "help", 2.0)
+    # `help` fills the transcript: its scroll animation can still be running
+    # after the default settle (the same class the apps-launch shot
+    # documents), so one capture catches the rows mid-scroll and the next one
+    # settled - the shot was the one non-deterministic frame in the gate.
+    sh(dev, "help", 5.0)
+    wait_quiet(dev)
     shot(dev, "shell-help", out)
 
 
