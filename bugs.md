@@ -1347,7 +1347,13 @@ is halted in the panic gdb stub, which blocks serial writes).
   couples weakly into the onboard mics in some acoustics, so the audit
   defaults to 880 Hz.
 
-### F27. Transient crash in long mixed sweeps — **REOPENED (recurrence 2026-11-03; exit gate open)**
+### F27. Transient crash in long mixed sweeps - **CLOSED 2026-12-13 (exit gate met: 3 consecutive clean full sweeps + dogfood + boot soak)**
+
+- **Closure evidence (2026-12-13):** `f27_sweepC` GREEN - banked #3 (0 FLAKY, no
+  board differential, no slow checks) on top of `f27_sweepA` (#1) and
+  `f27_sweepB` (#2); dogfood soak 15 min each on COM3 and COM6 with no
+  high-severity anomalies; boot soak 20/20 clean on both boards
+  (`f6_totals=clean`). The exit gate below is satisfied.
 
 - **Owner's counting rule (2026-12-13, binding for the exit gate):** a sweep
   run that fails because of a **harness** issue (suite expectation, marker
@@ -1385,6 +1391,8 @@ is halted in the panic gdb stub, which blocks serial writes).
     s10 transcript-selection state race, never failed a run).
   - `f27_sweepB` GREEN - banked #2 (1 FLAKY: data pass-on-retry - one SDFX
     push's READY frame hiccup, recovered in-sweep).
+  - `f27_sweepC` GREEN - banked #3 (0 FLAKY; no board differential, no slow
+    checks). Three consecutive clean full sweeps under the counting rule.
 
 - **Resolution (2026-09-30, v1.3.0 hardware pass):** two deterministic faults
   were found and fixed, and they account for the F27 class:

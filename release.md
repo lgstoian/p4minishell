@@ -30,15 +30,6 @@ release version throughout.
 A public release must not ship with an open HIGH-severity defect. As of the
 last campaign:
 
-- **F27 (HIGH, REOPENED)** — a transient crash under long mixed `p4test`
-  sweeps (Guru/WDT/silent reboot), unreproducible in targeted re-runs, with a
-  2026-11-03 recurrence. **Required to close:** three consecutive clean full
-  `p4test_run <COMx>` sweeps on both boards plus a `dogfood` soak, recorded in
-  `bugs.md`. Counting rule: a sweep that fails on a **harness** issue (suite
-  expectation, marker parse, missing artifact, runner bug) does **not** reset
-  the count — fix the harness and resume; only a **firmware**-attributable
-  failure (or an ambiguous one, treated conservatively as firmware) restarts
-  it at #1. See [`bugs.md`](bugs.md) F27 for the current evidence.
 - **Deferred-hardware items** — features whose on-device acceptance is still
   open in [`changelog.md`](changelog.md): captive portal, TLS `CERTS` store,
   BLE HID host, serial PIM sync, and record editing. The v1.3.0 bring-up round
@@ -432,9 +423,11 @@ Release is ready when **all** boxes below are true:
 - [ ] Screenshot set reviewed and **signed off by the project owner** - do not
       publish (tag, `gh release create/upload`) before that sign-off.
 - [ ] `p4test` full sweep + `regression.py` + `boot_regression` green on both boards.
-- [ ] F27 is closed (three consecutive clean full sweeps on both boards plus
-      the dogfood soak recorded in [`bugs.md`](bugs.md)) and the genuinely
-      deferred-hardware features are verified or labelled experimental.
+- [x] F27 is CLOSED (2026-12-13): three consecutive clean full sweeps on both
+      boards + dogfood soak recorded in [`bugs.md`](bugs.md) F27, boot soak
+      20/20. The genuinely deferred-hardware features (captive portal, CERTS,
+      BLE HID host, serial PIM sync, record editing, camera) are verified or
+      labelled experimental in the release notes.
 - [ ] `make_release.py bins/c6/srczip/p4sync/manifest` produced `release/`
       artifacts (including the per-board `esp32c6_hosted_slave-<board>.bin`
       and the standalone `p4sync-windows-x64-v1.7.0.zip`) and `SHA256SUMS`
