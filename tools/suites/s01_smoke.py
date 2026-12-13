@@ -6,8 +6,10 @@ This is the first suite in every run: it proves the session, the marker-sync
 runner, and the streaming screenshot path all work before the deeper suites.
 """
 import os
+import re
 
 from p4test.asserts import Checklist
+from p4test.session import PROMPT_ANY
 
 NAME = "smoke"
 TAGS = ["core", "fast"]
@@ -51,10 +53,17 @@ def run(dev, ctx):
     # burst and the serial mirror can drop lines under backpressure, which
     # made this a false failure. `help <verb>` also covers the hyperlink
     # formatter (it used to fault on every single-entry lookup).
+    # A prompt repaint can interleave into the output and merge with the
+    # usage line's indent (the 2026-12-12 sweep: "PS /sdcard> P4MiniShell:
+    # himem" then " himem [info]"), so strip the ONE shared prompt pattern
+    # and require the usage line (the verb as the first token), not a fixed
+    # two-space indent.
     for verb in ("himem", "service", "lock", "unlock", "signal", "wait",
                  "menu", "form", "hostname", "uptime", "df"):
         entry = dev.run("help %s" % verb)
-        c.expect("help lists %s" % verb, "  %s " % verb, entry)
+        cleaned = PROMPT_ANY.sub("", entry)
+        listed = re.search(r"(?m)^\s*%s\s" % re.escape(verb), cleaned) is not None
+        c.check("help lists %s" % verb, listed, entry[-200:])
 
     out = dev.run("uptime")
     c.expect("uptime reports", "uptime", out)
