@@ -94,7 +94,10 @@ static struct {
      * dragged off-screen by the scrollback (V1 class). */
     bool app_surface_active;
     bool app_surface_kb_was_visible;
-    lv_coord_t app_surface_saved_pad;
+    lv_coord_t app_surface_saved_pad_left;
+    lv_coord_t app_surface_saved_pad_right;
+    lv_coord_t app_surface_saved_pad_top;
+    lv_coord_t app_surface_saved_pad_bottom;
     void (*app_surface_layout_cb)(void);
     bool fullscreen;
     /* Shadow of the transcript span group's HIDDEN flag (maintained by
@@ -137,7 +140,10 @@ static struct {
     .tui_surface = NULL,
     .app_surface_active = false,
     .app_surface_kb_was_visible = false,
-    .app_surface_saved_pad = 0,
+    .app_surface_saved_pad_left = 0,
+    .app_surface_saved_pad_right = 0,
+    .app_surface_saved_pad_top = 0,
+    .app_surface_saved_pad_bottom = 0,
     .app_surface_layout_cb = NULL,
     .fullscreen = false,
     .shell_spans_hidden = false,
@@ -3129,9 +3135,16 @@ lv_obj_t *windows_enter_app_surface(void)
         windows_shell_spans_set_hidden(true);
     }
     /* Drop the transcript padding so the app surface gets the full region; the
-     * shell transcript keeps its inset when the surface exits. */
-    s_windows.app_surface_saved_pad =
+     * shell transcript keeps its full inset (all four sides) when the surface
+     * exits. */
+    s_windows.app_surface_saved_pad_left =
+        lv_obj_get_style_pad_left(s_windows.transcript, LV_PART_MAIN);
+    s_windows.app_surface_saved_pad_right =
+        lv_obj_get_style_pad_right(s_windows.transcript, LV_PART_MAIN);
+    s_windows.app_surface_saved_pad_top =
         lv_obj_get_style_pad_top(s_windows.transcript, LV_PART_MAIN);
+    s_windows.app_surface_saved_pad_bottom =
+        lv_obj_get_style_pad_bottom(s_windows.transcript, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_windows.transcript, 0, LV_PART_MAIN);
     s_windows.app_surface_active = true;
     /* Free the ~240 px the on-screen keyboard occupies for the app; restore it
@@ -3158,8 +3171,14 @@ void windows_exit_app_surface(void)
     s_windows.app_surface_active = false;
     s_windows.app_surface_layout_cb = NULL;
     if (s_windows.transcript != NULL) {
-        lv_obj_set_style_pad_all(s_windows.transcript,
-                                 s_windows.app_surface_saved_pad, LV_PART_MAIN);
+        lv_obj_set_style_pad_left(s_windows.transcript,
+                                  s_windows.app_surface_saved_pad_left, LV_PART_MAIN);
+        lv_obj_set_style_pad_right(s_windows.transcript,
+                                   s_windows.app_surface_saved_pad_right, LV_PART_MAIN);
+        lv_obj_set_style_pad_top(s_windows.transcript,
+                                 s_windows.app_surface_saved_pad_top, LV_PART_MAIN);
+        lv_obj_set_style_pad_bottom(s_windows.transcript,
+                                    s_windows.app_surface_saved_pad_bottom, LV_PART_MAIN);
     }
     if (s_windows.transcript_spans != NULL) {
         windows_shell_spans_set_hidden(false);
