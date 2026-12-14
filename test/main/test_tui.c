@@ -383,6 +383,23 @@ void test_ws_pane_split(void)
     TEST_ASSERT_EQUAL_INT(2, tui_pane_count());
     TEST_ASSERT_TRUE(tui_pane_split("A", false));
     TEST_ASSERT_EQUAL_INT(3, tui_pane_count());
+
+    /* A failed split (table full) must leave the source pane's size intact:
+     * after freeing one slot the same split still has the original height. */
+    tui_workspace_reset();
+    TEST_ASSERT_TRUE(tui_pane_add("A", 1, 1, 20, 10, NULL));
+    for (int i = 1; i < P4_CONFIG_WS_PANE_MAX; i++) {
+        char name[16];
+        snprintf(name, sizeof(name), "P%d", i);
+        TEST_ASSERT_TRUE(tui_pane_add(name, 1, 1, 4, 4, NULL));
+    }
+    TEST_ASSERT_EQUAL_INT(P4_CONFIG_WS_PANE_MAX, tui_pane_count());
+    TEST_ASSERT_FALSE(tui_pane_split("A", true));
+    TEST_ASSERT_EQUAL_INT(P4_CONFIG_WS_PANE_MAX, tui_pane_count());
+    TEST_ASSERT_TRUE(tui_pane_close("P1"));
+    TEST_ASSERT_TRUE(tui_pane_split("A", true));
+    TEST_ASSERT_EQUAL_INT(P4_CONFIG_WS_PANE_MAX, tui_pane_count());
+    tui_workspace_reset();
 }
 
 void test_ws_pane_append_clear(void)

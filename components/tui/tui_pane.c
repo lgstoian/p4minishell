@@ -197,20 +197,23 @@ bool tui_pane_split(const char *name, bool horizontal)
     ws_pane_t *p = pane_find(name);
     ws_pane_t *np;
     int nx, ny, nw, nh;
+    int keep_w, keep_h;
 
     if (p == NULL) return false;
+    keep_w = p->w;
+    keep_h = p->h;
     if (horizontal) {
         if (p->h < 6) return false;
         nh = p->h / 2;
-        p->h = p->h - nh;
+        keep_h = p->h - nh;
         nx = p->x;
-        ny = p->y + p->h;
+        ny = p->y + keep_h;
         nw = p->w;
     } else {
         if (p->w < 6) return false;
         nw = p->w / 2;
-        p->w = p->w - nw;
-        nx = p->x + p->w;
+        keep_w = p->w - nw;
+        nx = p->x + keep_w;
         ny = p->y;
         nh = p->h;
     }
@@ -218,6 +221,9 @@ bool tui_pane_split(const char *name, bool horizontal)
     np = pane_free_slot();
     if (np == NULL) return false;
 
+    /* Commit the source resize only after every failure check passed. */
+    p->w = keep_w;
+    p->h = keep_h;
     memset(np, 0, sizeof(*np));
     snprintf(np->name, sizeof(np->name), "%s_%d", name, s_pane_count);
     np->x = nx;
