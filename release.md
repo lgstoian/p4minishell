@@ -118,6 +118,27 @@ last campaign:
     - move `changelog.md` `[Unreleased]` → `## [vX.Y.Z] — YYYY-MM-DD` and record
       the hardware matrix (board / port / suite result).
 
+   **Automated mechanical cut:** `tools/release_cut.py` performs the whole
+   deterministic part of the ritual — use it instead of hand-editing stamps:
+
+   ```powershell
+   python tools/release_cut.py stamp            # bump patch; rewrites config,
+                                                # every current-state doc stamp,
+                                                # P4Sync host constants, changelog
+                                                # + release-notes skeletons
+   python tools/release_cut.py check            # stamp table + config_yaml_gate
+                                                # + p4sync_gate --parity
+   python tools/release_cut.py build            # 4 targets, fails on any warning
+   python tools/release_cut.py package          # make_release all + sd + manifest
+                                                # + SHA256SUMS verify + prune old
+   python tools/release_cut.py publish [--dry-run]
+   python tools/release_cut.py self-test        # red canaries
+   ```
+
+   Edit the generated changelog section and `RELEASE_NOTES_vX.Y.Z.md` before
+   `publish` (it refuses a dirty tree, a missing notes file or inconsistent
+   artifacts). The hardware steps in §3 are still run by hand.
+
 ---
 
 ## 2. Build (both boards, firmware **and** test)
