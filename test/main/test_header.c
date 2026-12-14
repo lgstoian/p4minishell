@@ -194,6 +194,10 @@ void test_header_status_system_tone(void)
     TEST_ASSERT_EQUAL_INT(HEADER_TONE_WARN, header_status_mem_tone(20, 100));
     TEST_ASSERT_EQUAL_INT(HEADER_TONE_ERR, header_status_mem_tone(10, 100));
     TEST_ASSERT_EQUAL_INT(HEADER_TONE_MUTED, header_status_mem_tone(0, 0));
+    /* Large heaps must not overflow free_bytes * 100 (64-bit intermediate). */
+    TEST_ASSERT_EQUAL_INT(HEADER_TONE_OK,
+                          header_status_mem_tone(100u * 1024u * 1024u,
+                                                 200u * 1024u * 1024u));
 
     /* CPU: 10% green, 85% amber, 96% red. */
     TEST_ASSERT_EQUAL_INT(HEADER_TONE_OK, header_status_cpu_tone(10));
