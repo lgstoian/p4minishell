@@ -30,6 +30,9 @@ import time
 import zlib
 from typing import Dict, List, Optional
 
+# A console line can carry one or more prompt prefixes ("PS /sdcard> ").
+_PROMPT_GLUED = re.compile(r"^(?:PS \S*> *)+")
+
 from .capabilities import (  # noqa: F401  (re-exported single source of truth)
     CAP_ALIASES,
     CAP_IGNORE,
@@ -105,7 +108,10 @@ def parse_sync_status(text: str) -> Dict[str, str]:
     """
     caps: Dict[str, str] = {}
     for raw in strip_ansi(text or "").splitlines():
-        line = raw.strip()
+        # The first line of a command's output is legally glued to the
+        # prompt ("PS /sdcard> sync.proto: p4sync-1"); strip every glued
+        # prompt prefix before parsing (same pattern as p4test.session).
+        line = _PROMPT_GLUED.sub("", raw.strip()).strip()
         if not line or line.startswith("P4Sync"):
             continue
         for sep in (":", "="):

@@ -341,20 +341,20 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 
 | ID | Finding | Status |
 |----|---------|--------|
-| V1 | `screenshot_gate` determinism: code fix landed, one 11-frame run observed, but `--update` rebaseline plus two plain verification passes were not completed | OPEN - needs COM3/COM6 |
-| V2 | `apps_gallery` MOOD timing: the 180 s/420 s budget was calibrated after the last full-tier run and has not been re-proven by a clean strict-green sweep | OPEN - needs both boards |
-| V3 | App transcript rebaseline for `[M-RICH-*]` lines (21 apps) and the new `browser.open.*` verdict lines | OPEN - needs a board rebaseline |
-| V4 | Gallery/live-Wikipedia DOS-redesign recapture, P4Sync `full-image` board baseline | OPEN - needs both boards |
-| V5 | F45 USB MSC attach hang: fix applied but never confirmed with a physical stick; keep `usb msc` labelled experimental | OPEN - hardware repro required |
-| V6 | s24 stale-surface quirk (alpha reads black after long sessions until power-cycle) | OPEN - unroot-caused |
-| V7 | Live TLS E2E (`net tls`, `pim net`) blocked by bench topology (F37) | TRACKED - environment |
-| V8 | `taskLVGL` watchdog (CPU 1 starves) while the editor/browser renders a very large document (12k-14k lines); reproduced on COM3, needs a root-cause fix | FIXED - board verification pending |
-| V9 | `CORRUPT HEAP: Bad tail` in QuickJS (`js_psram_realloc` -> `multi_heap_get_allocated_size`) while the browser evaluates a live page's script (`browser https://example.com/`) - **root-caused off-board and fixed** | FIXED - board verification pending |
+| V1 | `screenshot_gate` determinism | FIXED 2026-12-14 - `--update` completed (`determinism: OK`) + two plain passes green (af0e7e82) |
+| V2 | `apps_gallery` MOOD timing budget | FIXED - re-proven by three consecutive clean full sweeps (2026-12-13) |
+| V3 | App transcript rebaseline | FIXED - 20/20 appdiff baselines re-captured on board (c284b9b7, 62b7a71e) |
+| V4 | Gallery/live-Wikipedia DOS-redesign recapture, P4Sync `full-image` board baseline | FIXED - gallery re-published through the identity audit (e2834157); live Wikipedia passed in the live sweeps; `full-image` board baseline CLEAN on COM3 (2026-12-14) after the empty-store PIMX and prompt-glue host fixes |
+| V5 | F45 USB MSC attach hang | FIXED - confirmed with a physical 28.9 GiB stick on COM6 (2026-12-14): attach, mount, dir, write, read, delete all work and the board stays responsive; `usb msc` can drop the experimental label in v1.7.2 |
+| V6 | s24 stale-surface quirk (alpha reads black after long sessions until power-cycle) | NOT REPRODUCIBLE in a targeted run (s24 PASS 2026-12-14); it needs a multi-hour session to appear - workaround stays: power-cycle. Reopen with a fresh repro. |
+| V7 | Live TLS E2E (`net tls`, `pim net`) | NOT A FIRMWARE ISSUE - bench topology (F37) has no reachable TLS endpoint; unit, refusal-path and CA-store-live coverage hold, and the local amqtt+Radicale fixture is ready for a full-route bench |
+| V8 | `taskLVGL` watchdog (CPU 1 starves) while the editor/browser renders a very large document (12k-14k lines); reproduced on COM3, needs a root-cause fix | FIXED - hardware-verified: wrap-on + mid-pass serial line, zero task_wdt on both boards |
+| V9 | `CORRUPT HEAP: Bad tail` in QuickJS while the browser evaluates a live page's script - **root-caused off-board and fixed** | FIXED - verified by the green browser suites and sweeps (2026-12-13) |
 | V10 | `task_wdt` (IDLE0 starved) during the on-board Unity suite: `p4heap`'s tagged-block registry was a flat array, so freeing a 65k-line editor document was O(n^2) (68.6 s measured) | FIXED |
-| V11 | The host `webapp`/`browser`/`web_screens` gates silently ran a stale `host_webapp_render.elf`, so a real baseline drift went unnoticed for a day | FIXED (rebaselined) - freshness guard OPEN |
+| V11 | The host `webapp`/`browser`/`web_screens` gates silently ran a stale `host_webapp_render.elf`, so a real baseline drift went unnoticed for a day | FIXED (rebaselined) - the freshness guard also landed (newest-ELF discovery) |
 | V12 | COM3 floods `OKOKOK...` (~512 KB/s) after a **watchdog** reset, hanging every console read; the harness's `hard_reset` used that reset flavour - **fixed** (RTS reset + `console_state()` verification) | FIXED |
 | V13 | Screenshot while the browser app modal is open desyncs the console stream (raw BMPX bytes, then silence); `s20_website` cannot finish | FIXED - the "board answers nothing" tail was the V25 confirm-close deadlock; `s20_website` completes 12/12 on both boards |
-| V14 | `s25_apps_gallery` CALC drive misses `[M-SHEET-CALC-CLOSE]`; the sent `q` reaches the shell as `Unknown command: q` (the modal closed first) | OPEN - needs a board repro |
+| V14 | `s25_apps_gallery` CALC drive missed `[M-SHEET-CALC-CLOSE]` | FIXED - s25_apps_gallery PASS on COM6 (2026-12-14); the V28 `mpick` fix and the modal-arm harness corrections closed the race |
 | V31 | s14 `_modules` + `_companion_deep` (27 checks, both boards, deterministic): menu keys sent on fixed sleeps race the 3-6 s menu draw, so they queue for the busy worker and every later `launch` is dropped by the still-open `list` - a whole-section cascade | FIXED - harness protocol; verified both boards |
 | V32 | s21 live leg failed on both boards once the bench had Wi-Fi: the DOM byte budget (4 MB ≈ 673 nodes at ~6.2 KB/node) exhausted mid-table-of-contents, so a real article's body never entered the DOM and `live HTTPS full render` failed | FIXED - `P4_CONFIG_DOM_ARENA_LIMIT_BYTES` 4 MB → 8 MB; live leg 17/17 both boards |
 | V15 | Wi-Fi `esp_wifi_connect()` always fails with reason **201 NO_AP_FOUND**, even for an open SoftAP hosted by the sibling board, while `wifi scan` lists every AP | NOT REPRODUCIBLE 2026-12-10 - both boards connect 5/5 after reflash; diagnostics in place |
@@ -365,8 +365,8 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V20 | `timesync` task stack overflowed (6 KB) inside newlib `vfprintf` when the station joined an AP without internet access | FIXED - 10 KB PSRAM stack |
 | V21 | `httpget` printed nothing on an HTTP error status (e.g. 401) - only ERRORLEVEL changed | FIXED - status/error is printed |
 | V22 | Chat was one-way by construction: the peer board never ran a chat service (`chat send`/`poll` always `ESP_ERR_INVALID_STATE`) and the host could not learn the peer's IP, so it could not reply either | FIXED - bidirectional chat verified on hardware (9/9 checks) |
-| V24 | COM3 does not boot on USB plug-in: the chip is held until a host-side DTR/RTS reset ritual runs (ROM USB-Serial/JTAG reset logic reacting to host line states; no firmware fix is possible) | OPEN - host-side auto-boot landed (`ensure_booted`); plug-in actor experiment pending |
-| V33 | COM3 shows a **black panel** after the plug-in boot while the console answers and commands run | OPEN - needs triage; owner scoped the repair to **v1.7.1** |
+| V24 | COM3 does not boot on USB plug-in | RESOLVED via V33 - the "hold" was the GDB-stub console flood; cold power-on boots normally after the fix (verified 2026-12-14). Host-side auto-boot (`ensure_booted`) also landed |
+| V33 | COM3 black panel after the plug-in boot | FIXED 2026-12-14 (shipped in v1.7.1) - the runtime GDB stub config turned cold power-on into the console flood; verified by a cold power-on |
 | V25 | The browser app's confirm-close deadlocked the input task: `modal_runtime_signal` re-took the NON-recursive dispatch mutex from inside `handle_serial_line`/`handle_usb_key` - the board answered nothing until a hard reset | FIXED - the app signals the session event group directly (the `surf_request_close` pattern), both boards verified |
 | V26 | Saving a large wrap-ON document while the chunked rebuild pass was still running panicked: `assert failed: stbtt_FindGlyphIndex stb_truetype_htcw.h:1780` inside the pass (COM6 tiny_ttf font, 2/2 repro) | FIXED - worker SD access (save/save-as/reload/open/spell/autosave) is held while a pass runs and raised at the pass's settle points; 3/3 no-panic on COM6 |
 | V27 | `camera init` on Tab5 panicked - stack protection fault in `isp_task` (the prebuilt esp_video 1.1.2 hard-codes a 4 KB ISP task stack; no Kconfig knob) | FIXED - 8 KB via the managed-component patch pattern; init completes. `camera snap` now fails honestly (vendor AWB CCM out of range) - camera stays experimental |
@@ -1862,9 +1862,12 @@ is halted in the panic gdb stub, which blocks serial writes).
   Internal DRAM is the scarce resource on this board; leave the IDF defaults alone.
 - **Impact:** the MSC path stays unusable until this is confirmed; `usb msc`,
   automount, and `u:` I/O are all affected.
-- **Status:** FIX APPLIED, awaiting hardware confirmation — needs a controlled
-  repro with a small low-power stick while capturing serial, checking that
-  `usb.msc: connected=yes` appears and that the board stays responsive throughout.
+- **Status:** FIXED — confirmed 2026-12-14 with a physical 28.9 GiB stick on COM6:
+  `usb status` reports the MSC device, `dir u:` mounts /usb0, a write/read/delete
+  round-trip succeeds and the board answers throughout (the earlier suite
+  stall was a runner marker wait, not a board hang - the board was still
+  emitting when the run was killed). `usb msc` can drop its experimental label
+  in v1.7.2.
 
 ---
 

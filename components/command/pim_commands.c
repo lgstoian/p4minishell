@@ -99,9 +99,10 @@ static int pim_get_db(const char *name)
         return 1;
     }
     if (rows == 0) {
-        pim_doc_free(&doc);
+        /* Still answer in protocol: the host pull expects a PIMX frame even
+         * for an empty store, otherwise full-image reports a sync failure
+         * (V4). The muted note stays for a human at the console. */
         shell_print_muted("pim: store is empty");
-        return 1;
     }
 
     start_us = esp_timer_get_time();
@@ -162,9 +163,9 @@ static int pim_get_alarms(void)
         return 1;
     }
     if (rows == 0) {
-        pim_doc_free(&doc);
+        /* Same protocol rule as pim get db: an empty store streams an empty
+         * PIMX frame instead of failing the host pull (V4). */
         shell_print_muted("pim: store is empty");
-        return 1;
     }
 
     start_us = esp_timer_get_time();

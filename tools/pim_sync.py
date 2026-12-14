@@ -101,7 +101,9 @@ def pull_frame(ser, cmd):
         print("  !! no PIMX size for %r" % cmd)
         return None
     (size,) = struct.unpack("<I", rest[:4])
-    if size == 0 or size > 16 * 1024 * 1024:
+    if size > 16 * 1024 * 1024:
+        # Size 0 is a legitimate frame: an empty store still answers in
+        # protocol (V4), and its CRC over the empty payload verifies below.
         print("  !! implausible PIMX size %d" % size)
         return None
     data = rest[4:]
