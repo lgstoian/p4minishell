@@ -1202,8 +1202,9 @@ void tui_new_app_session(void)
         tui_clear();
         tui_flush();
         lvgl_port_unlock();
+    } else {
+        tui_flush();
     }
-    tui_flush();
 }
 
 bool tui_ready(void)
