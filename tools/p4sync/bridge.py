@@ -456,6 +456,7 @@ class Bridge(HandlerMixin):
         "store": HandlerMixin.cmd_store,
         "browser": HandlerMixin.cmd_browser,
         "harness": HandlerMixin.cmd_harness,
+        "diag": HandlerMixin.cmd_diag,
     }
 
     def handle(self, raw: str) -> None:

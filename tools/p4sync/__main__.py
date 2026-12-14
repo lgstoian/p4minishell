@@ -17,6 +17,8 @@ Usage (from the repo root):
     python tools/p4sync --port COM3 verify REMOTE --crc32 1a2b3c4d
     python tools/p4sync --port COM3 plan LOCAL /sdcard --dry-run
     python tools/p4sync --port COM3 pkg list
+    python tools/p4sync --port COM3 diag --action probes
+    python tools/p4sync --port COM3 diag --action run --profile full --probe NAME --out DIR
 
 `--json` prints exactly the bridge `data` object (one JSON object on stdout);
 progress and errors go to stderr. `--mock` needs no board. All device I/O uses
@@ -169,7 +171,7 @@ LEGACY = ("status", "push", "pull", "shot", "full-image")
 NEW_COMMANDS = (
     "devices", "shell", "screenshot", "verify", "plan", "pkg",
     "provision", "pim", "sysinfo", "logs", "config", "wifi", "batch",
-    "gallery", "tasks", "store", "browser", "harness",
+    "gallery", "tasks", "store", "browser", "harness", "diag",
 )
 
 
@@ -240,6 +242,9 @@ def build_request(args: argparse.Namespace, verb: str) -> dict:
         req.update({"action": args.action, "path": args.path, "out": args.out})
     elif verb == "browser":
         req.update({"action": args.action, "url": args.url})
+    elif verb == "diag":
+        req.update({"action": args.action, "profile": args.profile,
+                    "probe": args.probe, "out": args.out})
     return req
 
 
@@ -280,8 +285,69 @@ def human_summary(verb: str, data: dict) -> None:
             print("  %-5s %-24s %s%s" % (action["op"], action["path"],
                                          action["reason"],
                                          " CONFLICT" if action.get("conflict") else ""))
+    elif verb == "diag":
+        _human_diag(data)
     else:
         print(json.dumps(data, indent=2))
+
+
+def _human_diag(data: dict) -> None:
+    """Compact result table for the diag probes/profile command."""
+    action = data.get("action", "")
+    result = data.get("result") if isinstance(data.get("result"), dict) else {}
+
+    def verdict(flag) -> str:
+        return "PASS" if bool(flag) else "FAIL"
+
+    def print_probe(probe: dict) -> None:
+        if not isinstance(probe, dict):
+            print("  %-5s %s" % ("FAIL", probe))
+            return
+        name = probe.get("name") or "(probe)"
+        print("%-5s %-28s %s" % (verdict(probe.get("ok")), name,
+                                 probe.get("summary", "")))
+        for check in probe.get("checks") or []:
+            if not isinstance(check, dict):
+                continue
+            print("  %-5s %-28s %s" % (verdict(check.get("ok")),
+                                       check.get("name", ""),
+                                       check.get("detail", "")))
+        for artifact in probe.get("artifacts") or []:
+            print("        artifact: %s" % artifact)
+
+    if action == "probes":
+        probes = data.get("probes")
+        if not isinstance(probes, list):
+            probes = result.get("probes") if isinstance(result.get("probes"), list) else []
+        print("probes: %d" % len(probes))
+        for name in probes:
+            print("  %s" % name)
+        return
+
+    if action == "report" or isinstance(result.get("results"), list):
+        print("diag profile: %s  port: %s  board: %s  %s  %s ms"
+              % (result.get("profile") or data.get("profile", ""),
+                 result.get("port") or data.get("port", ""),
+                 result.get("board", ""),
+                 verdict(result.get("ok")),
+                 result.get("duration_ms", "?")))
+        for item in result.get("results") or []:
+            print_probe(item)
+        if result.get("artifacts_dir"):
+            print("artifacts dir: %s" % result["artifacts_dir"])
+        return
+
+    print("diag probe: %s  %s  %s" % (result.get("name") or data.get("probe", ""),
+                                      verdict(result.get("ok")),
+                                      result.get("summary", "")))
+    for check in result.get("checks") or []:
+        if not isinstance(check, dict):
+            continue
+        print("  %-5s %-28s %s" % (verdict(check.get("ok")),
+                                   check.get("name", ""),
+                                   check.get("detail", "")))
+    for artifact in data.get("artifacts") or result.get("artifacts") or []:
+        print("  artifact: %s" % artifact)
 
 
 def run_bridge_command(args: argparse.Namespace, verb: str) -> int:
@@ -420,6 +486,12 @@ def main(argv=None) -> int:
          "display-glitch-watch", "led-watch")))
     harness.add_argument("tool_args", nargs=argparse.REMAINDER,
                          help="arguments passed verbatim to the wrapped tool")
+    diag = sub.add_parser("diag", help="run p4diag probes/profiles via the bridge")
+    diag.add_argument("--action", default="probes",
+                      choices=("probes", "run", "report"))
+    diag.add_argument("--profile", default="full")
+    diag.add_argument("--probe", default=None)
+    diag.add_argument("--out", default=None)
     args = parser.parse_args(argv)
 
     verb = args.verb

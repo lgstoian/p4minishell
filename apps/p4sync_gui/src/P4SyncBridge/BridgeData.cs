@@ -98,6 +98,7 @@ public static class BridgeData
     public static readonly string[] CommandRegistry =
     {
         "devices||",
+        "diag||",
         "status|proto,board,sd,lock|",
         "shell|proto,magic.sdfx|v1.6.0",
         "push|proto,magic.sdfx,limit.transfer|v1.6.0",

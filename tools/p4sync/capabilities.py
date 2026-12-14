@@ -161,6 +161,9 @@ _V17_FLOOR = "v1.7.0"
 
 COMMAND_REQUIREMENTS: Dict[str, Requirement] = {
     "devices": Requirement((), ""),
+    # Host-tooling diagnostics workbench (p4diag probes/profiles): like
+    # `devices`, it has no per-command firmware capability gate.
+    "diag": Requirement((), ""),
     "status": Requirement(("proto", "board", "sd", "lock"), ""),
     "shell": Requirement(("proto", "magic.sdfx"), LEGACY_FLOOR),
     "push": Requirement(("proto", "magic.sdfx", "limit.transfer"), LEGACY_FLOOR),

@@ -28,7 +28,7 @@ DEFAULT_TIMEOUTS = {
     "provision": 900.0, "harness": 900.0, "pim": 180.0,
     "sysinfo": 30.0, "logs": 60.0, "config": 30.0, "wifi": 120.0,
     "batch": 120.0, "gallery": 60.0, "tasks": 60.0, "store": 60.0,
-    "browser": 120.0,
+    "browser": 120.0, "diag": 900.0,
 }
 PKG_VERBS = {
     "list": "pkg list /b",

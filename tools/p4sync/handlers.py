@@ -873,6 +873,133 @@ class HandlerMixin:
         return {"port": port, "stages": [s for s, _ in pushers],
                 "ok": True, "output": results}
 
+    # -- typed diagnostics surface (lazy p4diag package) -------------------
+    @staticmethod
+    def _load_p4diag():
+        """Import the optional p4diag package lazily; never fake success."""
+        try:
+            import p4diag  # lazy: optional host diagnostics package
+        except Exception as exc:  # noqa: BLE001 - reported as bridge error
+            raise BridgeError(
+                P.ERR_UNSUPPORTED,
+                "p4diag package is not available: %s" % exc)
+        missing = [name for name in ("list_probes", "run_probe", "run_profile")
+                   if not callable(getattr(p4diag, name, None))]
+        if missing:
+            raise BridgeError(
+                P.ERR_UNSUPPORTED,
+                "p4diag package is missing API: %s" % ", ".join(missing))
+        return p4diag
+
+    @staticmethod
+    def _diag_artifacts(result: Dict[str, Any]) -> List[str]:
+        """Normalize probe/profile artifact lists (top level + nested results)."""
+        out: List[str] = []
+
+        def add(values: Any) -> None:
+            if not isinstance(values, (list, tuple)):
+                return
+            for item in values:
+                if item is None:
+                    continue
+                if isinstance(item, str):
+                    text = item
+                elif isinstance(item, os.PathLike):
+                    text = os.fspath(item)
+                else:
+                    text = str(item)
+                if text and text not in out:
+                    out.append(text)
+
+        add(result.get("artifacts"))
+        results = result.get("results")
+        if isinstance(results, (list, tuple)):
+            for item in results:
+                if isinstance(item, dict):
+                    add(item.get("artifacts"))
+        return out
+
+    def cmd_diag(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
+        """Diagnostics workbench: list/run p4diag probes or a full profile."""
+        action = str(req.get("action") or "probes").lower()
+        if action not in ("probes", "run", "report"):
+            raise BridgeError(P.ERR_UNSUPPORTED,
+                              "unsupported diag action: %s" % action)
+        p4diag = self._load_p4diag()
+        out_dir = req.get("out")
+        if isinstance(out_dir, str):
+            out_dir = out_dir.strip() or None
+        elif out_dir is not None:
+            out_dir = str(out_dir)
+        profile = str(req.get("profile") or "full")
+
+        if action == "probes":
+            probes = list(p4diag.list_probes())
+            return {"ok": True, "action": action,
+                    "result": {"probes": probes},
+                    "artifacts": [], "probes": probes}
+
+        if action == "run":
+            name = self.arg(req, "probe")
+            port = req.get("port") or os.environ.get("P4SYNC_PORT") or \
+                ("MOCK1" if self.mock else None)
+            port = str(port).upper() if port else None
+            device = None
+            if port:
+                # Reuse the bridge-owned session/Device: never open the port a
+                # second time for a probe (p4diag receives the live Device).
+                session = self.session_for(port, req)
+                device = getattr(session.client, "dev", None)
+            try:
+                result = p4diag.run_probe(port=port, name=name, device=device,
+                                          out_dir=out_dir)
+            except BridgeError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                raise BridgeError(P.error_code(exc),
+                                  "diag probe failed: %s" % exc)
+            if not isinstance(result, dict):
+                raise BridgeError(P.ERR_IO,
+                                  "p4diag.run_probe returned a non-object result")
+            data = {"ok": bool(result.get("ok")), "action": action,
+                    "result": result,
+                    "artifacts": self._diag_artifacts(result)}
+            if port:
+                data["port"] = result.get("port") or port
+            data["probe"] = result.get("name") or name
+            if out_dir:
+                data["out"] = out_dir
+            if isinstance(result.get("artifacts_dir"), str):
+                data["artifacts_dir"] = result["artifacts_dir"]
+            return data
+
+        # action == "report": run the typed profile. Release any live bridge
+        # client first so p4diag.run_profile's own session is the only holder
+        # of the serial port (no double-open).
+        port = self.port_for(req)
+        self.drop_client(port)
+        try:
+            result = p4diag.run_profile(port, profile=profile, out_dir=out_dir)
+        except BridgeError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise BridgeError(P.error_code(exc),
+                              "diag profile failed: %s" % exc)
+        if not isinstance(result, dict):
+            raise BridgeError(P.ERR_IO,
+                              "p4diag.run_profile returned a non-object result")
+        data = {"ok": bool(result.get("ok")), "action": action,
+                "result": result,
+                "artifacts": self._diag_artifacts(result),
+                "port": result.get("port") or port,
+                "profile": result.get("profile") or profile}
+        artifacts_dir = result.get("artifacts_dir")
+        if isinstance(artifacts_dir, str) and artifacts_dir:
+            data["artifacts_dir"] = artifacts_dir
+        elif out_dir:
+            data["artifacts_dir"] = out_dir
+        return data
+
     def cmd_harness(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
         tool = str(req.get("tool") or "").lower()
         if tool not in HARNESS_TOOLS:

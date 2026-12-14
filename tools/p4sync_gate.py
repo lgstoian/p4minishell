@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 from typing import Any, Dict, List, Optional, Tuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -419,6 +420,299 @@ def check_cli_smoke(c: Checklist) -> None:
                 "rc=%d out=%r" % (bad.returncode, bad.stdout[-160:]))
     finally:
         shutil.rmtree(temp, ignore_errors=True)
+
+
+def _saved_module(name: str) -> Tuple[bool, Any]:
+    return (name in sys.modules, sys.modules.get(name))
+
+
+def _restore_module(name: str, saved: Tuple[bool, Any]) -> None:
+    present, value = saved
+    if present:
+        sys.modules[name] = value
+    else:
+        sys.modules.pop(name, None)
+
+
+def _diag_fake_module() -> Tuple[types.ModuleType, Dict[str, Any]]:
+    """A temporary p4diag implementing the exact public contract."""
+    calls: Dict[str, Any] = {}
+    fake = types.ModuleType("p4diag")
+    fake.list_probes = lambda: ["selftest", "storage"]
+
+    def run_probe(port=None, name=None, device=None, out_dir=None, **opts):
+        calls.setdefault("probes", []).append(
+            {"port": port, "name": name, "device": device,
+             "out_dir": out_dir, "opts": opts})
+        return {
+            "name": name,
+            "ok": True,
+            "summary": "fake probe ok",
+            "checks": [{"name": "fake-check", "ok": True, "detail": "42"}],
+            "artifacts": [os.path.join(out_dir or WORK,
+                                       "%s.artifact.txt" % name)],
+            "data": {"device": device is not None},
+        }
+
+    def run_profile(port, profile="full", out_dir=None):
+        calls["profile"] = {"port": port, "profile": profile, "out_dir": out_dir}
+        return {
+            "port": port,
+            "board": "jc1060p470c",
+            "profile": profile,
+            "started": 1,
+            "duration_ms": 12,
+            "ok": True,
+            "results": [run_probe(port=port, name="selftest",
+                                  out_dir=out_dir)],
+            "artifacts_dir": out_dir or WORK,
+        }
+
+    fake.run_probe = run_probe
+    fake.run_profile = run_profile
+    return fake, calls
+
+
+def check_diag(c: Checklist) -> None:
+    """diag probes/run/report via the lazy p4diag package contract."""
+    temp = os.path.join(WORK, "p4sync-gate-diag-%d" % os.getpid())
+    shutil.rmtree(temp, ignore_errors=True)
+    os.makedirs(temp)
+    try:
+        # 1) Missing p4diag -> explicit error naming the missing package.
+        bridge = B.Bridge(mock=True)
+        saved = _saved_module("p4diag")
+        sys.modules["p4diag"] = None
+        try:
+            missing = in_process(bridge, {"id": 1, "cmd": "diag",
+                                          "action": "probes"})
+            missing_run = in_process(bridge, {"id": 2, "cmd": "diag",
+                                              "action": "run",
+                                              "probe": "selftest"})
+        finally:
+            _restore_module("p4diag", saved)
+        bridge.close()
+        c.check("diag without p4diag is an explicit error naming the package",
+                missing["ok"] is False and "p4diag" in missing["error"] and
+                missing_run["ok"] is False and "p4diag" in missing_run["error"],
+                "missing=%r run=%r" % (missing, missing_run))
+
+        # 2) Injected fake p4diag -> typed envelope for all three actions.
+        fake, calls = _diag_fake_module()
+        bridge = B.Bridge(mock=True)
+        saved = _saved_module("p4diag")
+        sys.modules["p4diag"] = fake
+        try:
+            probes = in_process(bridge, {"id": 10, "cmd": "diag",
+                                         "action": "probes"})
+            probe_reply = in_process(bridge, {
+                "id": 11, "cmd": "diag", "action": "run",
+                "probe": "selftest", "profile": "full",
+                "out": temp, "port": "MOCK1"})
+            profile_reply = in_process(bridge, {
+                "id": 12, "cmd": "diag", "action": "report",
+                "profile": "full", "out": temp, "port": "MOCK1"})
+            bad_action = in_process(bridge, {"id": 13, "cmd": "diag",
+                                             "action": "bogus"})
+            missing_probe = in_process(bridge, {"id": 14, "cmd": "diag",
+                                                "action": "run",
+                                                "port": "MOCK1"})
+        finally:
+            _restore_module("p4diag", saved)
+        bridge.close()
+        artifact = os.path.join(temp, "selftest.artifact.txt")
+        c.check("diag probes returns the lazy p4diag probe list",
+                probes["ok"] and probes["data"]["ok"] is True and
+                probes["data"]["result"]["probes"] == ["selftest", "storage"] and
+                probes["data"]["probes"] == ["selftest", "storage"] and
+                probes["data"]["artifacts"] == [],
+                "resp=%r" % probes)
+        c.check("diag run reuses the live Device and returns typed result",
+                probe_reply["ok"] and probe_reply["data"]["ok"] is True and
+                probe_reply["data"]["result"]["name"] == "selftest" and
+                probe_reply["data"]["result"]["checks"][0]["name"] ==
+                "fake-check" and
+                probe_reply["data"]["artifacts"] == [artifact] and
+                probe_reply["data"]["probe"] == "selftest" and
+                probe_reply["data"]["port"] == "MOCK1" and
+                calls["probes"][0]["device"] is not None and
+                calls["probes"][0]["out_dir"] == temp and
+                calls["probes"][0]["port"] == "MOCK1",
+                "reply=%r calls=%r" % (probe_reply, calls.get("probes")))
+        c.check("diag report runs the profile and collects nested artifacts",
+                profile_reply["ok"] and profile_reply["data"]["ok"] is True and
+                profile_reply["data"]["profile"] == "full" and
+                profile_reply["data"]["result"]["results"][0]["name"] ==
+                "selftest" and
+                profile_reply["data"]["artifacts"] == [artifact] and
+                profile_reply["data"]["artifacts_dir"] == temp,
+                "reply=%r" % profile_reply)
+        c.check("diag rejects an unknown action and a missing probe argument",
+                bad_action["ok"] is False and
+                "E_UNSUPPORTED" in bad_action["error"] and
+                missing_probe["ok"] is False and
+                "missing argument: probe" in missing_probe["error"])
+
+        # 3) A failed probe is data.ok=false inside a valid envelope.
+        failed = types.ModuleType("p4diag")
+        failed.list_probes = lambda: []
+        failed.run_probe = lambda **kw: {
+            "name": kw.get("name"), "ok": False, "summary": "probe failed",
+            "checks": [{"name": "c", "ok": False, "detail": "boom"}],
+            "artifacts": [], "data": {}}
+        failed.run_profile = lambda port, profile="full", out_dir=None: {
+            "port": port, "board": "", "profile": profile, "started": 1,
+            "duration_ms": 1, "ok": False, "results": [], "artifacts_dir": ""}
+        bridge = B.Bridge(mock=True)
+        saved = _saved_module("p4diag")
+        sys.modules["p4diag"] = failed
+        try:
+            failed_reply = in_process(bridge, {
+                "id": 20, "cmd": "diag", "action": "run",
+                "probe": "broken", "port": "MOCK1"})
+        finally:
+            _restore_module("p4diag", saved)
+        bridge.close()
+        c.check("diag probe failure is reported as data.ok=false",
+                failed_reply["ok"] is True and
+                failed_reply["data"]["ok"] is False and
+                failed_reply["data"]["result"]["summary"] == "probe failed")
+
+        # 4) BoardSession health cache used by the split bridge.
+        bridge = B.Bridge(mock=True)
+        session = bridge.session_for("MOCK1", {})
+        caps = bridge.handshake(session, {"id": 21}, fresh=True,
+                                command="status")
+        session.run("echo hi")
+        health = session.health()
+        bridge.close()
+        c.check("BoardSession caches board/version caps and latency health",
+                caps.get("proto") == P.PROTO_TAG and
+                health["board"] == "jc1060p470c" and
+                health["version"] == C.HOST_FIRMWARE_VERSION and
+                health["runs"] == 1 and health["stream_ok"] is True and
+                health["last_command"] == "echo hi" and
+                health["last_latency_ms"] is not None and
+                health["connected"] is True,
+                "health=%r" % health)
+
+        # 5) CLI smoke: fake p4diag injected via sitecustomize so the test
+        # does not depend on whether tools/p4diag exists in the tree.
+        cli = os.path.join(TOOLS, "p4sync")
+        shadow = os.path.join(temp, "shadow")
+        os.makedirs(shadow, exist_ok=True)
+        with open(os.path.join(shadow, "sitecustomize.py"), "w",
+                  encoding="utf-8") as handle:
+            handle.write(
+                "import sys, types\n"
+                "m = types.ModuleType('p4diag')\n"
+                "m.list_probes = lambda: ['alpha', 'beta']\n"
+                "def rp(port=None, name=None, device=None, out_dir=None, **opts):\n"
+                "    ok = name != 'broken'\n"
+                "    return {'name': name, 'ok': ok,\n"
+                "            'summary': 'cli fake' if ok else 'broken probe',\n"
+                "            'checks': [{'name': 'cli-check', 'ok': ok,\n"
+                "                        'detail': 'ok' if ok else 'boom'}],\n"
+                "            'artifacts': [], 'data': {}}\n"
+                "m.run_probe = rp\n"
+                "m.run_profile = lambda port, profile='full', out_dir=None: {\n"
+                "    'port': port, 'board': 'jc1060p470c', 'profile': profile,\n"
+                "    'started': 1, 'duration_ms': 1, 'ok': True,\n"
+                "    'results': [rp(port=port, name='alpha', out_dir=out_dir)],\n"
+                "    'artifacts_dir': out_dir or ''}\n"
+                "sys.modules['p4diag'] = m\n")
+        env = dict(os.environ)
+        env["PYTHONPATH"] = shadow + os.pathsep + env.get("PYTHONPATH", "")
+        proc = subprocess.run(
+            [sys.executable, cli, "--mock", "--json", "diag",
+             "--action", "probes"],
+            text=True, capture_output=True, timeout=60, env=env)
+        try:
+            parsed = [json.loads(line) for line in proc.stdout.splitlines()]
+        except ValueError:
+            parsed = []
+        c.check("CLI diag --json emits one structured probe list",
+                proc.returncode == 0 and len(parsed) == 1 and
+                parsed[0].get("ok") is True and
+                parsed[0].get("result", {}).get("probes") ==
+                ["alpha", "beta"],
+                "rc=%d out=%r err=%r"
+                % (proc.returncode, proc.stdout[-160:], proc.stderr[-160:]))
+        human = subprocess.run(
+            [sys.executable, cli, "--mock", "diag", "--action", "probes"],
+            text=True, capture_output=True, timeout=60, env=env)
+        c.check("CLI diag human output lists probes compactly",
+                human.returncode == 0 and "alpha" in human.stdout and
+                "beta" in human.stdout and
+                "Traceback" not in human.stderr,
+                "rc=%d out=%r err=%r"
+                % (human.returncode, human.stdout[-160:], human.stderr[-160:]))
+        cli_run = subprocess.run(
+            [sys.executable, cli, "--mock", "--json", "diag", "--action", "run",
+             "--probe", "alpha", "--out", temp],
+            text=True, capture_output=True, timeout=60, env=env)
+        try:
+            run_parsed = [json.loads(line) for line in cli_run.stdout.splitlines()]
+        except ValueError:
+            run_parsed = []
+        c.check("CLI diag run routes through the bridge composition",
+                cli_run.returncode == 0 and len(run_parsed) == 1 and
+                run_parsed[0].get("ok") is True and
+                run_parsed[0].get("result", {}).get("name") == "alpha",
+                "rc=%d out=%r err=%r"
+                % (cli_run.returncode, cli_run.stdout[-160:],
+                   cli_run.stderr[-160:]))
+        failed_cli = subprocess.run(
+            [sys.executable, cli, "--mock", "--json", "diag", "--action", "run",
+             "--probe", "broken"],
+            text=True, capture_output=True, timeout=60, env=env)
+        try:
+            failed_parsed = json.loads(failed_cli.stdout)
+        except ValueError:
+            failed_parsed = {}
+        c.check("CLI diag exits non-zero when the probe verdict is false",
+                failed_cli.returncode == 1 and
+                failed_parsed.get("ok") is False and
+                "broken probe" in
+                failed_parsed.get("result", {}).get("summary", ""),
+                "rc=%d out=%r err=%r"
+                % (failed_cli.returncode, failed_cli.stdout[-160:],
+                   failed_cli.stderr[-160:]))
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
+
+
+def check_diag_canaries(c: Checklist) -> None:
+    """Red canaries for the diag contract (no bridge subprocess)."""
+    bridge = B.Bridge(mock=True)
+    saved = _saved_module("p4diag")
+    sys.modules["p4diag"] = None
+    try:
+        missing = in_process(bridge, {"id": 1, "cmd": "diag",
+                                      "action": "probes"})
+    finally:
+        _restore_module("p4diag", saved)
+    bridge.close()
+    c.check("diag missing-package canary is red",
+            missing["ok"] is False and "p4diag" in missing["error"],
+            "resp=%r" % missing)
+
+    malformed = types.ModuleType("p4diag")
+    malformed.list_probes = lambda: []
+    malformed.run_probe = lambda **kw: ["not", "a", "dict"]
+    malformed.run_profile = lambda *a, **kw: "not-a-dict"
+    bridge = B.Bridge(mock=True)
+    saved = _saved_module("p4diag")
+    sys.modules["p4diag"] = malformed
+    try:
+        bad = in_process(bridge, {"id": 2, "cmd": "diag", "action": "run",
+                                  "probe": "x", "port": "MOCK1"})
+    finally:
+        _restore_module("p4diag", saved)
+    bridge.close()
+    c.check("diag malformed-result canary is red",
+            bad["ok"] is False and "non-object" in bad["error"],
+            "resp=%r" % bad)
 
 
 def check_full_image(c: Checklist) -> None:
@@ -826,6 +1120,7 @@ def main(argv=None) -> int:
     if args.self_test:
         check_canaries(c)
         check_parity_canaries(c)
+        check_diag_canaries(c)
         # A corrupt CRC must not be reported as a successful verification.
         false_ok = P.crc32(b"a") == P.crc32(b"b")
         c.check("corrupt CRC canary is red", not false_ok)
@@ -840,6 +1135,7 @@ def main(argv=None) -> int:
         check_no_serial_mock(c)
         check_cli(c)
         check_cli_smoke(c)
+        check_diag(c)
         check_full_image(c)
         check_canaries(c)
         check_plan(c)

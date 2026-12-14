@@ -1,17 +1,30 @@
-# P4Sync — host CLI, GUI bridge, and protocol
+# P4Sync — host CLI, GUI bridge, diagnostics workbench and protocol
 
-P4Sync is a **host-side** companion to the current P4MiniShell release. It wraps
-the existing harness (`tools/p4test` + `tools/pim_sync` + `P4SyncClient`) and
-adds no firmware, no serial port code and no second framing/merge engine.
+P4Sync is the **host-side diagnostics + sync workbench** for the current
+P4MiniShell release. It wraps the existing harness (`tools/p4test` +
+`tools/pim_sync` + `P4SyncClient`) and the optional `tools/p4diag` probe suite;
+it adds no firmware, no serial port code and no second framing/merge engine.
 Nothing here changes the firmware under hardware test.
 
 ```
 GUI apps/p4sync_gui/**  ──JSON lines──>  tools/p4sync/bridge.py
 agent / shell           ──CLI────────>  tools/p4sync            (same data schema)
                                           │
-                                          └─> P4SyncClient -> p4test Device/sdbridge
-                                                            -> pim_sync (PIMX)
+                                          ├─> BoardSession -> P4SyncClient -> p4test Device/sdbridge
+                                          │                                 -> pim_sync (PIMX)
+                                          └─> p4diag probes / profiles (lazy, optional package)
 ```
+
+## 0. Module layout
+
+| File | Role |
+|------|------|
+| `common.py` | `BridgeError`, timeout/pkg constants, artifact paths, manifest PNG-proof helper and small pure helpers. |
+| `session.py` | `BoardSession`: opens/reopens the shared client lazily, caches board id / firmware version / capabilities, records last latency, operation, failure count and stream health; exposes `run`, `push_file`/`push_local`, `pull_file`, `screenshot`. |
+| `handlers.py` | `HandlerMixin`: every command implementation (`cmd_devices` … `cmd_diag`); all device I/O goes through `self.session_for(port, req)`. |
+| `bridge.py` | JSON-lines stdin/stdout server loop, dispatch table `Bridge.COMMANDS`, progress/log/emit helpers, mock fixtures/clients and the public re-exports existing callers import. |
+| `protocol.py` / `capabilities.py` | Wire contract, capability registry and parity manifest. |
+| `client.py` / `__main__.py` | Thin `P4SyncClient` facade and the CLI (every bridge command is a verb). |
 
 ## 1. CLI (agent-friendly)
 
@@ -46,6 +59,7 @@ python tools/p4sync [--port COM3 | --board jc1060p470c] [--json] [--mock]
 | `store` | `--action list` | `apps` + `launch /list` inventory. |
 | `browser` | `--action open\|links\|css\|back\|forward [--url U]` | Drives the on-device browser. |
 | `harness` | `TOOL [ARGS...]` | Wraps an existing host harness tool (`HARNESS_TOOLS`); never reimplements it. |
+| `diag` | `--action probes\|run\|report [--profile full] [--probe NAME] [--out DIR]` | Typed diagnostics workbench over the lazy `tools/p4diag` package: list probes, run one probe (reusing the bridge session `Device`) or run a profile (`report`). Prints a compact pass/fail table; `--json` prints the bridge `data` object. |
 
 `--json` prints **one JSON object** on stdout using exactly the bridge's `data`
 schema; progress and diagnostics go to stderr. Without `--json`, the original
@@ -112,7 +126,22 @@ events; human diagnostics and tracebacks go to stderr only.
 | `store` | `port,action` (`list`) | `port,action,rows,apps,launch,ok` |
 | `browser` | `port,action,url?` | `port,action,rows,ok,output,errorlevel` |
 | `harness` | `port?,tool,args?` | `tool,args,ok,rc,output` |
+| `diag` | `action` (`probes`\|`run`\|`report`), `profile?` (default `full`), `probe?`, `out?`, `port?` | `ok,action,result,artifacts`, optional `probes` (probes), `probe`/`port`/`out` (run), `port`/`profile`/`artifacts_dir` (report) |
 | `cancel` *(control)* | `id` | `cancelled:true` (sets the cooperative cancel flag) |
+
+**Diagnostics (`diag`).** The handler imports `p4diag` lazily through the exact
+public contract (`list_probes()`, `run_probe(port=None, name=..., device=None,
+out_dir=None, **opts)`, `run_profile(port, profile="full", out_dir=None)`).
+If the package is missing or malformed, the reply is an explicit
+`ok:false` `E_UNSUPPORTED` error naming `p4diag` — never a silent green.
+`action:"run"` reuses the bridge-owned `BoardSession` and passes its live
+`Device` as `device=` (one port open, no second serial session);
+`action:"report"` runs the typed profile and collects artifacts from nested
+results. A probe/profile verdict is carried in `data.ok` (the envelope itself
+stays `ok:true` with `data`), so the CLI exits 1 when the verdict is false.
+`diag` is a host-tooling command in `COMMAND_REQUIREMENTS` with empty
+requirements, mirroring `devices`; it has no firmware counterpart, and the GUI
+registry mirrors the same entry for parity.
 
 **Screenshot PNG proof.** `screenshot` still captures exactly once through
 `P4SyncClient -> p4test.screenshot` (BMPX); `png_base64` is just standard base64
@@ -203,10 +232,10 @@ CI-friendly (PowerShell; explicit file list because `*.py` is not expanded by
 `py_compile` on Windows):
 
 ```powershell
-python -m py_compile tools/p4sync/__init__.py tools/p4sync/__main__.py tools/p4sync/bridge.py tools/p4sync/client.py tools/p4sync/protocol.py tools/p4sync_gate.py
-python tools/p4sync_gate.py --check       # 51 checks: real bridge subprocess, fakes, CLI smokes
-python tools/p4sync_gate.py --self-test   # 22 red canaries, no bridge subprocess
-python tools/p4sync_gate.py --parity      # 65 checks: firmware caps/features vs the host registry
+python -m compileall tools/p4sync  # includes common.py, session.py, handlers.py, bridge.py
+python tools/p4sync_gate.py --check       # 62 checks: real bridge subprocess, fakes, diag, CLI smokes
+python tools/p4sync_gate.py --self-test   # 24 red canaries, no bridge subprocess
+python tools/p4sync_gate.py --parity      # 76 checks: firmware caps/features vs the host registry
 python tools/p4sync_release_gate.py --check     # release bundle consistency (needs the release/ zip)
 python tools/p4sync_release_gate.py --self-test # red canaries for the release manifest
 python tools/p4sync --mock devices        # CLI smoke, human output
@@ -214,6 +243,8 @@ python tools/p4sync --mock --json status  # CLI smoke, structured output
 python tools/p4sync --mock --json shell "echo hello"
 python tools/p4sync --mock --json screenshot
 python tools/p4sync --mock --json full-image --mirror .agent/p4sync-cli-smoke --db demo
+python tools/p4sync --port COM3 diag --action probes
+python tools/p4sync --port COM3 diag --action run --profile full --probe NAME --out DIR
 python tools/green_guard.py --strict      # static guard, unchanged by this work
 ```
 
@@ -241,9 +272,11 @@ marker and a second serial implementation (`import serial`, `serial.Serial`,
   (seconds, not the previous two 60 s timeouts) and a live board is never
   touched. Users who plug the board in and go straight to P4Sync get a
   booted shell.
-- The GUI agent owns `apps/p4sync_gui/**` and calls the bridge contract above;
-  it resolves the bridge path relative to the repo root and mirrors the command
-  set in `BridgeData.CommandRegistry` (parity-enforced).
+- The GUI owns `apps/p4sync_gui/**` and calls the bridge contract above; it
+  resolves the bridge path relative to the repo root and mirrors the command
+  set in `BridgeData.CommandRegistry` (parity-enforced, including `diag`). Its
+  Diagnostics page exposes the `p4diag` probe/profile workbench alongside the
+  device `sysinfo` / logs / config utilities.
 - Windows Credential Manager storage belongs in the GUI; the bridge accepts
   only env/local-only config (`P4SYNC_PORT`) and never reads credentials.
 - Board parity for the v1.6/v1.7 app baselines still needs a hardware run; no
