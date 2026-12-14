@@ -824,6 +824,9 @@
 /** Maximum bytes for a dialog result value (NUL-terminated). */
 #define P4_CONFIG_MODAL_MAX_DIALOG_RESULT_BYTES 64
 
+/** Maximum bytes for a per-frame-type statusline format (NUL-terminated). */
+#define P4_CONFIG_MODAL_MAX_STATUS_BYTES        64
+
 /** Default leader key (single character). */
 #define P4_CONFIG_MODAL_LEADER_KEY              ','
 

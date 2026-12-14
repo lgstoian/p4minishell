@@ -590,11 +590,22 @@ static int test_env_set_cb(const char *name, const char *value)
 
 void test_modal_init_reset(void)
 {
+    char status[P4_CONFIG_MODAL_MAX_STATUS_BYTES];
+
     modal_init(test_exec_label_cb, test_env_get_cb, test_env_set_cb, NULL);
     modal_reset();
     TEST_ASSERT_EQUAL_INT(0, modal_mode_count());
     TEST_ASSERT_EQUAL_INT(0, modal_cmd_count());
     TEST_ASSERT_EQUAL_INT(0, modal_macro_count());
+    TEST_ASSERT_FALSE(modal_status_render(status, sizeof(status)));
+
+    /* Per-mode statusline format is stored and rendered for the active type. */
+    modal_set_status_render_callback(MODAL_FRAME_INSERT, "INS");
+    TEST_ASSERT_TRUE(modal_mode_push("insert", MODAL_FRAME_INSERT, NULL));
+    TEST_ASSERT_TRUE(modal_status_render(status, sizeof(status)));
+    TEST_ASSERT_EQUAL_STRING("INS", status);
+    TEST_ASSERT_TRUE(modal_mode_pop());
+    modal_reset();
 }
 
 void test_modal_mode_push_pop(void)

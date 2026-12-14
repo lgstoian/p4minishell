@@ -565,7 +565,15 @@ bool shell_command_mstatus(int argc, char **argv)
     }
 
     if (shell_text_equals_ignore_case(argv[1], "render")) {
-        shell_transcript_appendf("mstatus/render: mode count=%d\n", modal_mode_count());
+        char status[P4_CONFIG_MODAL_MAX_STATUS_BYTES];
+
+        if (modal_status_render(status, sizeof(status))) {
+            shell_transcript_appendf("mstatus/render: mode count=%d status=%s\n",
+                                     modal_mode_count(), status);
+        } else {
+            shell_transcript_appendf("mstatus/render: mode count=%d\n",
+                                     modal_mode_count());
+        }
         batch_set_errorlevel(0); return true;
     }
 

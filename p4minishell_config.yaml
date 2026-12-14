@@ -982,6 +982,11 @@ modal:
     type: int
     description: "Maximum bytes for a dialog result value"
     range: "16..128"
+  max_status_bytes:
+    value: 64
+    type: int
+    description: "Maximum bytes for a per-frame-type statusline format (P4_CONFIG_MODAL_MAX_STATUS_BYTES)"
+    range: "16..128"
   leader_key:
     value: ","
     type: string

@@ -32,6 +32,7 @@ static modal_label_exec_fn s_exec_cb = NULL;
 static modal_env_get_fn s_env_get_cb = NULL;
 static modal_env_set_fn s_env_set_cb = NULL;
 static modal_status_render_fn s_status_cb = NULL;
+static char s_status_formats[MODAL_FRAME_TYPE_COUNT][P4_CONFIG_MODAL_MAX_STATUS_BYTES];
 static uint32_t s_chord_timeout = P4_CONFIG_MODAL_CHORD_TIMEOUT_MS;
 
 /* ========================================================================
@@ -238,6 +239,7 @@ void modal_reset(void)
         memset(s_guards, 0, MODAL_GUARD_KIND_COUNT * sizeof(s_guards[0]));
         memset(s_dialogs, 0, P4_CONFIG_MODAL_MAX_DIALOGS * sizeof(s_dialogs[0]));
         memset(s_macros, 0, P4_CONFIG_MODAL_MAX_MACROS * sizeof(s_macros[0]));
+        memset(s_status_formats, 0, sizeof(s_status_formats));
         s_last_result[0] = '\0';
     }
     s_frame_count = 0;
@@ -256,9 +258,41 @@ void modal_set_exec_callback(modal_label_exec_fn cb)
 
 void modal_set_status_render_callback(modal_frame_type_t type, const char *format)
 {
-    (void)type;
-    (void)format;
-    /* Status render callback stored for later use by verb layer. */
+    if ((int)type < 0 || type >= MODAL_FRAME_TYPE_COUNT || format == NULL) {
+        return;
+    }
+    snprintf(s_status_formats[type], sizeof(s_status_formats[type]), "%s",
+             format);
+}
+
+bool modal_status_render(char *buf, size_t buf_size)
+{
+    modal_frame_type_t type = MODAL_FRAME_NORMAL;
+
+    if (buf == NULL || buf_size == 0) {
+        return false;
+    }
+    buf[0] = '\0';
+    if (s_frame_count > 0) {
+        modal_frame_type_t top = s_frames[s_frame_count - 1].type;
+        if ((int)top >= 0 && top < MODAL_FRAME_TYPE_COUNT) {
+            type = top;
+        }
+    }
+    if (s_status_formats[type][0] == '\0') {
+        return false;
+    }
+    snprintf(buf, buf_size, "%s", s_status_formats[type]);
+    return true;
+}
+
+static void modal_status_notify(void)
+{
+    char buf[P4_CONFIG_MODAL_MAX_STATUS_BYTES];
+
+    if (s_status_cb != NULL && modal_status_render(buf, sizeof(buf))) {
+        s_status_cb(buf);
+    }
 }
 
 /* ========================================================================
@@ -280,6 +314,7 @@ bool modal_mode_push(const char *name, modal_frame_type_t type, const char *map_
     }
     f->used = true;
     s_frame_count++;
+    modal_status_notify();
     return true;
 }
 
@@ -298,6 +333,7 @@ bool modal_mode_pop(void)
 
     memset(f, 0, sizeof(*f));
     s_frame_count--;
+    modal_status_notify();
     return true;
 }
 

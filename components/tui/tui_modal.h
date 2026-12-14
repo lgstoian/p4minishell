@@ -74,8 +74,12 @@ void modal_reset(void);
 /** Set the label execution callback. */
 void modal_set_exec_callback(modal_label_exec_fn cb);
 
-/** Set the statusline render callback. */
+/** Set the statusline format for a frame type (fixed-capacity copy). */
 void modal_set_status_render_callback(modal_frame_type_t type, const char *format);
+
+/** Render the active frame type's statusline format into @p buf.
+ *  Returns false when @p buf is invalid or the type has no format set. */
+bool modal_status_render(char *buf, size_t buf_size);
 
 /* ========================================================================
  * MODE STACK
