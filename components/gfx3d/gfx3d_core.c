@@ -421,13 +421,16 @@ static int64_t screen_area(const gfx3d_vertex_t *v)
            (int64_t)(v[2].sx - v[0].sx) * (int64_t)(v[1].sy - v[0].sy);
 }
 
-/** Flat shade from the view-space face normal: returns the DOS ramp level. */
+/** Flat shade from the view-space face normal: returns the DOS ramp level.
+ *  The configured light direction is in world space, so rotate it into the
+ *  same view space as the face normal before taking the dot product. */
 static int face_shade(const gfx3d_ctx_t *ctx, const gfx3d_vertex_t *v)
 {
     gfx3d_vec3_t e1 = gfx3d_vec3_sub(v[1].view, v[0].view);
     gfx3d_vec3_t e2 = gfx3d_vec3_sub(v[2].view, v[0].view);
     gfx3d_vec3_t n = gfx3d_vec3_normalize(gfx3d_vec3_cross(e1, e2));
-    gfx3d_fixed diffuse = gfx3d_vec3_dot(n, ctx->light_dir);
+    gfx3d_vec3_t light_view = gfx3d_mat4_transform_vector(&ctx->view, ctx->light_dir);
+    gfx3d_fixed diffuse = gfx3d_vec3_dot(n, light_view);
     gfx3d_fixed lit;
     int level;
 

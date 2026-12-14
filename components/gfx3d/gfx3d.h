@@ -226,7 +226,7 @@ typedef struct {
     gfx3d_mat4_t   model;
     gfx3d_mat4_t   view;
     gfx3d_mat4_t   proj;
-    gfx3d_vec3_t   light_dir;  /**< Unit direction toward the light (view space). */
+    gfx3d_vec3_t   light_dir;  /**< Unit direction toward the light (world space). */
     gfx3d_fixed    ambient;    /**< 0..GFX3D_ONE. */
     int            fovy_deg;
     int            aspect_num;

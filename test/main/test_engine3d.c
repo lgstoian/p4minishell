@@ -216,6 +216,31 @@ void test_engine3d_depth_order(void)
     TEST_ASSERT_TRUE(far_draw < near_draw);
     TEST_ASSERT_EQUAL_UINT16(gfx_rgb_to_565(ansi_cga_color(12)),
                              s_px[16 * TEST_W + 16]);
+
+    /* The light direction is world space: rotate it into view space before
+     * shading the view-space face normal. With this camera (looking +z), a
+     * world -z light hits the +z_view face (shade 7); world +z leaves it at
+     * ambient-only shade 0. */
+    {
+        gfx3d_fixed tv[9] = {
+            gfx3d_from_int(-2), gfx3d_from_int(-2), 0,
+            gfx3d_from_int(2),  gfx3d_from_int(-2), 0,
+            0,                  gfx3d_from_int(2),  0,
+        };
+        uint16_t tf[3] = {0, 1, 2};
+
+        TEST_ASSERT_TRUE(gfx3d_mesh_create(&ctx, "shade", 12, 3, tv, 1, tf));
+        gfx3d_light(&ctx, gfx3d_vec3(0, 0, -gfx3d_from_int(1)), 0);
+        s_emit[0] = '\0';
+        s_emit_len = 0;
+        gfx3d_render(&ctx, &s_surface, gfx3d_mesh_find(&ctx, "shade"));
+        TEST_ASSERT_NOT_NULL(strstr(s_emit, "shade=7"));
+        gfx3d_light(&ctx, gfx3d_vec3(0, 0, gfx3d_from_int(1)), 0);
+        s_emit[0] = '\0';
+        s_emit_len = 0;
+        gfx3d_render(&ctx, &s_surface, gfx3d_mesh_find(&ctx, "shade"));
+        TEST_ASSERT_NOT_NULL(strstr(s_emit, "shade=0"));
+    }
     gfx3d_close(&ctx);
 }
 
