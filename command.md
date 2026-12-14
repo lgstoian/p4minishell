@@ -2,7 +2,7 @@
 
 Complete reference for all shell commands available in P4MiniShell.
 
-> **Applies to firmware v1.7.0** (ESP-IDF v5.5.6, ESP32-P4 + ESP32-C6). This is
+> **Applies to firmware v1.7.1** (ESP-IDF v5.5.6, ESP32-P4 + ESP32-C6). This is
 > the authoritative command reference; the on-device `help /all` mirrors it.
 > Current verified test baselines live in [`test/README.md`](test/README.md).
 > Hardware-free pre-gates (`tools/host_batch_run.py` for real `.bat` fixtures,

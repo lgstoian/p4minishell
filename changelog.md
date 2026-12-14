@@ -12,6 +12,20 @@ release. For the current feature set see [`readme.md`](readme.md), for the
 grouped history and future direction see [`roadmap.md`](roadmap.md), and for
 open bugs see [`bugs.md`](bugs.md).
 
+## [v1.7.1] - 2026-12-15
+
+### Fixed
+- **Cold power-on boot (V33).** `CONFIG_ESP_SYSTEM_GDBSTUB_RUNTIME=y` made a
+  cold power-on on the JC1060P470C end in the USB-Serial-JTAG console flood
+  instead of a normal boot (A/B on hardware: 0 console bytes with the stub,
+  normal boot without it, 20 MB of `OKOK` with it). The runtime GDB stub is no
+  longer enabled by default; the flash coredump stays on and `debug gdb on`
+  reports honestly when the stub is not compiled in. Verified by a cold
+  power-on after the fix.
+- **Harness robustness.** Serial writes are bounded (`write_timeout`), so a
+  held USB-Serial-JTAG endpoint can no longer hang the boot probe; a held
+  write is treated as the silent signal and hands over to the reset ritual.
+
 ## [v1.7.0] - 2026-12-14
 
 > **All tracks integrated; hardware session done, sign-off open.** Version

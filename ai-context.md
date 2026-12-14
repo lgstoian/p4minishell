@@ -101,7 +101,7 @@ ADR-15..17.
 | Field | Value |
 |-------|-------|
 | Name | P4MiniShell |
-| Version | **v1.7.0** (`p4minishell_config.h` version macros; config header/yaml are updated by the build owner, not the docs pass) |
+| Version | **v1.7.1** (`p4minishell_config.h` version macros; config header/yaml are updated by the build owner, not the docs pass) |
 | Type | Embedded shell + application framework (palmtop / PDA / writerdeck) |
 | Target | ESP32-P4 (host) + ESP32-C6 (co-processor over ESP-Hosted SDIO) |
 | Framework | ESP-IDF v5.5.6 |

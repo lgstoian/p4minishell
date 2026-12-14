@@ -5,7 +5,7 @@
 > `edit` feature, edge case, keyboard/serial cheat sheets, and a line-number
 > gutter guide. This file is the quick overview.
 
-> **Current source build (v1.7.0):** board-free release candidate, no hardware
+> **Current source build (v1.7.1):** board-free release candidate, no hardware
 > sign-off for this version. The editor was last hardware-verified on COM3 in
 > v1.4.3 (ESP-IDF v5.5.6). The editor is one of 13 modal surfaces on the shared runtime (the 12
 > ready-made `dialog`, `list`, `ask`, `browse`, `view`, `hexview`, `image`, `form`, `form-ex`,
