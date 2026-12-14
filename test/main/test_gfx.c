@@ -1124,6 +1124,7 @@ static void gfx_case_tilemap(void)
     gfx_surface_pixel(&sheet, 1, 2, 0x5678);
     gfx_surface_pixel(&sheet, 0, 3, 0x9ABC);
     gfx_surface_pixel(&sheet, 1, 3, 0xDEF0);
+    gfx_surface_pixel(&sheet, 2, 0, 0x2468);
 
     TEST_ASSERT_FALSE(gfx_tilemap_create(NULL, "x", &sheet, 2, 2, 2, 2, 0, false, 0));
     TEST_ASSERT_FALSE(gfx_tilemap_create(&map, "x", &sheet, 3, 2, 2, 2, 0, false, 0));
@@ -1158,6 +1159,20 @@ static void gfx_case_tilemap(void)
     TEST_ASSERT_EQUAL_UINT16(0x5678, gfx_surface_get(&dst, 1, 3));
     /* Hidden cell leaves the destination untouched. */
     TEST_ASSERT_EQUAL_UINT16(0x7777, gfx_surface_get(&dst, 2, 2));
+
+    /* Tile extraction indexes the SHEET's atlas width (4/2 = 2 columns), not
+     * the map's 1-column width: index 1 must read sheet cell (1,0). */
+    {
+        gfx_tilemap_t wide;
+
+        TEST_ASSERT_TRUE(gfx_tilemap_create(&wide, "wide", &sheet, 1, 1, 2, 2,
+                                            0, false, 0));
+        TEST_ASSERT_TRUE(gfx_tilemap_set(&wide, 0, 0, 1, 0));
+        gfx_surface_clear(&dst, 0x0000);
+        gfx_tilemap_draw(&wide, &dst, 0, 0);
+        TEST_ASSERT_EQUAL_UINT16(0x2468, gfx_surface_get(&dst, 0, 0));
+        gfx_tilemap_free(&wide);
+    }
 
     /* Layer order: a later array entry with higher z paints over the first. */
     TEST_ASSERT_TRUE(gfx_surface_alloc(&top, 2, 2));

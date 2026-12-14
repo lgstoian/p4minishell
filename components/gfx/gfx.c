@@ -1543,9 +1543,13 @@ void gfx_tilemap_draw(const gfx_tilemap_t *map, gfx_surface_t *dst, int x, int y
 {
     gfx_surface_t cell = {0};
     gfx_surface_t rot = {0};
+    int sheet_cols;
 
     if (map == NULL || map->cells == NULL || map->sheet == NULL ||
         map->sheet->px == NULL || dst == NULL || dst->px == NULL) return;
+    if (map->cell_w < 1) return;
+    sheet_cols = map->sheet->w / map->cell_w;
+    if (sheet_cols < 1) sheet_cols = 1;
     if (!gfx_surface_alloc(&cell, map->cell_w, map->cell_h)) return;
     for (int row = 0; row < map->rows; row++) {
         for (int col = 0; col < map->cols; col++) {
@@ -1555,10 +1559,11 @@ void gfx_tilemap_draw(const gfx_tilemap_t *map, gfx_surface_t *dst, int x, int y
             const gfx_surface_t *stamp = &cell;
 
             if (flags & GFX_TILE_HIDDEN) continue;
-            /* Extract the sheet cell through the ONE atlas blit core. */
+            /* Extract the sheet cell through the ONE atlas blit core. The
+             * atlas width is the SHEET's column count, not the map's. */
             gfx_surface_clear(&cell, map->transparent);
             gfx_surface_blit_atlas(&cell, map->sheet, map->cell_w, map->cell_h,
-                                   map->cols, (int)(packed & 0xFFFFu),
+                                   sheet_cols, (int)(packed & 0xFFFFu),
                                    0, 0, map->use_transparent,
                                    map->transparent);
             if (flags & (GFX_TILE_FLIP_X | GFX_TILE_FLIP_Y)) {
