@@ -426,6 +426,13 @@ GATES: Tuple[Gate, ...] = (
          "cull, depth sort, one gfx_surface raster path, one DOS palette"),
     Gate("engine3d_canary", "3D engine guard canary",
          ("host_engine3d_gate.py", "--self-test"), "selftest"),
+    # v1.7.3 diagnostics: p4diag package contract + component coverage registry.
+    Gate("diag", "p4diag diagnostics contract",
+         ("host_diag_gate.py", "--check"), "host",
+         "p4diag self-test canaries, new-file compile, suite discovery and "
+         "injected mock-device roundtrip; no serial port"),
+    Gate("diag_canary", "p4diag contract gate canary",
+         ("host_diag_gate.py", "--self-test"), "selftest"),
     # Host-only LUFA adaptation: verbatim named constants + the canonical boot
     # descriptor IDEA re-expressed as our own pure helper. The gcc-built check
     # compiles the shipped decoder, so real generated descriptors are decoded
