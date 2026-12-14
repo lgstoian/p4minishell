@@ -1761,14 +1761,16 @@ void tui_draw_table_ex(int x, int y, int ncols, const int *widths, int nrows,
     for (r = 0; r < nrows; r++) {
         int row = y + 1 + r * 2;
         int sep_row = row + 1;
+        int data_row_no = header ? r : r + 1;
 
         if (row > s_rows) break;
         /* Cursor row renders bright-white bold content; selected rows
          * render bold. Borders keep base colors so the grid stays
          * readable. (Per-span LVGL backgrounds don't exist, so a true
          * inverse bar isn't expressible — see command.md.) */
-        bool is_cursor = (cursor_data_row >= 1 && r == cursor_data_row);
-        bool is_sel = (r >= 1 && r <= 32 && (sel_mask & (1u << (r - 1))) != 0u);
+        bool is_cursor = (cursor_data_row >= 1 && data_row_no == cursor_data_row);
+        bool is_sel = (data_row_no >= 1 && data_row_no <= 32 &&
+                       (sel_mask & (1u << (data_row_no - 1))) != 0u);
         uint8_t rfg = is_cursor ? 15 : fg;
         uint8_t rbg = bg;
         bool rbold = is_sel || is_cursor;
