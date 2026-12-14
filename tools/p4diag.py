@@ -69,6 +69,13 @@ def _print_profile(report, as_json: bool) -> None:
 
 
 def main(argv=None) -> int:
+    # Details may contain box-drawing/UTF-8 glyphs (TUI mirror checks): never
+    # crash printing them on a cp1252 Windows console.
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001 - older/captured streams have no reconfigure
+        pass
     ap = argparse.ArgumentParser(description="P4MiniShell board diagnostics")
     ap.add_argument("--port", help="serial port (default: harness resolution)")
     ap.add_argument("--probe", help="run one probe (%s)" %
