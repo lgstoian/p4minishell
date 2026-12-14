@@ -755,31 +755,26 @@ check needs `P4_WIFI_LIVE=1` and a live network.
 - **Severity:** MEDIUM (visual; the board stays usable over serial)
 - **Found on:** 2026-12-14, reported by the project owner right after the
   V24 plug-in boot recovery: "com3 still has a black screen".
-- **What is known:** the console answers and commands run (the SD payload
-  push completed over COM3 in the same state), so the application is alive -
-  this is a display-path state, not a boot failure. Candidates, in order:
-  a TUI alternate-screen left on by an earlier session; `screen off` /
-  brightness 0 persisted; or a panel init failure on this boot.
-- **2026-12-14 power-on evidence (rules out the host):** the board does not
-  start on a cold power-on **even from a plain USB charger** (no PC, no USB
-  data), screen black. On the PC the USB-Serial-JTAG enumerates (COM3
-  appears) but the console is silent and writes can time out; a driven
-  esptool reset then boots the app and the console answers. So the failure
-  is board-side boot-on-power, not the V24 host line state.
+- **Root cause (2026-12-15, A/B on hardware):** `CONFIG_ESP_SYSTEM_GDBSTUB_RUNTIME=y`
+  (added to `sdkconfig.defaults` in the v1.7.0 line) makes a cold power-on end
+  in the USB-Serial-JTAG console flood instead of a normal boot. The A/B:
+  the released v1.7.0 image (stub ON) produced **0 console bytes** across a
+  power cycle repeatedly; the same HEAD built with the stub OFF booted
+  normally (2648 bytes, bootloader + app); the same HEAD with the stub ON
+  again produced **20 MB of `OKOK...`** (the V12 flood) right after the
+  bootloader loaded the app. A driven esptool reset always recovered, which
+  is why the board looked "dead on power only". The exact internal mechanism
+  (panic-handler path vs stub init) is not yet pinned - the observable
+  behaviour is.
+- **Fix (landed):** `CONFIG_ESP_SYSTEM_GDBSTUB_RUNTIME` removed from
+  `sdkconfig.defaults`; the flash coredump stays enabled and `debug gdb on`
+  reports honestly when the stub is not compiled in. Re-enable temporarily
+  only while debugging a panic.
 - **2026-12-14 firmware-side experiment (eFuse / console config):** the P4's
-  USB/download eFuses are all at their defaults (`DIS_FORCE_DOWNLOAD=False`,
-  no `DIS_USB_JTAG` / `DIS_USB_SERIAL_JTAG_DOWNLOAD_MODE` / `DIS_DOWNLOAD_MODE`
-  burned) and the firmware uses the standard
-  `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y` / `CONFIG_USJ_ENABLE_USB_SERIAL_JTAG=y`
-  console. Neither can change the power-on hold: the peripheral/auto-reset
-  state is established before any firmware runs, and the only eFuse levers
-  are irreversible and would disable the USB flashing path. Conclusion: the
-  fix is board-side hardware (auto-reset circuit / EN-BOOT line defaults),
-  plus the host-side auto-boot already shipped in v1.7.0.
-- **Not yet done:** a serial capture at the moment of power-on on the bench
-  (with the board connected), EN/strapping and power-rail checks, and a BMPX
-  screenshot after a driven boot to see whether the panel is actually black
-  or only the backlight is off.
+  USB/download eFuses are all at their defaults and the console config is
+  the standard USB-Serial-JTAG one - neither was the cause.
+- **Verification pending:** one cold power-on after the fix (flashed
+  2026-12-15; the user's next natural unplug/replug confirms it).
 - **Owner's decision (2026-12-14):** the panel repair ships in **v1.7.1**;
   v1.7.0 is wrapped without it.
 
