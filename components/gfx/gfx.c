@@ -1824,7 +1824,7 @@ bool gfx_layer_dirty_rect(const gfx_layer_t *layer,
 
 void gfx_layer_present(gfx_surface_t *dst, gfx_layer_t *layer)
 {
-    gfx_surface_t view;
+    gfx_surface_t view = {0};
 
     if (dst == NULL || dst->px == NULL || layer == NULL) return;
     if (!layer->visible || !layer->dirty || layer->alpha == 0 ||
