@@ -180,7 +180,14 @@ def boot_probe_state(port, seconds=2.0):
     ser = open_port(port, 115200, timeout=0.2)
     try:
         ser.reset_input_buffer()
-        ser.write(b"\r\n")
+        try:
+            ser.write(b"\r\n")
+        except Exception:  # noqa: BLE001 - a held peripheral times out writes
+            # The chip is held dead: the USB-Serial-JTAG endpoint accepts the
+            # open but times out every write (bugs.md V12/V24). That is the
+            # strongest "silent" signal there is - let the caller run the
+            # reset ritual instead of crashing here.
+            return "silent"
         buf = b""
         end = time.time() + seconds
         while time.time() < end:
