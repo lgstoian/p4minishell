@@ -33,6 +33,10 @@ static const modal_surface_t *s_active_surface = NULL;
 static void *s_active_ctx = NULL;
 static EventGroupHandle_t s_active_eg = NULL;
 static SemaphoreHandle_t s_modal_mutex = NULL;
+/* Handlers run after releasing s_modal_mutex (so a surface callback may take
+ * the LVGL port lock without inverting the lock order). The session loop waits
+ * for this count to drain before tearing the surface down. */
+static int s_dispatch_inflight = 0;
 
 /* The one app-switcher view, installed by main at boot. modal never includes
  * a tui header: the registration seam keeps the leaf modules unlinked at
@@ -106,6 +110,23 @@ static void modal_runtime_clear_active(void)
     }
 }
 
+/** Wait until every handler that snapshotted the active surface has returned. */
+static void modal_runtime_drain_dispatch(void)
+{
+    for (;;) {
+        bool idle = false;
+
+        if (modal_runtime_lock()) {
+            idle = (s_dispatch_inflight == 0);
+            modal_runtime_unlock();
+        }
+        if (idle) {
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+}
+
 bool modal_runtime_signal(EventBits_t bits)
 {
     bool signalled = false;
@@ -123,6 +144,8 @@ bool modal_runtime_signal(EventBits_t bits)
 
 bool modal_runtime_handle_usb_key(uint8_t key_code, uint8_t modifiers, char ascii)
 {
+    const modal_surface_t *surface = NULL;
+    void *ctx = NULL;
     bool consumed = false;
     bool switch_app = false;
 
@@ -138,10 +161,22 @@ bool modal_runtime_handle_usb_key(uint8_t key_code, uint8_t modifiers, char asci
         if (modal_alt_tab(key_code, modifiers)) {
             switch_app = true;
         } else if (s_active_surface->handle_usb_key != NULL) {
-            consumed = s_active_surface->handle_usb_key(s_active_ctx, key_code, modifiers, ascii);
+            surface = s_active_surface;
+            ctx = s_active_ctx;
+            s_dispatch_inflight++;
         }
     }
     modal_runtime_unlock();
+    if (surface != NULL) {
+        /* Callbacks may take the LVGL port lock: never hold the modal mutex
+         * across them (the LVGL task takes this mutex while holding the port
+         * lock, so that would be an ABBA inversion). */
+        consumed = surface->handle_usb_key(ctx, key_code, modifiers, ascii);
+        if (modal_runtime_lock()) {
+            if (s_dispatch_inflight > 0) s_dispatch_inflight--;
+            modal_runtime_unlock();
+        }
+    }
     if (switch_app) {
         return modal_session_cycle(1);
     }
@@ -150,14 +185,26 @@ bool modal_runtime_handle_usb_key(uint8_t key_code, uint8_t modifiers, char asci
 
 bool modal_runtime_handle_serial_line(const char *line)
 {
+    const modal_surface_t *surface = NULL;
+    void *ctx = NULL;
     bool consumed = false;
+
     if (!modal_runtime_lock()) {
         return false;
     }
     if (s_active_surface != NULL && s_active_surface->handle_serial_line != NULL) {
-        consumed = s_active_surface->handle_serial_line(s_active_ctx, line);
+        surface = s_active_surface;
+        ctx = s_active_ctx;
+        s_dispatch_inflight++;
     }
     modal_runtime_unlock();
+    if (surface != NULL) {
+        consumed = surface->handle_serial_line(ctx, line);
+        if (modal_runtime_lock()) {
+            if (s_dispatch_inflight > 0) s_dispatch_inflight--;
+            modal_runtime_unlock();
+        }
+    }
     return consumed;
 }
 
@@ -271,6 +318,7 @@ esp_err_t modal_surface_run(const modal_surface_t *surface, void *ctx, int *erro
 
     if (!opened) {
         modal_runtime_clear_active();
+        modal_runtime_drain_dispatch();
         vEventGroupDelete(event_group);
         heap_caps_free(eg_buf);
         if (errorlevel != NULL) {
@@ -315,6 +363,7 @@ esp_err_t modal_surface_run(const modal_surface_t *surface, void *ctx, int *erro
     }
 
     modal_runtime_clear_active();
+    modal_runtime_drain_dispatch();
 
     /* Ask the surface to tear down its LVGL view and wait for confirmation. */
     if (surface->close != NULL) {
