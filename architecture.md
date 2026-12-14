@@ -7,7 +7,7 @@ every detail. This file is deliberately **views, not details**: it never
 restates a module's feature list, a C prototype, a command's syntax, or a
 config value. Those live in the docs named below.
 
-- **Version:** v1.7.1 · **Status:** board-free release candidate (no hardware
+- **Version:** v1.7.2 · **Status:** board-free release candidate (no hardware
   sign-off for this version; the host gates are pre-flight only). This is an
   **additive expansion**: no existing feature was removed or replaced.
 

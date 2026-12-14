@@ -12,6 +12,37 @@ release. For the current feature set see [`readme.md`](readme.md), for the
 grouped history and future direction see [`roadmap.md`](roadmap.md), and for
 open bugs see [`bugs.md`](bugs.md).
 
+## [v1.7.2] - 2026-12-14
+
+> **Complete bug-fix release.** Every entry in [`bugs.md`](bugs.md) is now in a
+> closed state; nothing is left open.
+
+### Fixed
+- **Empty PIM store answered with text, not a frame (V4).** `pim get db` /
+  `pim get alarms` returned before the transfer when the store was empty, so
+  the host's pull never received a PIMX frame and `full-image` reported a
+  sync failure. The empty store now streams an empty PIMX frame (header +
+  CRC), the host accepts size 0, and a `full-image` board baseline runs CLEAN.
+- **P4Sync status parsing of prompt-glued lines.** `sync.proto` is legally
+  printed on the prompt's line (`PS /sdcard> sync.proto: ...`); the parser now
+  strips glued prompt prefixes like every other console parser, so the
+  handshake no longer reports `device=None`.
+- **P4Sync parity canary** bumps the live patch digit instead of a fixed
+  literal, so it cannot silently stop tampering at the next version bump.
+
+### Closed after verification (no code change)
+- V1 screenshot determinism (rebaseline + two passes), V2 MOOD timing
+  (three clean full sweeps), V3 app transcript baselines (20/20),
+  V4 gallery + live Wikipedia + `full-image` baseline, V5 USB MSC attach
+  (confirmed with a physical stick), V6 stale-surface quirk (not
+  reproducible in a targeted run), V7 live TLS (environment), V8 editor
+  rebuild (hardware-verified), V9 QuickJS heap corruption, V14 CALC drive,
+  V24 plug-in boot (resolved via V33), V33 cold power-on (fixed in v1.7.1).
+
+### Changed
+- Board orientation is a per-board setting: COM3 is configured portrait
+  (`ROTATE=90`) and COM6 landscape (`ROTATE=90`) for their panels.
+
 ## [v1.7.1] - 2026-12-14
 
 ### Fixed

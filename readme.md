@@ -183,9 +183,9 @@ background jobs, and a C app ABI included.
 
 ---
 
-## Current state (v1.7.1)
+## Current state (v1.7.2)
 
-v1.7.1 is frozen on **ESP-IDF v5.5.6**. A hardware session on 2026-12-10 ran
+v1.7.2 is frozen on **ESP-IDF v5.5.6**. A hardware session on 2026-12-10 ran
 both boards (COM3 JC1060P470C, COM6 M5Stack Tab5): the on-board Unity suite is
 green (**862 tests, 0 failures, 2 ignored** on each board), the Wi-Fi, captive
 portal and chat fixes were verified, and bidirectional board-to-board chat
