@@ -275,6 +275,22 @@ void test_header_notify_queue_clear_and_blank(void)
     header_notify_queue_clear(&q);
     TEST_ASSERT_TRUE(header_notify_queue_empty(&q));
     TEST_ASSERT_EQUAL_INT(0, header_notify_queue_count(&q));
+
+    /* Notification styling: plain text passes through, literal '#' is escaped
+     * both outside and inside a bold run, and truncation stays terminated. */
+    {
+        char out[64];
+        char small[6];
+
+        header_status_format_notification("plain", out, sizeof(out));
+        TEST_ASSERT_EQUAL_STRING("plain", out);
+        header_status_format_notification("#x", out, sizeof(out));
+        TEST_ASSERT_EQUAL_STRING("##x", out);
+        header_status_format_notification("**A#B**", out, sizeof(out));
+        TEST_ASSERT_EQUAL_STRING("#FFFFFFA##B#", out);
+        header_status_format_notification("abcdef", small, sizeof(small));
+        TEST_ASSERT_EQUAL_STRING("abcde", small);
+    }
 }
 
 /* ---- Adaptive refresh policy (header_refresh.c) ---- */

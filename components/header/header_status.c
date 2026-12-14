@@ -12,6 +12,7 @@
 
 #include "header_status.h"
 #include "p4minishell_config.h"
+#include <string.h>
 
 const char *header_status_glyph(header_status_kind_t kind)
 {
@@ -122,4 +123,50 @@ header_tone_t header_status_battery_tone(int percent, bool adc_ready)
         return HEADER_TONE_WARN;
     }
     return HEADER_TONE_OK;
+}
+
+void header_status_format_notification(const char *in, char *out, size_t out_size)
+{
+    size_t o = 0;
+
+    if (in == NULL || out == NULL || out_size == 0) {
+        return;
+    }
+    while (*in != '\0' && o + 1 < out_size) {
+        if (in[0] == '*' && in[1] == '*' && in[2] != '\0' && in[2] != ' ') {
+            const char *close = strstr(in + 2, "**");
+            if (close != NULL && close > in + 2 && close[-1] != ' ') {
+                static const char open[] = "#FFFFFF";
+                size_t inner = (size_t)(close - (in + 2));
+                size_t need = (sizeof(open) - 1) + inner * 2u + 1u;
+                if (o + need + 1u >= out_size) {
+                    break;
+                }
+                memcpy(out + o, open, sizeof(open) - 1);
+                o += sizeof(open) - 1;
+                for (const char *p = in + 2; p < close; p++) {
+                    if (*p == '#') {
+                        out[o++] = '#';
+                        out[o++] = '#';
+                    } else {
+                        out[o++] = *p;
+                    }
+                }
+                out[o++] = '#';
+                in = close + 2;
+                continue;
+            }
+        }
+        if (*in == '#') {
+            if (o + 2 >= out_size) {
+                break;
+            }
+            out[o++] = '#';
+            out[o++] = '#';
+            in++;
+            continue;
+        }
+        out[o++] = *in++;
+    }
+    out[o < out_size ? o : out_size - 1] = '\0';
 }

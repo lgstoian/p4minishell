@@ -22,6 +22,7 @@
 #define P4MINISHELL_HEADER_STATUS_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "header.h"
@@ -64,6 +65,11 @@ header_tone_t header_status_cpu_tone(int cpu_percent);
 
 /** Battery tone: > low = green, low = amber, crit = red, no ADC = muted. */
 header_tone_t header_status_battery_tone(int percent, bool adc_ready);
+
+/** Convert the `**bold**` subset to LVGL recolor spans and escape literal
+ *  `#` control characters everywhere (inside and outside bold runs). Output
+ *  needs up to ~2x input bytes; callers size accordingly. */
+void header_status_format_notification(const char *in, char *out, size_t out_size);
 
 #ifdef __cplusplus
 }

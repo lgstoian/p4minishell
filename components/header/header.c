@@ -580,51 +580,6 @@ void header_register_status_action(header_status_action_cb_t cb)
     s_status_action_cb = cb;
 }
 
-/* ---- Notification **bold** subset -> LVGL recolor ----
- * Converts `**text**` (non-space adjacent) to bright-white recolor spans.
- * Also escapes literal `#` (recolor control char) so notifications
- * containing it render instead of swallowing text. Output needs ~2x input;
- * callers size accordingly. Plain text passes through byte-identical. */
-static void header_notification_style(const char *in, char *out, size_t out_size)
-{
-    size_t o = 0;
-
-    if (in == NULL || out == NULL || out_size == 0) {
-        return;
-    }
-    while (*in != '\0' && o + 1 < out_size) {
-        if (in[0] == '*' && in[1] == '*' && in[2] != '\0' && in[2] != ' ') {
-            const char *close = strstr(in + 2, "**");
-            if (close != NULL && close > in + 2 && close[-1] != ' ') {
-                static const char open[] = "#FFFFFF";
-                size_t inner = (size_t)(close - (in + 2));
-                size_t need = sizeof(open) - 1 + inner + 1;
-                if (o + need + 1 >= out_size) {
-                    break;
-                }
-                memcpy(out + o, open, sizeof(open) - 1);
-                o += sizeof(open) - 1;
-                memcpy(out + o, in + 2, inner);
-                o += inner;
-                out[o++] = '#';
-                in = close + 2;
-                continue;
-            }
-        }
-        if (*in == '#') {
-            if (o + 2 >= out_size) {
-                break;
-            }
-            out[o++] = '#';
-            out[o++] = '#';
-            in++;
-            continue;
-        }
-        out[o++] = *in++;
-    }
-    out[o < out_size ? o : out_size - 1] = '\0';
-}
-
 /* ---- Format free heap for display (level-aware) ---- */
 static void header_format_mem(header_level_t level, char *buf, size_t buf_size)
 {
@@ -1058,8 +1013,8 @@ static void header_render(void)
     if (s_header_state.notification_active && s_header_state.notification[0] != '\0') {
         char *styled = malloc(HEADER_NOTIFICATION_BYTES * 2);
         if (styled != NULL) {
-            header_notification_style(s_header_state.notification,
-                                      styled, HEADER_NOTIFICATION_BYTES * 2);
+            header_status_format_notification(s_header_state.notification,
+                                              styled, HEADER_NOTIFICATION_BYTES * 2);
             lv_label_set_text(s_notification_label, styled);
             free(styled);
         } else {
