@@ -117,7 +117,13 @@ void *tui_page_shot_capture(void)
     shot->link_offset = page_shot_link_offset(cell_bytes);
     shot->total_bytes = (uint32_t)total;   /* bounded by the TUI grid */
     memset(shot->address, 0, sizeof(shot->address));
-    snprintf(shot->address, sizeof(shot->address), "%s", view.address);
+    {
+        size_t addr_len = strnlen(view.address, view.address_size);
+        if (addr_len >= sizeof(shot->address)) {
+            addr_len = sizeof(shot->address) - 1;
+        }
+        memcpy(shot->address, view.address, addr_len);
+    }
 
     memcpy(shot + 1, view.cells, cell_bytes);
     if (link_count > 0) {
@@ -182,7 +188,14 @@ bool tui_page_shot_restore(const void *blob)
                (size_t)count * sizeof(tui_link_t));
     }
     *view.link_count = count;
-    snprintf(view.address, view.address_size, "%s", shot->address);
+    {
+        size_t addr_len = strnlen(shot->address, sizeof(shot->address));
+        if (addr_len >= view.address_size) {
+            addr_len = view.address_size - 1;
+        }
+        memcpy(view.address, shot->address, addr_len);
+        view.address[addr_len] = '\0';
+    }
     return true;
 }
 

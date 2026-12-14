@@ -318,6 +318,21 @@ void test_tui_page_shot_bounds(void)
 
     /* The repaired header is accepted again. */
     TEST_ASSERT_TRUE(tui_page_shot_restore(blob));
+
+    /* An unterminated address field from a corrupt blob is bounded and
+     * NUL-terminated on restore instead of reading past the field. */
+    memset(hdr->address, 'Z', sizeof(hdr->address));
+    TEST_ASSERT_TRUE(tui_page_shot_restore(blob));
+    {
+        void *again = tui_page_shot_capture();
+        tui_page_shot_t *again_hdr = (tui_page_shot_t *)again;
+
+        TEST_ASSERT_NOT_NULL(again);
+        TEST_ASSERT_EQUAL_INT('Z', again_hdr->address[0]);
+        TEST_ASSERT_EQUAL_INT('Z', again_hdr->address[sizeof(again_hdr->address) - 2]);
+        TEST_ASSERT_EQUAL_INT('\0', again_hdr->address[sizeof(again_hdr->address) - 1]);
+        tui_page_shot_release(again);
+    }
     tui_page_shot_release(blob);
 }
 
