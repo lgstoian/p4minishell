@@ -771,7 +771,8 @@ static void header_measure_sides(int status_w[HEADER_LEVEL_COUNT],
                 w += HEADER_BAT_BAR_W + HEADER_SYS_GAP;
             }
         }
-        w += header_text_width("100%", font);
+        /* Charging renders "+100%" (one glyph wider than the plain value). */
+        w += header_text_width("+100%", font);
         if (!glyph && level == HEADER_LEVEL_FULL) {
             char up[24];
             header_format_uptime(up, sizeof(up));
