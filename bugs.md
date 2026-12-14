@@ -766,6 +766,16 @@ check needs `P4_WIFI_LIVE=1` and a live network.
   appears) but the console is silent and writes can time out; a driven
   esptool reset then boots the app and the console answers. So the failure
   is board-side boot-on-power, not the V24 host line state.
+- **2026-12-14 firmware-side experiment (eFuse / console config):** the P4's
+  USB/download eFuses are all at their defaults (`DIS_FORCE_DOWNLOAD=False`,
+  no `DIS_USB_JTAG` / `DIS_USB_SERIAL_JTAG_DOWNLOAD_MODE` / `DIS_DOWNLOAD_MODE`
+  burned) and the firmware uses the standard
+  `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y` / `CONFIG_USJ_ENABLE_USB_SERIAL_JTAG=y`
+  console. Neither can change the power-on hold: the peripheral/auto-reset
+  state is established before any firmware runs, and the only eFuse levers
+  are irreversible and would disable the USB flashing path. Conclusion: the
+  fix is board-side hardware (auto-reset circuit / EN-BOOT line defaults),
+  plus the host-side auto-boot already shipped in v1.7.0.
 - **Not yet done:** a serial capture at the moment of power-on on the bench
   (with the board connected), EN/strapping and power-rail checks, and a BMPX
   screenshot after a driven boot to see whether the panel is actually black
