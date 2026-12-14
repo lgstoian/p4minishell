@@ -366,6 +366,7 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V21 | `httpget` printed nothing on an HTTP error status (e.g. 401) - only ERRORLEVEL changed | FIXED - status/error is printed |
 | V22 | Chat was one-way by construction: the peer board never ran a chat service (`chat send`/`poll` always `ESP_ERR_INVALID_STATE`) and the host could not learn the peer's IP, so it could not reply either | FIXED - bidirectional chat verified on hardware (9/9 checks) |
 | V24 | COM3 does not boot on USB plug-in: the chip is held until a host-side DTR/RTS reset ritual runs (ROM USB-Serial/JTAG reset logic reacting to host line states; no firmware fix is possible) | OPEN - host-side auto-boot landed (`ensure_booted`); plug-in actor experiment pending |
+| V33 | COM3 shows a **black panel** after the plug-in boot while the console answers and commands run | OPEN - needs triage; owner scoped the repair to **v1.7.1** |
 | V25 | The browser app's confirm-close deadlocked the input task: `modal_runtime_signal` re-took the NON-recursive dispatch mutex from inside `handle_serial_line`/`handle_usb_key` - the board answered nothing until a hard reset | FIXED - the app signals the session event group directly (the `surf_request_close` pattern), both boards verified |
 | V26 | Saving a large wrap-ON document while the chunked rebuild pass was still running panicked: `assert failed: stbtt_FindGlyphIndex stb_truetype_htcw.h:1780` inside the pass (COM6 tiny_ttf font, 2/2 repro) | FIXED - worker SD access (save/save-as/reload/open/spell/autosave) is held while a pass runs and raised at the pass's settle points; 3/3 no-panic on COM6 |
 | V27 | `camera init` on Tab5 panicked - stack protection fault in `isp_task` (the prebuilt esp_video 1.1.2 hard-codes a 4 KB ISP task stack; no Kconfig knob) | FIXED - 8 KB via the managed-component patch pattern; init completes. `camera snap` now fails honestly (vendor AWB CCM out of range) - camera stays experimental |
@@ -703,7 +704,6 @@ still fails only the H1 check - its 80x25 dump does not contain the H1 row
 check needs `P4_WIFI_LIVE=1` and a live network.
 
 ### V24. COM3 does not boot when the USB cable is plugged in
-
 - **Severity:** HIGH for the bench and the end-user first-run experience: the
   board looks dead after plug-in until a host-side reset ritual runs.
 - **Found on:** 2026-12-10, reported by the project owner on COM3
@@ -749,6 +749,22 @@ check needs `P4_WIFI_LIVE=1` and a live network.
 - **End-user note for the release:** on Windows the first port open may be
   required to boot a freshly plugged board; P4Sync does it automatically on
   connect.
+
+### V33. COM3 black panel after the plug-in boot - **OPEN (v1.7.1)**
+
+- **Severity:** MEDIUM (visual; the board stays usable over serial)
+- **Found on:** 2026-12-14, reported by the project owner right after the
+  V24 plug-in boot recovery: "com3 still has a black screen".
+- **What is known:** the console answers and commands run (the SD payload
+  push completed over COM3 in the same state), so the application is alive -
+  this is a display-path state, not a boot failure. Candidates, in order:
+  a TUI alternate-screen left on by an earlier session; `screen off` /
+  brightness 0 persisted; or a panel init failure on this boot.
+- **Not yet done:** a BMPX screenshot of COM3 plus `screen`/`brightness`
+  inspection once the port is free (deliberately not run while the SD push
+  owned it).
+- **Owner's decision (2026-12-14):** the panel repair ships in **v1.7.1**;
+  v1.7.0 is wrapped without it.
 
 ### V12 addendum (COM3 boot behaviour, 2026-12-10)
 

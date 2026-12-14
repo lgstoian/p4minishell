@@ -14,6 +14,16 @@ See [`readme.md`](readme.md) for the feature tour and
 
 ## Deferred (after v1.7.0)
 
+### v1.7.1 - panel repair + open triages
+
+- **COM3 black panel after the plug-in boot** ([`bugs.md`](bugs.md) V33): the
+  owner scoped this repair to v1.7.1. Needs a BMPX screenshot + screen/
+  brightness inspection first; candidates are a leftover TUI altscreen, a
+  persisted screen-off state, or a panel init failure.
+- **Plug-in actor experiment** ([`bugs.md`](bugs.md) V24): determine whether
+  the Windows driver or an auto-opening process asserts DTR/RTS at
+  enumeration; the host-side auto-boot already covers the user-facing case.
+
 ### Open hardware verification (v1.7.0)
 
 The 2026-12-10 session closed the Wi-Fi/portal/chat defects (V15-V22) and made

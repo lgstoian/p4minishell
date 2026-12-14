@@ -12,7 +12,7 @@ release. For the current feature set see [`readme.md`](readme.md), for the
 grouped history and future direction see [`roadmap.md`](roadmap.md), and for
 open bugs see [`bugs.md`](bugs.md).
 
-## [v1.7.0] - 2026-11-28 (release candidate)
+## [v1.7.0] - 2026-12-14
 
 > **All tracks integrated; hardware session done, sign-off open.** Version
 > frozen at v1.7.0 with ESP-IDF v5.5.6. Browser transport honesty, PIM
