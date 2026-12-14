@@ -384,6 +384,18 @@ static bool gfx_present_attach(void)
     if (w == 0 || h == 0) {
         return false;
     }
+    /* The direct VSYNC staging path writes the LOGICAL dirty rectangle
+     * straight into the NATIVE DSI framebuffer with a stride of
+     * w*2. That is only true for an unrotated display: under rotation
+     * 90/180/270 the logical resolution/coordinates are swapped relative to
+     * the scanned framebuffer, so the staged rows smeared garbage streaks
+     * across the panel and left trails (the bounce ghosting seen on the
+     * portrait COM3 and landscape COM6 boards after ROTATE=90). Leave
+     * rotated displays on LVGL's own rotated flush path; the invalidation
+     * fallback in `gfx show` handles the dirty rectangle correctly. */
+    if (lv_display_get_rotation(disp) != LV_DISPLAY_ROTATION_0) {
+        return false;
+    }
     s_present_fb = (uint8_t *)fb;
     s_present_fb_stride = w * 2u;  /* RGB565 on both reference boards */
     s_present_fb_w = (int)w;
