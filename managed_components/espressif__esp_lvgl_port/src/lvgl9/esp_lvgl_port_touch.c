@@ -87,6 +87,17 @@ err:
     return indev;
 }
 
+esp_lcd_touch_handle_t lvgl_port_get_touch_handle(lv_indev_t *touch)
+{
+    lvgl_port_touch_ctx_t *touch_ctx;
+
+    if (touch == NULL) {
+        return NULL;
+    }
+    touch_ctx = (lvgl_port_touch_ctx_t *)lv_indev_get_driver_data(touch);
+    return (touch_ctx != NULL) ? touch_ctx->handle : NULL;
+}
+
 esp_err_t lvgl_port_remove_touch(lv_indev_t *touch)
 {
     assert(touch);

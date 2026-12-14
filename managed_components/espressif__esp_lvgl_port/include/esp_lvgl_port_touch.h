@@ -51,6 +51,15 @@ typedef struct {
 lv_indev_t *lvgl_port_add_touch(const lvgl_port_touch_cfg_t *touch_cfg);
 
 /**
+ * @brief Get the LCD touch handle owned by an LVGL touch input device.
+ *
+ * @param touch Input device returned by lvgl_port_add_touch()
+ * @return The esp_lcd_touch_handle_t, or NULL when @p touch is not a touch
+ *         device / has no handle.
+ */
+esp_lcd_touch_handle_t lvgl_port_get_touch_handle(lv_indev_t *touch);
+
+/**
  * @brief Remove selected LCD touch from input devices
  *
  * @note Free all memory used for this display.

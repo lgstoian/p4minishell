@@ -23,6 +23,7 @@
 #include "board_bsp.h"
 #include "p4minishell_config.h"
 #include "esp_lcd_touch.h"
+#include "esp_lvgl_port.h"
 #include "hal/axi_icm_ll.h"
 #include "esp_log.h"
 #include "esp_rom_sys.h"
@@ -212,20 +213,14 @@ static esp_err_t display_acquire_touch_handle(void)
         return ESP_ERR_NOT_FOUND;
     }
 
-    /* The LVGL port stores the esp_lcd_touch_handle_t in the indev driver data.
-     * We use a known struct layout from the esp_lvgl_port component. */
-    typedef struct {
-        esp_lcd_touch_handle_t handle;
-        lv_indev_t *indev;
-        struct { float x; float y; } scale;
-    } touch_ctx_t;
+    {
+        esp_lcd_touch_handle_t handle = lvgl_port_get_touch_handle(touch_indev);
 
-    touch_ctx_t *touch_ctx = (touch_ctx_t *)lv_indev_get_driver_data(touch_indev);
-    if (touch_ctx == NULL || touch_ctx->handle == NULL) {
-        return ESP_ERR_INVALID_STATE;
+        if (handle == NULL) {
+            return ESP_ERR_INVALID_STATE;
+        }
+        s_display.touch_handle = handle;
     }
-
-    s_display.touch_handle = touch_ctx->handle;
     return ESP_OK;
 }
 
