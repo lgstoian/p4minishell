@@ -1790,6 +1790,9 @@ static bool image_surface_open(void *ctx_ptr, EventGroupHandle_t eg)
     if (surf == NULL) {
         lvgl_port_unlock();
         image_surface_free(ctx);
+        if (ctx->vga) {
+            vga_adapter_free(&ctx->vga_surface);
+        }
         s_image_active = NULL;
         return false;
     }
