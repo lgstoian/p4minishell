@@ -57,6 +57,11 @@ def open_port(port=None, baud=115200, timeout=1):
     ser.port = port or default_port()
     ser.baudrate = baud
     ser.timeout = timeout
+    # A dead USB-Serial-JTAG endpoint can block a write forever when
+    # write_timeout is unset (observed on a held COM3, 2026-12-14). A bounded
+    # write turns that into a SerialTimeoutException the probes already treat
+    # as "silent".
+    ser.write_timeout = 2.0
     try:
         ser.dtr = False
         ser.rts = False
