@@ -307,13 +307,19 @@ def probe(device, out_dir: str, opts: Optional[Dict[str, object]] = None) -> Dic
         list_lines = ("alpha\r\nbeta\r\ngamma\r\ndelta\r\nepsilon\r\n")
         device.push_file(LIST_REMOTE, list_lines.encode())
         safe_run(device, "draw close", timeout=15)
-        safe_run(device, "draw hold on", timeout=15)
-        safe_run(device, "draw clear screen", timeout=15)
-        safe_run(device, 'draw box 1 1 79 22 single 7 0 "LIST"', timeout=20)
-        safe_run(device, "draw list 4 4 50 12 %s 7 0 /title:LIST" % LIST_REMOTE,
-                 timeout=20)
-        safe_run(device, "draw refresh", timeout=20)
-        safe_run(device, "draw hold off", timeout=15)
+        list_draw = [
+            "draw hold on",
+            "draw clear screen",
+            'draw box 1 1 79 22 single 7 0 "LIST"',
+            "draw list 4 4 50 12 %s 7 0 /title:LIST" % LIST_REMOTE,
+            "draw refresh",
+            "draw hold off",
+        ]
+        # Draw the page so TUI is active for the state probes; the status
+        # commands below print to the transcript and hide the page, so the
+        # pixel capture re-draws the same page inside its own capture batch.
+        for line in list_draw:
+            safe_run(device, line, timeout=20)
         wait_quiet(device, budget=3.0, floor=0.6)
         header3_text = safe_run(device, "header status", timeout=20)
         header3 = parse_header_status(header3_text)
@@ -334,7 +340,8 @@ def probe(device, out_dir: str, opts: Optional[Dict[str, object]] = None) -> Dic
         truth_list = capture_panel_truth(
             device, out_dir, prefix="layout_list", mask_rects=mask_list,
             max_diff_ratio=float(opts.get("max_diff_ratio", 0.02)),
-            tol=int(opts.get("tol", 16)))
+            tol=int(opts.get("tol", 16)),
+            prelude=list_draw, epilogue=["draw close"])
         checks.extend(_prefix_truth_checks(truth_list, "layout list: "))
         artifacts.extend(truth_list["artifacts"])
         data["list_panel_truth"] = truth_list["data"]

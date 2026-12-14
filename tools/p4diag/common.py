@@ -577,7 +577,9 @@ def parse_display_refresh(text: str) -> Optional[Dict[str, int]]:
 
 
 def parse_tui_status(text: str) -> Optional[Dict[str, object]]:
-    s = str(text)
+    # The first output line is legally glued to the prompt
+    # ("PS /sdcard> tui active"); strip prompt prefixes on every line.
+    s = "\n".join(strip_prompt(raw) for raw in str(text).splitlines())
     out: Dict[str, object] = {}
     m = re.search(r"(?m)^\s*tui\s+(active|inactive)\s*$", s)
     if m:
@@ -827,7 +829,10 @@ def capture_panel_truth(device, out_dir: str, prefix: str = "panel",
                         mask_rects: Optional[Sequence[Sequence[int]]] = None,
                         max_diff_ratio: float = 0.02,
                         tag: Optional[str] = None,
-                        tol: int = TOL_DIFF) -> Dict[str, object]:
+                        tol: int = TOL_DIFF,
+                        prelude: Optional[Sequence[str]] = None,
+                        epilogue: Optional[Sequence[str]] = None,
+                        ) -> Dict[str, object]:
     """Capture the native panel framebuffer and the LVGL tree in one state.
 
     A tiny ``@echo off`` batch writes ``screenshot /panel <file>`` followed
@@ -847,9 +852,13 @@ def capture_panel_truth(device, out_dir: str, prefix: str = "panel",
     tag = tag[:8]
     bat_name = tag + ".BAT"
     bmp_name = tag + ".BMP"
-    bat_body = ("@echo off\r\n"
-                "screenshot /panel %s\r\n"
-                "screenshot\r\n" % bmp_name).encode()
+    lines = ["@echo off"]
+    if prelude:
+        lines.extend(prelude)
+    lines += ["screenshot /panel %s" % bmp_name, "screenshot"]
+    if epilogue:
+        lines.extend(epilogue)
+    bat_body = ("\r\n".join(lines) + "\r\n").encode("utf-8")
 
     layout = collect_layout_state(device) if mask_rects is None else {}
     if mask_rects is None:

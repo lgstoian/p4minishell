@@ -111,10 +111,16 @@ def probe(device, out_dir: str, opts: Optional[Dict[str, object]] = None) -> Dic
                 draw_dump["cols"], len(draw_dump["rows"]),
                 draw_dump["ended"])))
 
+        # The drawn TUI page only stays on screen while no shell command
+        # prints to the transcript: running `tui status` (or the capture
+        # batch's own `receive`) after the draw sequence reverts the view to
+        # the transcript. So the page is (re)drawn and both captures are
+        # taken inside ONE `@echo off` batch, exactly like the panel probe.
         truth = capture_panel_truth(
             device, out_dir, prefix="tui",
             max_diff_ratio=float(opts.get("max_diff_ratio", 0.02)),
-            tol=int(opts.get("tol", 16)))
+            tol=int(opts.get("tol", 16)),
+            prelude=list(DRAW_COMMANDS), epilogue=["draw close"])
         artifacts.extend(truth["artifacts"])
         data["panel_truth"] = truth["data"]
         checks.extend(truth["checks"])
