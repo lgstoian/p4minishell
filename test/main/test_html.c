@@ -89,6 +89,17 @@ void test_html_render_entities(void)
         TEST_ASSERT_TRUE(html_entity_decode("&hellip;", "&hellip;" + 8,
                                             &cp, &used));
         TEST_ASSERT_EQUAL_INT(0x2026, (int)cp);       /* longest match */
+
+        /* ISO-8859-1 named entities (accented Latin letters). */
+        TEST_ASSERT_TRUE(html_entity_decode("&eacute;", "&eacute;" + 8,
+                                            &cp, &used));
+        TEST_ASSERT_EQUAL_INT(0xE9, (int)cp);
+        TEST_ASSERT_EQUAL_size_t(8, used);
+        TEST_ASSERT_TRUE(html_entity_decode("&ntilde;", "&ntilde;" + 8,
+                                            &cp, &used));
+        TEST_ASSERT_EQUAL_INT(0xF1, (int)cp);
+        TEST_ASSERT_FALSE(html_entity_decode("&eacute", "&eacute" + 7,
+                                             &cp, &used));
     }
     render_plain("<p>&reg&copy; &#x41; &hellip;</p>", plain, sizeof(plain));
     TEST_ASSERT_NOT_NULL(strstr(plain, "\xC2\xAE\xC2\xA9"));
