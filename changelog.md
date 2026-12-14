@@ -12,7 +12,7 @@ release. For the current feature set see [`readme.md`](readme.md), for the
 grouped history and future direction see [`roadmap.md`](roadmap.md), and for
 open bugs see [`bugs.md`](bugs.md).
 
-## [v1.7.1] - 2026-12-15
+## [v1.7.1] - 2026-12-14
 
 ### Fixed
 - **Cold power-on boot (V33).** `CONFIG_ESP_SYSTEM_GDBSTUB_RUNTIME=y` made a

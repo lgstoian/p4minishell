@@ -750,7 +750,7 @@ check needs `P4_WIFI_LIVE=1` and a live network.
   required to boot a freshly plugged board; P4Sync does it automatically on
   connect.
 
-### V33. COM3 black panel after the plug-in boot - **FIXED (verified 2026-12-15)**
+### V33. COM3 black panel after the plug-in boot - **FIXED (verified 2026-12-14)**
 
 - **Severity:** MEDIUM (visual; the board stays usable over serial)
 - **Found on:** 2026-12-14, reported by the project owner right after the
@@ -774,7 +774,7 @@ check needs `P4_WIFI_LIVE=1` and a live network.
   USB/download eFuses are all at their defaults and the console config is
   the standard USB-Serial-JTAG one - neither was the cause.
 - **Verification:** cold power-on (unplug/replug) after flashing the fixed
-  firmware boots normally - confirmed by the project owner, 2026-12-15.
+  firmware boots normally - confirmed by the project owner, 2026-12-14.
 - **Owner's decision (2026-12-14):** the panel repair ships in **v1.7.1**;
   v1.7.0 is wrapped without it.
 
