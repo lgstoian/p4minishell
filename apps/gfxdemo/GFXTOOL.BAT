@@ -331,6 +331,13 @@ goto b_loop
 :b_quit
 goto b_done
 :b_none
+rem Auto-play paddle: with no key pressed (the default 'n' tick) track the
+rem ball so the leg actually demonstrates bouncing instead of losing the
+rem ball on the first descent and dragging lives negative forever.
+if %b_x% LSS %b_paddle% set /a b_paddle-=12
+if %b_paddle% LSS 24 set b_paddle=24
+if %b_x% GTR %b_paddle% set /a b_paddle+=12
+if %b_paddle% GTR 216 set b_paddle=216
 goto b_loop
 
 :b_step
@@ -353,6 +360,22 @@ goto b_step_spark
 :b_miss
 set /a b_lives-=1
 echo [M-GFXTOOL-DEMO-BOUNCE-LIFE] lives=%b_lives%
+if %b_lives% LEQ 0 goto b_gameover
+rem Respawn the ball at the centre moving up so the demo keeps bouncing.
+set b_x=120
+set b_y=96
+set /a b_dy=0-2
+goto b_step_spark
+:b_gameover
+rem Three misses: reset the scoreboard (the bounded 96-frame demo has no
+rem quit screen) and serve again.
+set b_lives=3
+set b_score=0
+set b_x=120
+set b_y=96
+set /a b_dx=0-3
+set /a b_dy=0-2
+echo [M-GFXTOOL-DEMO-BOUNCE-UI] score=%b_score% lives=%b_lives%
 :b_step_spark
 if %b_spark% GTR 0 set /a b_spark-=1
 echo [M-GFXTOOL-DEMO-BOUNCE-FRAME] %b_n%
