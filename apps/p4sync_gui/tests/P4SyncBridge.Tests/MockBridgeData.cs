@@ -68,6 +68,24 @@ public static class MockBridgeData
     public const string FullImageRejected =
         """{"id":18,"ok":true,"data":{"port":"MOCK1","manifest_path":"C:\\temp\\image.json","failures":1,"ok":false,"stale_manifest":true,"rebuilt":true,"stale_reason":"invalid image.json: shot must be a path"}}""";
 
+    public const string DiagProbe =
+        """{"id":20,"ok":true,"data":{"ok":true,"action":"run","probe":"selftest","port":"MOCK1","result":{"name":"selftest","ok":true,"summary":"fake probe ok","checks":[{"name":"fake-check","ok":true,"detail":"42"}],"artifacts":["C:\\temp\\selftest.txt"],"data":{}},"artifacts":["C:\\temp\\selftest.txt"]}}""";
+
+    public const string DiagProfile =
+        """{"id":21,"ok":true,"data":{"ok":true,"action":"report","profile":"full","port":"MOCK1","artifacts_dir":"C:\\temp\\diag","result":{"port":"MOCK1","board":"jc1060p470c","profile":"full","started":1,"duration_ms":12,"ok":true,"results":[{"name":"selftest","ok":true,"summary":"fake probe ok","checks":[{"name":"one","ok":true,"detail":"ok"},{"name":"two","ok":false,"detail":"boom"}],"artifacts":["C:\\temp\\diag\\one.txt"],"data":{}}],"artifacts_dir":"C:\\temp\\diag"},"artifacts":["C:\\temp\\diag\\one.txt"]}}""";
+
+    public const string DiagProbes =
+        """{"id":22,"ok":true,"data":{"ok":true,"action":"probes","result":{"probes":["selftest","storage"]},"probes":["selftest","storage"],"artifacts":[]}}""";
+
+    public const string DiagMalformed =
+        """{"id":23,"ok":true,"data":{"ok":true,"action":"run","result":"{not json","artifacts":[]}}""";
+
+    public const string DiagMissingResult =
+        """{"id":24,"ok":true,"data":{"ok":true,"action":"run","artifacts":[]}}""";
+
+    public const string DiagStringResult =
+        """{"id":25,"ok":true,"data":{"ok":true,"action":"run","result":"{\"name\":\"double\",\"ok\":false,\"summary\":\"encoded\",\"checks\":[{\"name\":\"c\",\"ok\":false,\"detail\":\"bad\"}],\"artifacts\":[]}"}}""";
+
     public const string Error =
         """{"id":7,"ok":false,"error":"proto mismatch: device='p4sync-0' host='p4sync-1'"}""";
 

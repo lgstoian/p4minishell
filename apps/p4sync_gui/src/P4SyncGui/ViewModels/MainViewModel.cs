@@ -22,7 +22,7 @@ public sealed class MainViewModel : ObservableObject
         new NavItem("pim", "PIM", "▥"),
         new NavItem("tasks", "Tasks & Today", "☑"),
         new NavItem("apps", "Apps & Packages", "◫"),
-        new NavItem("diagnostics", "Diagnostics & Logs", "▤"),
+        new NavItem("diagnostics", "Diagnostics", "▤"),
         new NavItem("shell", "Shell", "›_"),
         new NavItem("plan", "Plan & Report", "☷"),
         new NavItem("settings", "Settings", "⚙"),

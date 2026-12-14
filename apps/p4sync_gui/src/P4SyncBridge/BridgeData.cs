@@ -79,6 +79,33 @@ public sealed record PkgResult(
     bool? Ok,
     string Raw);
 
+/// <summary>One row in the diagnostics results table (probe/check + verdict).</summary>
+public sealed record DiagCheck(
+    string Probe, string Check, bool? Passed, string Status, string Detail)
+{
+    public string Target => string.IsNullOrEmpty(Probe)
+        ? Check
+        : (string.IsNullOrEmpty(Check) ? Probe : Probe + " / " + Check);
+}
+
+/// <summary>
+/// Defensive projection of a bridge `diag` reply. Missing or malformed
+/// `result` payloads surface an honest <see cref="Error"/> string instead of
+/// throwing or inventing a plausible verdict.
+/// </summary>
+public sealed record DiagReport(
+    bool? Ok,
+    string Action,
+    string Probe,
+    string Profile,
+    string Summary,
+    string ArtifactsDir,
+    IReadOnlyList<string> Artifacts,
+    IReadOnlyList<DiagCheck> Checks,
+    IReadOnlyList<string> Probes,
+    string Error,
+    string Raw);
+
 /// <summary>
 /// One bridge command's capability requirement, mirrored from
 /// `tools/p4sync/capabilities.py::COMMAND_REQUIREMENTS`.
@@ -474,6 +501,174 @@ public static class BridgeData
 
         return new PkgResult(verb, package, command, output, rows, ok,
             data.ValueKind == JsonValueKind.Undefined ? "(no data payload)" : data.GetRawText());
+    }
+
+    /// <summary>
+    /// Project a `diag` data payload. The `result` object may be a probe dict
+    /// or a profile dict (with nested `results[]`); a JSON string encoding is
+    /// tolerated, malformed/missing payloads return an honest error report.
+    /// </summary>
+    public static DiagReport Diag(JsonElement data)
+    {
+        string raw = data.ValueKind == JsonValueKind.Undefined
+            ? "(no data payload)"
+            : data.GetRawText();
+        try
+        {
+            if (data.ValueKind != JsonValueKind.Object)
+                return DiagError("diag reply has no data object (got "
+                    + data.ValueKind + ")", raw);
+
+            bool? ok = GetBool(data, "ok");
+            string action = FirstString(data, "action") ?? "";
+            string probe = FirstString(data, "probe") ?? "";
+            string profile = FirstString(data, "profile") ?? "";
+            string artifactsDir = FirstString(data, "artifacts_dir", "artifactsDir", "out") ?? "";
+            var probes = new List<string>();
+            var artifacts = new List<string>();
+            var checks = new List<DiagCheck>();
+            AddStrings(probes, FindArray(data, "probes"));
+            AddStrings(artifacts, FindArray(data, "artifacts"));
+
+            if (!TryGetCI(data, "result", out var resultNode) ||
+                resultNode.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            {
+                return DiagError("diag reply has no result payload", raw,
+                    ok, action, probes);
+            }
+
+            JsonElement result;
+            if (resultNode.ValueKind == JsonValueKind.String)
+            {
+                string? encoded = resultNode.GetString();
+                if (string.IsNullOrWhiteSpace(encoded))
+                    return DiagError("diag result JSON is empty", raw, ok,
+                        action, probes);
+                using var document = JsonDocument.Parse(encoded);
+                result = document.RootElement.Clone();
+            }
+            else if (resultNode.ValueKind == JsonValueKind.Object)
+            {
+                result = resultNode;
+            }
+            else
+            {
+                return DiagError("diag result is not an object (got "
+                    + resultNode.ValueKind + ")", raw, ok, action, probes);
+            }
+
+            if (result.ValueKind != JsonValueKind.Object)
+                return DiagError("diag result is not an object (got "
+                    + result.ValueKind + ")", raw, ok, action, probes);
+
+            ok ??= GetBool(result, "ok");
+            if (action.Length == 0) action = FirstString(result, "action") ?? "";
+            probe = FirstString(result, "name", "probe") ?? probe;
+            profile = FirstString(result, "profile") ?? profile;
+            string summary = FirstString(result, "summary", "message") ?? "";
+            string? resultDir = FirstStringOnly(result, "artifacts_dir", "artifactsDir");
+            if (!string.IsNullOrWhiteSpace(resultDir)) artifactsDir = resultDir!;
+            AddStrings(probes, FindArray(result, "probes"));
+            AddStrings(artifacts, FindArray(result, "artifacts"));
+
+            var results = FindArray(result, "results");
+            if (results is not null && results.Value.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in results.Value.EnumerateArray())
+                    AddProbeRows(item, checks, artifacts);
+                if (results.Value.GetArrayLength() == 0)
+                {
+                    checks.Add(new DiagCheck(profile.Length == 0 ? "profile" : profile,
+                        "profile", ok, StatusFor(ok),
+                        string.IsNullOrWhiteSpace(summary) ? "(no probe results reported)" : summary));
+                }
+            }
+            else
+            {
+                string probeName = FirstString(result, "name", "probe") ?? probe;
+                AddChecks(probeName, result, checks, ok, summary);
+            }
+
+            return new DiagReport(ok, action, probe, profile, summary,
+                artifactsDir, artifacts, checks, probes, "", raw);
+        }
+        catch (Exception ex)
+        {
+            // A malformed result payload must never crash the workbench;
+            // report the exact parse failure instead of guessing a verdict.
+            return DiagError("malformed diag result JSON: " + ex.Message, raw);
+        }
+    }
+
+    private static DiagReport DiagError(string error, string raw,
+        bool? ok = null, string action = "", IReadOnlyList<string>? probes = null) =>
+        new(ok, action, "", "", "", "", Array.Empty<string>(),
+            Array.Empty<DiagCheck>(), probes ?? Array.Empty<string>(), error, raw);
+
+    private static void AddProbeRows(JsonElement item, List<DiagCheck> checks,
+        List<string> artifacts)
+    {
+        if (item.ValueKind != JsonValueKind.Object)
+        {
+            checks.Add(new DiagCheck("(probe)", "(result)", null, "UNKNOWN",
+                item.GetRawText()));
+            return;
+        }
+        string name = FirstString(item, "name", "probe", "id") ?? "(probe)";
+        AddStrings(artifacts, FindArray(item, "artifacts"));
+        bool? ok = GetBool(item, "ok");
+        string summary = FirstString(item, "summary", "message") ?? "";
+        AddChecks(name, item, checks, ok, summary);
+    }
+
+    private static void AddChecks(string probeName, JsonElement probeObj,
+        List<DiagCheck> checks, bool? ok, string summary)
+    {
+        var checkArray = FindArray(probeObj, "checks");
+        if (checkArray is not null &&
+            checkArray.Value.ValueKind == JsonValueKind.Array &&
+            checkArray.Value.GetArrayLength() > 0)
+        {
+            foreach (var check in checkArray.Value.EnumerateArray())
+            {
+                if (check.ValueKind != JsonValueKind.Object)
+                {
+                    checks.Add(new DiagCheck(probeName, "(check)", null, "UNKNOWN",
+                        check.GetRawText()));
+                    continue;
+                }
+                string name = FirstString(check, "name", "check", "id") ?? "(check)";
+                bool? passed = GetBool(check, "ok", "passed");
+                string detail = FirstString(check, "detail", "message", "summary") ?? "";
+                checks.Add(new DiagCheck(probeName, name, passed,
+                    StatusFor(passed), detail));
+            }
+            return;
+        }
+        string rowDetail = summary.Length > 0
+            ? summary
+            : (ok is null ? "(no checks reported)" : "");
+        checks.Add(new DiagCheck(probeName, "probe", ok, StatusFor(ok), rowDetail));
+    }
+
+    private static string StatusFor(bool? passed) => passed switch
+    {
+        true => "PASS",
+        false => "FAIL",
+        _ => "UNKNOWN",
+    };
+
+    private static void AddStrings(List<string> target, JsonElement? array)
+    {
+        if (array is null) return;
+        foreach (var item in array.Value.EnumerateArray())
+        {
+            string value = item.ValueKind == JsonValueKind.String
+                ? (item.GetString() ?? "")
+                : item.ToString();
+            if (value.Length > 0 && !target.Contains(value))
+                target.Add(value);
+        }
     }
 
     /// <summary>Flat key/value rows for any data payload (drives generic detail panes).</summary>

@@ -234,6 +234,57 @@ public static class Program
             IsTrue(image.StaleReason.Contains("invalid image.json", StringComparison.Ordinal));
         });
 
+        Run("diag: probe/profile replies project into pass/fail rows and artifacts", () =>
+        {
+            var probe = BridgeData.Diag(Parse(MockBridgeData.DiagProbe).Data);
+            IsTrue(probe.Ok!.Value);
+            Eq("run", probe.Action);
+            Eq("selftest", probe.Probe);
+            Eq("fake probe ok", probe.Summary);
+            Eq(1, probe.Checks.Count);
+            Eq("selftest / fake-check", probe.Checks[0].Target);
+            Eq("PASS", probe.Checks[0].Status);
+            Eq("42", probe.Checks[0].Detail);
+            IsTrue(probe.Artifacts.Contains(@"C:\temp\selftest.txt"));
+
+            var profile = BridgeData.Diag(Parse(MockBridgeData.DiagProfile).Data);
+            IsTrue(profile.Ok!.Value);
+            Eq("full", profile.Profile);
+            Eq(@"C:\temp\diag", profile.ArtifactsDir);
+            Eq(2, profile.Checks.Count);
+            Eq("PASS", profile.Checks[0].Status);
+            Eq("FAIL", profile.Checks[1].Status);
+            Eq("selftest / two", profile.Checks[1].Target);
+            Eq("boom", profile.Checks[1].Detail);
+            IsTrue(profile.Artifacts.Contains(@"C:\temp\diag\one.txt"));
+
+            var probes = BridgeData.Diag(Parse(MockBridgeData.DiagProbes).Data);
+            Eq(2, probes.Probes.Count);
+            IsTrue(probes.Probes.Contains("storage"));
+            Eq("", probes.Error);
+
+            var encoded = BridgeData.Diag(Parse(MockBridgeData.DiagStringResult).Data);
+            Eq("double", encoded.Probe);
+            Eq("encoded", encoded.Summary);
+            Eq("FAIL", encoded.Checks.Single().Status);
+        });
+
+        Run("diag: malformed or missing result is an honest error, never a crash", () =>
+        {
+            var malformed = BridgeData.Diag(Parse(MockBridgeData.DiagMalformed).Data);
+            IsTrue(malformed.Error.Contains("malformed diag result JSON", StringComparison.Ordinal), malformed.Error);
+            Eq(0, malformed.Checks.Count);
+            IsTrue(malformed.Artifacts.Count == 0);
+
+            var missing = BridgeData.Diag(Parse(MockBridgeData.DiagMissingResult).Data);
+            IsTrue(missing.Error.Contains("no result payload", StringComparison.Ordinal), missing.Error);
+            Eq(0, missing.Checks.Count);
+
+            using var doc = JsonDocument.Parse("""{"ok":true,"result":42}""");
+            var wrongKind = BridgeData.Diag(doc.RootElement);
+            IsTrue(wrongKind.Error.Contains("not an object", StringComparison.Ordinal), wrongKind.Error);
+        });
+
         Run("drop-down brushes keep >=4.5:1 contrast in both themes", () =>
         {
             string root = FindAppRoot();
@@ -271,7 +322,7 @@ public static class Program
                     IsTrue(named, $"{Path.GetFileName(file)}: ComboBox has no AutomationProperties.Name");
                 }
             }
-            Eq(4, count); // Apps verb + Settings theme + Diagnostics action + Tasks view
+            Eq(5, count); // Apps verb + Settings theme + Diagnostics action + Diagnostics probe + Tasks view
         });
 
         Console.WriteLine();

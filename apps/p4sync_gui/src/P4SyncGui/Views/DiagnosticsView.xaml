@@ -2,12 +2,80 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <StackPanel>
-        <TextBlock Text="Diagnostics &amp; Logs" Style="{StaticResource PageTitle}" />
-        <TextBlock Text="Device diagnostics through the bridge: sysinfo, `debug save`/`trace` logs and the CONFIG.SYS table."
+        <TextBlock Text="Diagnostics" Style="{StaticResource PageTitle}" />
+        <TextBlock Text="The P4Sync diagnostics workbench: p4diag probes/profiles plus device sysinfo, logs and CONFIG.SYS."
                    Style="{StaticResource SubTitle}" Margin="0,4,0,18" />
 
         <Border Style="{StaticResource Card}" Margin="0,0,0,16">
             <StackPanel>
+                <TextBlock Text="Diagnostics workbench (p4diag)" Style="{StaticResource SectionTitle}" />
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <TextBlock Text="Probe" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ComboBox ItemsSource="{Binding Probes}" SelectedItem="{Binding SelectedProbe}"
+                              Width="190" AutomationProperties.Name="Diagnostic probe" />
+                    <Button Content="List probes" Margin="12,0,0,0"
+                            Command="{Binding ListProbesCommand}" IsEnabled="{Binding App.IsIdle}"
+                            AutomationProperties.Name="List diagnostic probes" />
+                    <Button Content="Run probe" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"
+                            Command="{Binding RunProbeCommand}" IsEnabled="{Binding App.IsIdle}"
+                            AutomationProperties.Name="Run the selected diagnostic probe" />
+                    <Button Content="Run full profile" Margin="8,0,0,0"
+                            Command="{Binding RunFullProfileCommand}" IsEnabled="{Binding App.IsIdle}"
+                            AutomationProperties.Name="Run the full diagnostics profile" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <TextBlock Text="Profile" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBox Text="{Binding Profile, UpdateSourceTrigger=PropertyChanged}" Width="110"
+                             AutomationProperties.Name="Diagnostic profile" />
+                    <TextBlock Text="Artifacts folder" VerticalAlignment="Center" Margin="20,0,8,0" />
+                    <TextBox Text="{Binding ArtifactDirectory, UpdateSourceTrigger=PropertyChanged}" Width="340"
+                             AutomationProperties.Name="Diagnostics artifacts directory" />
+                </StackPanel>
+                <TextBlock Text="{Binding DiagStatus, Mode=OneWay}" TextWrapping="Wrap"
+                           Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,8"
+                           AutomationProperties.Name="Diagnostic status" />
+
+                <Grid Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2*" />
+                        <ColumnDefinition Width="90" />
+                        <ColumnDefinition Width="3*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Probe / Check" Foreground="{DynamicResource MutedBrush}" FontSize="11" />
+                    <TextBlock Text="Result" Grid.Column="1" Foreground="{DynamicResource MutedBrush}" FontSize="11" />
+                    <TextBlock Text="Detail" Grid.Column="2" Foreground="{DynamicResource MutedBrush}" FontSize="11" />
+                </Grid>
+                <ListBox ItemsSource="{Binding Checks}" MinHeight="120" MaxHeight="240"
+                         AutomationProperties.Name="Diagnostic result rows">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="4,3">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*" />
+                                    <ColumnDefinition Width="90" />
+                                    <ColumnDefinition Width="3*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Target}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Status}" Grid.Column="1" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding Detail}" Grid.Column="2" TextWrapping="Wrap" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <TextBlock Text="Artifacts directory" Foreground="{DynamicResource MutedBrush}"
+                           FontSize="11" Margin="0,10,0,2" />
+                <TextBlock Text="{Binding ArtifactsDirectory, Mode=OneWay}" FontFamily="Consolas"
+                           TextWrapping="Wrap" Margin="0,0,0,6"
+                           AutomationProperties.Name="Diagnostic artifacts directory result" />
+                <ListBox ItemsSource="{Binding DiagArtifacts}" MinHeight="36" MaxHeight="120"
+                         AutomationProperties.Name="Diagnostic artifacts" />
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+            <StackPanel>
+                <TextBlock Text="Device diagnostics &amp; logs" Style="{StaticResource SectionTitle}" />
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                     <TextBlock Text="Action" VerticalAlignment="Center" Margin="0,0,8,0" />
                     <ComboBox SelectedItem="{Binding Action}" Width="180"
@@ -24,7 +92,7 @@
                             AutomationProperties.Name="Read the device config table" />
                 </StackPanel>
                 <TextBlock Text="{Binding Output, Mode=OneWay}" Style="{StaticResource CodeBox}"
-                           Height="220" AutomationProperties.Name="Diagnostic output" />
+                           Height="160" AutomationProperties.Name="Diagnostic output" />
             </StackPanel>
         </Border>
 

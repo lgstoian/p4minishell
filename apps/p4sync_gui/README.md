@@ -57,8 +57,9 @@ clear error rather than inventing data.
 
 ```powershell
 dotnet run --project apps/p4sync_gui/tests/P4SyncBridge.Tests
-# 22 assertions: response/error/progress/log frames, request serialisation,
+# 24 assertions: response/error/progress/log frames, request serialisation,
 # devices/status/plan/screenshot/shell/verify/pkg/full-image projections,
+# diag probe/profile rows + malformed/missing/encoded result handling,
 # strict limit.screenshot, screenshot sha256/size/malformed-base64 metadata,
 # stale/rejected full-image flags, proto-mismatch refusal, invalid JSON,
 # drop-down contrast >=4.5:1 in both themes, accessible ComboBox names.
@@ -109,6 +110,7 @@ Events are `{"event":"progress","id":N,"pct":0..100,"message":"..."}` and
 | Command | Args sent by the GUI | Data consumed |
 |---------|----------------------|---------------|
 | `devices` | `{}` | `devices[].{port,board,proto,status}` |
+| `diag` | `port,action` (`probes`\|`run`\|`report`), `profile?`, `probe?`, `out?` | `ok,action,result,artifacts`, optional `probes`/`probe`/`port`/`profile`/`artifacts_dir` |
 | `status` | `port` | `{port,board,proto,version,features,commands,sd,lock,caps,display}` |
 | `push` | `port,local,remote` | one file per request |
 | `pull` | `port,remote,local` | one file per request |
@@ -151,8 +153,9 @@ verdict fails and names the bad value. `bridge.py --mock` advertises
 or missing core capability shows a red banner and
 **refuses every device command** (`status`, `push`, `pull`, `screenshot`, `full-image`, `verify`,
 `shell`, `pkg`, `provision`, `pim`, `sysinfo`, `logs`, `config`, `wifi`,
-`batch`, `gallery`, `tasks`, `store`, `browser`, `harness`) until a compatible
-snapshot is read. Discovery (`devices`) still works so the user can recover.
+`batch`, `gallery`, `tasks`, `store`, `browser`, `harness`, `diag`) until a
+compatible snapshot is read. Discovery (`devices`) still works so the user can
+recover.
 
 `BridgeData.CommandRegistry` mirrors the host capability registry
 (`command|caps|minFirmware`); `tools/p4sync_gate.py --parity` asserts it matches
@@ -191,8 +194,14 @@ can never drift from the bridge's.
 - **Tasks & Today** — the merged today agenda (`tasks` / `pim today`) and the
   task list (`tasks` / `list`), read through the bridge `tasks` command over the
   existing PIM core.
-- **Diagnostics & Logs** — device `sysinfo`, `debug save` / `trace` logs
-  (`logs`) and the CONFIG.SYS table (`config`), all through the bridge.
+- **Diagnostics** — the `p4diag` workbench plus device logs/config. **List
+  probes** calls `diag action:probes`; pick a probe and **Run probe** calls
+  `diag action:run` with the probe, profile and optional artifacts folder;
+  **Run full profile** calls `diag action:report`. Results render as a
+  Pass/Fail/Detail table (probe/check rows), show the artifact directory and
+  file list, and surface malformed/missing `result` JSON as an explicit error
+  (never a crash or guessed verdict). The lower cards keep device `sysinfo`,
+  `debug save` / `trace` logs (`logs`) and the CONFIG.SYS table (`config`).
 - **Settings** — bridge path, Python path, mock mode, theme, and OS credentials.
 
 ## Credentials
@@ -218,9 +227,11 @@ restarted."
 - This app does not validate hardware behaviour; a bridge `--mock` pass is not
   board sign-off.
 - `pkg`, `shell`, `full-image`, `verify`, `provision`, `pim`, `sysinfo`,
-  `logs`, `config`, `wifi`, `batch`, `gallery`, `tasks`, `store`, `browser`
-  and `harness` depend on those commands existing in the sibling's `bridge.py`;
-  errors are displayed verbatim if they do not.
+  `logs`, `config`, `wifi`, `batch`, `gallery`, `tasks`, `store`, `browser`,
+  `harness` and `diag` depend on those commands existing in the sibling's
+  `bridge.py`; errors are displayed verbatim if they do not. A `diag` reply
+  without the optional `p4diag` package is an explicit bridge error naming the
+  package, shown in the status line.
 - A preview needs the bridge to return a readable `png_base64` or an
   `out`/`path` PNG; otherwise the GUI logs the exact failure and shows no image.
   A bridge that returns neither field is reported as such, never faked.
