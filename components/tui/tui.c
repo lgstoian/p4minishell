@@ -2572,6 +2572,34 @@ void tui_link_clear(void)
     memset(s_links, 0, sizeof(s_links));
 }
 
+/** Paint one full-width bar row: one UTF-8 codepoint per terminal cell. */
+static void tui_bar_render_row(int row, const char *text)
+{
+    int max_cols;
+    int col = 1;
+
+    if (!s_cells) return;
+    for (int c = 1; c <= s_cols; c++) {
+        tui_cell_set(cell_at(row, c), " ", 16, 16);
+    }
+    if (text == NULL || s_cols <= 2) return;
+    max_cols = s_cols - 2;
+    for (const char *p = text; *p != '\0' && col <= max_cols; ) {
+        char tmp[5] = {0};
+        size_t len = 0;
+
+        if (!shell_utf8_decode(p, strlen(p), NULL, &len) ||
+            len == 0 || len >= sizeof(tmp)) {
+            len = 1;
+        }
+        memcpy(tmp, p, len);
+        tmp[len] = '\0';
+        tui_cell_set(cell_at(row, col), tmp, 16, 16);
+        p += len;
+        col++;
+    }
+}
+
 void tui_address_bar_set(const char *text)
 {
     if (text) {
@@ -2582,18 +2610,7 @@ void tui_address_bar_set(const char *text)
 
 void tui_address_bar_render(void)
 {
-    if (!s_cells) return;
-    for (int c = 1; c <= s_cols; c++) {
-        tui_cell_t *cell = cell_at(1, c);
-        tui_cell_set(cell, " ", 16, 16);
-    }
-    int len = strlen(s_address_bar);
-    if (len > s_cols - 2) len = s_cols - 2;
-    for (int i = 0; i < len; i++) {
-        tui_cell_t *cell = cell_at(1, i + 1);
-        char ch[2] = {s_address_bar[i], '\0'};
-        tui_cell_set(cell, ch, 16, 16);
-    }
+    tui_bar_render_row(1, s_address_bar);
 }
 
 void tui_status_bar_set(const char *text)
@@ -2606,17 +2623,5 @@ void tui_status_bar_set(const char *text)
 
 void tui_status_bar_render(void)
 {
-    if (!s_cells) return;
-    int row = s_rows;
-    for (int c = 1; c <= s_cols; c++) {
-        tui_cell_t *cell = cell_at(row, c);
-        tui_cell_set(cell, " ", 16, 16);
-    }
-    int len = strlen(s_status_bar);
-    if (len > s_cols - 2) len = s_cols - 2;
-    for (int i = 0; i < len; i++) {
-        tui_cell_t *cell = cell_at(row, i + 1);
-        char ch[2] = {s_status_bar[i], '\0'};
-        tui_cell_set(cell, ch, 16, 16);
-    }
+    tui_bar_render_row(s_rows, s_status_bar);
 }
