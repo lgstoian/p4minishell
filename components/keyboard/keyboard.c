@@ -757,7 +757,13 @@ lv_coord_t keyboard_get_height(void)
         return 0;
     }
 
+    /* Widget geometry belongs to the LVGL task; the port lock is recursive so
+     * an LVGL-task caller re-enters safely. */
+    if (!lvgl_port_lock(0)) {
+        return keyboard_get_configured_height();
+    }
     height = lv_obj_get_height(s_keyboard.widget);
+    lvgl_port_unlock();
 
     /* The widget's height is not computed until the first LVGL layout pass,
      * so a query during windows_init() can read 0. Fall back to the configured
