@@ -300,6 +300,43 @@ def probe(device, out_dir: str, opts: Optional[Dict[str, object]] = None) -> Dic
             checks.append({
                 "name": "gfx: two consecutive runs are pixel-identical",
                 "ok": False, "detail": "one or both BMPs unavailable"})
+
+        # ---- Ghost-free present (panel truth across a moved block) ------
+        # A bright block is presented, then cleared and presented at a new
+        # position: the scanned panel framebuffer must match the LVGL tree in
+        # that state (no staged-row smear, no stale pixels at the old spot).
+        # The rotated boards once smeared the VSYNC-staged dirty rect across
+        # the panel (the bounce ghosting), which only a panel-vs-tree capture
+        # can see.
+        try:
+            from .common import capture_panel_truth
+
+            safe_run(device, "gfx close", timeout=15)
+            safe_run(device, "gfx init 320 200", timeout=20)
+            safe_run(device, "gfx clear 0x101820", timeout=10)
+            safe_run(device, "gfx show", timeout=10)
+            safe_run(device, "gfx rect 20 20 40 40 0xFF0000 fill", timeout=10)
+            safe_run(device, "gfx show", timeout=10)
+            safe_run(device, "gfx clear 0x101820", timeout=10)
+            safe_run(device, "gfx rect 160 100 40 40 0xFF0000 fill", timeout=10)
+            safe_run(device, "gfx show", timeout=10)
+            gt = capture_panel_truth(
+                device, out_dir, prefix="gfx_present",
+                max_diff_ratio=float(opts.get("max_diff_ratio", 0.02)),
+                tol=int(opts.get("tol", 16)))
+            artifacts.extend(gt["artifacts"])
+            data["present_truth"] = gt["data"]
+            for c in gt["checks"]:
+                checks.append({
+                    "name": "gfx present: " + c["name"].split(": ", 1)[-1],
+                    "ok": c["ok"], "detail": c["detail"],
+                })
+        except Exception as exc:  # noqa: BLE001
+            checks.append({
+                "name": "gfx present: panel truth after a move",
+                "ok": False,
+                "detail": "%s: %s" % (type(exc).__name__, exc),
+            })
     finally:
         safe_run(device, "gfx close", timeout=20)
         for remote in (SPR_REMOTE, WHITE_REMOTE, RUN1_REMOTE, RUN2_REMOTE):
