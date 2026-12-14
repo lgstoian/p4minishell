@@ -26,6 +26,12 @@ from .common import (
     q565_gfx, q565_shot, rotate_array_cw, save_diff_png, tui_cell_rgb,
     tui_dump_cell_fg, tui_dump_fg_for_token,
 )
+from .probe_apps import (
+    APP_SPECS, classify_screen_change, make_sprite_bmps,
+    manifest_launchable_names, parse_browser_open_verdict,
+    parse_dir_listing, parse_launch_list, recovery_decision, spec_by_name,
+    spec_table_problems,
+)
 
 DISPLAY_INFO = """display: 600 x 1024 (native 1024 x 600), JD9165, reset GPIO 34, backlight GPIO 33
 display.state: brightness=100% rotation=90 power=on refresh=60Hz
@@ -102,8 +108,8 @@ def run_selftest(verbose: bool = True) -> int:
     # 1. Public surface: known probes/profiles, honest unknown-probe failure.
     import p4diag
     names = p4diag.list_probes()
-    add("list_probes returns the six probes in order",
-        names == ["panel", "display", "tui", "gfx", "layout", "soak"],
+    add("list_probes returns the seven probes in order",
+        names == ["panel", "display", "tui", "gfx", "layout", "soak", "apps"],
         str(names))
     add("quick profile is panel/display/layout",
         list(p4diag.PROFILES.get("quick", [])) == ["panel", "display", "layout"],
@@ -358,6 +364,115 @@ def run_selftest(verbose: bool = True) -> int:
         len(CGA_RGB) == 16 and CGA_RGB[11] == (85, 255, 255) and
         CGA_RGB[12] == (255, 85, 85),
         str((CGA_RGB[11], CGA_RGB[12])))
+
+    # 7b. Apps probe pure helpers (spec table, launch list, verdict, screen
+    # classification, recovery decision, sprite generator).
+    manifest_names = manifest_launchable_names()
+    spec_names = sorted(str(s["app"]) for s in APP_SPECS)
+    spec_problems = spec_table_problems()
+    browser_spec = spec_by_name("BROWSER") or {}
+    add("apps spec table is valid and covers every manifest launchable app",
+        spec_problems == [] and spec_names == manifest_names and
+        len(APP_SPECS) == 29 and len(manifest_names) == 29 and
+        browser_spec.get("quit") == ["q", "q"] and
+        browser_spec.get("html") is True,
+        "problems=%r specs=%d manifest=%d missing=%r extra=%r" % (
+            spec_problems, len(APP_SPECS), len(manifest_names),
+            sorted(set(manifest_names) - set(spec_names)),
+            sorted(set(spec_names) - set(manifest_names))))
+    bad_specs = spec_table_problems([
+        dict(app="lower", kind="tui", start="", quit=[]),
+        dict(app="DUP", kind="tui", start="[M-DUP]", quit=["q"]),
+        dict(app="DUP", kind="tui", start="[M-DUP2]", quit=["q"]),
+        dict(app="HTMLX", kind="html", start="[M-H]", html=True, quit=["q"]),
+    ])
+    add("spec table checker rejects malformed/duplicate/HTML specs",
+        len(bad_specs) >= 4, str(bad_specs))
+
+    launch_names = parse_launch_list(
+        "PS /sdcard> TCMD  -  Commander\n"
+        "ADVENT  -  Text Adventure\n"
+        "AGENDA  -  Agenda\n"
+        "APPLIB [hybrid]\n")
+    add("launch /list parser extracts titled and hybrid app names",
+        launch_names == ["ADVENT", "AGENDA", "APPLIB", "TCMD"],
+        str(launch_names))
+    dir_names = parse_dir_listing(
+        "PS /sdcard> INDEX.HTML\r\nPAGE2.HTML\r\nLOGO.BMP\r\n")
+    add("dir /b listing parser reads entry names",
+        dir_names == ["INDEX.HTML", "LOGO.BMP", "PAGE2.HTML"],
+        str(dir_names))
+
+    good_verdict = "\n".join([
+        "browser.open.request=sd:/WEB/INDEX.HTML",
+        "browser.open.effective=sd:/WEB/INDEX.HTML",
+        "browser.open.status=0",
+        "browser.open.mime=text/html",
+        "browser.open.charset=utf-8",
+        "browser.open.bytes=0/65536",
+        "browser.open.redirects=0",
+        "browser.open.renderable=120",
+        "browser.open.caps=none",
+        "browser.open.images=1:ok=1,resized=0,missing=0,fallback=0",
+        "browser.open.ms=42",
+        "browser.open.verdict=ok",
+    ])
+    good_html = parse_browser_open_verdict(good_verdict)
+    bad_html = parse_browser_open_verdict(
+        good_verdict.replace("verdict=ok", "verdict=fail:file read failed"))
+    empty_html = parse_browser_open_verdict(
+        good_verdict.replace("renderable=120", "renderable=0"))
+    add("browser.open verdict parser requires ok + renderable cells",
+        good_html["ok"] is True and good_html["renderable"] == 120 and
+        good_html["line_count"] == 12 and
+        bad_html["ok"] is False and empty_html["ok"] is False,
+        "good=%r bad=%r empty=%r" % (
+            good_html["ok"], bad_html["ok"], empty_html["ok"]))
+
+    idle_arr = np.zeros((16, 16, 3), dtype=np.uint8)
+    idle_arr[:] = (40, 40, 40)
+    changed_arr = idle_arr.copy()
+    changed_arr[:8, :8] = (200, 10, 20)
+    idle_bmp = parse_bmp(make_bmp_from_array(idle_arr))
+    changed_bmp = parse_bmp(make_bmp_from_array(changed_arr))
+    blank_bmp = parse_bmp(make_bmp_from_array(
+        np.zeros((16, 16, 3), dtype=np.uint8)))
+    small_bmp = parse_bmp(make_bmp_from_array(changed_arr[:8, :8]))
+    good_change = classify_screen_change(idle_bmp, changed_bmp,
+                                         threshold=0.05)
+    identical = classify_screen_change(idle_bmp, idle_bmp, threshold=0.05)
+    blank = classify_screen_change(idle_bmp, blank_bmp, threshold=0.05)
+    mismatch = classify_screen_change(idle_bmp, small_bmp, threshold=0.05)
+    add("screen-change classifier accepts changed frame, rejects identical/"
+        "blank/shape mismatch",
+        good_change["ok"] is True and good_change["changed"] is True and
+        good_change["blank"] is False and identical["ok"] is False and
+        blank["ok"] is False and blank["blank"] is True and
+        mismatch["ok"] is False and "shape mismatch" in mismatch["reason"],
+        "ok=%r same=%r blank=%r mismatch=%r" % (
+            good_change["reason"], identical["reason"], blank["reason"],
+            mismatch["reason"]))
+
+    add("recovery state machine: breaks then one reset then give up",
+        recovery_decision(True, 0) == "done" and
+        recovery_decision(False, 0) == "soft_break" and
+        recovery_decision(False, 2, max_soft=3) == "soft_break" and
+        recovery_decision(False, 3, max_soft=3) == "hard_reset" and
+        recovery_decision(False, 3, max_soft=3,
+                          hard_reset_done=True) == "give_up",
+        "sequence ok")
+
+    sprites = make_sprite_bmps()
+    ball = parse_bmp(sprites.get("BALL.BMP", b""))
+    photo = parse_bmp(sprites.get("PHOTO.BMP", b""))
+    ship = parse_bmp(sprites.get("SHIP.BMP", b""))
+    add("sprite generator emits valid BALL/PHOTO/SHIP BMPs",
+        (ball.width, ball.height, ball.bpp) == (16, 16, 24) and
+        (photo.width, photo.height, photo.bpp) == (96, 64, 24) and
+        (ship.width, ship.height, ship.bpp) == (48, 48, 24),
+        "ball=%dx%d photo=%dx%d ship=%dx%d" % (
+            ball.width, ball.height, photo.width, photo.height,
+            ship.width, ship.height))
 
     # 8. Result aggregation: a failing check must make the result red.
     red = make_result("probe", [check("a", True, "ok"),

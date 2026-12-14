@@ -23,7 +23,7 @@ from typing import Dict, List, Optional
 
 from .common import check, jsonable, make_result
 
-PROBE_NAMES = ["panel", "display", "tui", "gfx", "layout", "soak"]
+PROBE_NAMES = ["panel", "display", "tui", "gfx", "layout", "soak", "apps"]
 PROFILES = {
     "quick": ["panel", "display", "layout"],
     "full": list(PROBE_NAMES),
@@ -35,8 +35,8 @@ _PROBE_CACHE = None
 def _load_probes():
     global _PROBE_CACHE
     if _PROBE_CACHE is None:
-        from . import (probe_display, probe_gfx, probe_layout, probe_panel,
-                       probe_soak, probe_tui)
+        from . import (probe_apps, probe_display, probe_gfx, probe_layout,
+                       probe_panel, probe_soak, probe_tui)
         _PROBE_CACHE = {
             "panel": probe_panel.probe,
             "display": probe_display.probe,
@@ -44,6 +44,7 @@ def _load_probes():
             "gfx": probe_gfx.probe,
             "layout": probe_layout.probe,
             "soak": probe_soak.probe,
+            "apps": probe_apps.probe,
         }
     return _PROBE_CACHE
 

@@ -40,6 +40,7 @@ NEW_SOURCES = [
     "tools/p4diag/probe_gfx.py",
     "tools/p4diag/probe_layout.py",
     "tools/p4diag/probe_soak.py",
+    "tools/p4diag/probe_apps.py",
     "tools/p4diag/selftest.py",
     "tools/p4diag.py",
     "tools/setup_board.py",
