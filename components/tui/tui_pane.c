@@ -518,6 +518,10 @@ typedef struct {
     int position;
     bool used;
     int flash_left;
+    int last_col;      /* 1-based column of the last paint, 0 = not painted */
+    int last_len;      /* Cell span of the last paint. */
+    uint8_t last_fg;
+    uint8_t last_bg;
 } ws_hud_cell_t;
 
 static ws_hud_cell_t s_hud_cells[P4_CONFIG_WS_HUD_MAX];
@@ -532,12 +536,10 @@ bool tui_hud_add(const char *name, int position)
     if (name == NULL || name[0] == '\0') return false;
     for (i = 0; i < P4_CONFIG_WS_HUD_MAX; i++) {
         if (!s_hud_cells[i].used) {
+            memset(&s_hud_cells[i], 0, sizeof(s_hud_cells[i]));
             snprintf(s_hud_cells[i].name, sizeof(s_hud_cells[i].name), "%s", name);
             s_hud_cells[i].position = position;
             s_hud_cells[i].used = true;
-            s_hud_cells[i].flash_left = 0;
-            s_hud_cells[i].text[0] = '\0';
-            s_hud_cells[i].last_rendered[0] = '\0';
             return true;
         }
     }
@@ -561,12 +563,61 @@ bool tui_hud_set_text(const char *name, const char *text)
     return false;
 }
 
+/** Number of terminal cells a UTF-8 HUD string occupies (one per codepoint). */
+static int hud_text_cells(const char *text)
+{
+    int cells = 0;
+    const char *p = text;
+
+    if (p == NULL) return 0;
+    while (*p != '\0') {
+        size_t len = 0;
+        if (!shell_utf8_decode(p, strlen(p), NULL, &len) || len == 0) {
+            len = 1;
+        }
+        p += len;
+        cells++;
+    }
+    return cells;
+}
+
+/** Erase the cells painted by the last tui_hud_render() pass for one cell. */
+static void hud_cell_erase(ws_hud_cell_t *cell)
+{
+    char blanks[P4_CONFIG_WS_HUD_FORMAT_BYTES];
+    int n;
+    int max_cols;
+
+    if (cell == NULL || cell->last_col < 1 || cell->last_len < 1) {
+        if (cell != NULL) {
+            cell->last_col = 0;
+            cell->last_len = 0;
+            cell->last_rendered[0] = '\0';
+        }
+        return;
+    }
+    n = cell->last_len;
+    if (n > (int)sizeof(blanks) - 1) n = (int)sizeof(blanks) - 1;
+    max_cols = tui_get_cols() - cell->last_col + 1;
+    if (max_cols < 1) max_cols = 0;
+    if (n > max_cols) n = max_cols;
+    if (n > 0) {
+        memset(blanks, ' ', (size_t)n);
+        blanks[n] = '\0';
+        tui_print_at(cell->last_col, 1, blanks, s_hud_fg, s_hud_bg);
+    }
+    cell->last_col = 0;
+    cell->last_len = 0;
+    cell->last_rendered[0] = '\0';
+}
+
 bool tui_hud_remove(const char *name)
 {
     int i;
     if (name == NULL) return false;
     for (i = 0; i < P4_CONFIG_WS_HUD_MAX; i++) {
         if (s_hud_cells[i].used && strcmp(s_hud_cells[i].name, name) == 0) {
+            hud_cell_erase(&s_hud_cells[i]);
             memset(&s_hud_cells[i], 0, sizeof(s_hud_cells[i]));
             return true;
         }
@@ -609,38 +660,79 @@ void tui_hud_render(void)
     int i;
     int left_col = 1;
     int right_col = tui_get_cols();
+    int colors[P4_CONFIG_WS_HUD_MAX];
+    bool changed = false;
 
     for (i = 0; i < P4_CONFIG_WS_HUD_MAX; i++) {
         ws_hud_cell_t *cell = &s_hud_cells[i];
+        uint8_t fg;
+        uint8_t bg;
+        int len;
+        int col;
+
+        colors[i] = -1;
         if (!cell->used) continue;
-        uint8_t fg = (cell->flash_left > 0) ? 15 : s_hud_fg;
-        uint8_t bg = (cell->flash_left > 0) ? 4 : s_hud_bg;
+        fg = (cell->flash_left > 0) ? 15 : s_hud_fg;
+        bg = (cell->flash_left > 0) ? 4 : s_hud_bg;
+        len = hud_text_cells(cell->text);
         if (cell->position == 0) {
-            if (strcmp(cell->last_rendered, cell->text) != 0) {
-                tui_print_at(left_col, 1, cell->text, fg, bg);
-                size_t len = strlen(cell->text);
-                if (len > sizeof(cell->last_rendered) - 1) {
-                    len = sizeof(cell->last_rendered) - 1;
-                }
-                memmove(cell->last_rendered, cell->text, len);
-                cell->last_rendered[len] = '\0';
-            }
-            left_col += (int)strlen(cell->text) + 1;
+            col = left_col;
+            left_col += len + 1;
         } else {
-            int len = (int)strlen(cell->text);
             right_col -= len;
             if (right_col < left_col) right_col = left_col;
-            if (strcmp(cell->last_rendered, cell->text) != 0) {
-                tui_print_at(right_col, 1, cell->text, fg, bg);
-                size_t cp_len = strlen(cell->text);
-                if (cp_len > sizeof(cell->last_rendered) - 1) {
-                    cp_len = sizeof(cell->last_rendered) - 1;
-                }
-                memmove(cell->last_rendered, cell->text, cp_len);
-                cell->last_rendered[cp_len] = '\0';
+            col = right_col;
+        }
+        colors[i] = col;
+        if (cell->last_col != col || cell->last_len != len ||
+            cell->last_fg != fg || cell->last_bg != bg ||
+            strcmp(cell->last_rendered, cell->text) != 0) {
+            changed = true;
+        }
+    }
+
+    if (changed) {
+        /* Clear every span this layer painted, then repaint the whole band:
+         * a style/flash transition repaints the same text, expiry restores
+         * the normal palette, and removed cells disappear instead of leaving
+         * their old glyphs on row 1. */
+        for (i = 0; i < P4_CONFIG_WS_HUD_MAX; i++) {
+            if (s_hud_cells[i].used) {
+                hud_cell_erase(&s_hud_cells[i]);
             }
         }
-        if (cell->flash_left > 0) cell->flash_left--;
+        for (i = 0; i < P4_CONFIG_WS_HUD_MAX; i++) {
+            ws_hud_cell_t *cell = &s_hud_cells[i];
+            uint8_t fg;
+            uint8_t bg;
+            int len;
+
+            if (!cell->used) continue;
+            fg = (cell->flash_left > 0) ? 15 : s_hud_fg;
+            bg = (cell->flash_left > 0) ? 4 : s_hud_bg;
+            len = hud_text_cells(cell->text);
+            if (len > 0) {
+                tui_print_at(colors[i], 1, cell->text, fg, bg);
+            }
+            {
+                size_t copy_len = strlen(cell->text);
+                if (copy_len > sizeof(cell->last_rendered) - 1) {
+                    copy_len = sizeof(cell->last_rendered) - 1;
+                }
+                memmove(cell->last_rendered, cell->text, copy_len);
+                cell->last_rendered[copy_len] = '\0';
+            }
+            cell->last_col = colors[i];
+            cell->last_len = len;
+            cell->last_fg = fg;
+            cell->last_bg = bg;
+        }
+    }
+
+    for (i = 0; i < P4_CONFIG_WS_HUD_MAX; i++) {
+        if (s_hud_cells[i].used && s_hud_cells[i].flash_left > 0) {
+            s_hud_cells[i].flash_left--;
+        }
     }
 }
 
