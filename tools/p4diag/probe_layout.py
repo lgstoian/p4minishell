@@ -341,7 +341,7 @@ def probe(device, out_dir: str, opts: Optional[Dict[str, object]] = None) -> Dic
             device, out_dir, prefix="layout_list", mask_rects=mask_list,
             max_diff_ratio=float(opts.get("max_diff_ratio", 0.02)),
             tol=int(opts.get("tol", 16)),
-            prelude=list_draw, epilogue=["draw close"])
+            prelude=list_draw + ["delay 300"], epilogue=["draw close"])
         checks.extend(_prefix_truth_checks(truth_list, "layout list: "))
         artifacts.extend(truth_list["artifacts"])
         data["list_panel_truth"] = truth_list["data"]

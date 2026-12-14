@@ -120,7 +120,8 @@ def probe(device, out_dir: str, opts: Optional[Dict[str, object]] = None) -> Dic
             device, out_dir, prefix="tui",
             max_diff_ratio=float(opts.get("max_diff_ratio", 0.02)),
             tol=int(opts.get("tol", 16)),
-            prelude=list(DRAW_COMMANDS), epilogue=["draw close"])
+            prelude=list(DRAW_COMMANDS) + ["delay 300"],
+            epilogue=["draw close"])
         artifacts.extend(truth["artifacts"])
         data["panel_truth"] = truth["data"]
         checks.extend(truth["checks"])

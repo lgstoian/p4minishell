@@ -253,11 +253,15 @@ static const char *dom_presentation(uint32_t cp)
     }
     /* Anything else outside the shipped font's cmap would reach the cell sink
      * as raw UTF-8 bytes (a tofu box or codepoint garbage on the device). The
-     * TUI font carries ASCII 0x20..0x7F, box drawing 0x2500..0x257F and symbols
-     * 0x2600..0x26FF (see tools/gen_tui_font.py RANGES); those pass through.
-     * CP437 degree (0x00B0) is NOT in those ranges, so it stays "deg" above.
-     * This is presentation only - the DOM still holds the real codepoint. */
-    if (cp >= 0x80 && !((cp >= 0x2500 && cp <= 0x257F) ||
+     * TUI font carries ASCII 0x20..0x7F, Latin-1 0xA0..0xFF (accented letters
+     * like e-acute/ntilde/uuml), box drawing 0x2500..0x257F, geometric shapes
+     * 0x25A0..0x25FF and symbols 0x2600..0x26FF (see tools/gen_tui_font.py
+     * RANGES); those pass through. The typographic punctuation in STAND_INS
+     * above keeps its ASCII stand-ins first. This is presentation only - the
+     * DOM still holds the real codepoint. */
+    if (cp >= 0x80 && !((cp >= 0xA0 && cp <= 0xFF) ||
+                        (cp >= 0x2500 && cp <= 0x257F) ||
+                        (cp >= 0x25A0 && cp <= 0x25FF) ||
                         (cp >= 0x2600 && cp <= 0x26FF))) {
         return "?";
     }
