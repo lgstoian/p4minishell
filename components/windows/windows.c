@@ -1216,8 +1216,11 @@ static void windows_transcript_rows_add(const char *data, size_t len,
                           : 0;
         size_t drop = s_transcript_row_count - keep;
 
-        /* Evicted rows shift every later index: drop any live selection. */
+        /* Evicted rows shift every later index: drop any live selection and
+         * the materialized window, which now points at different rows. */
         windows_transcript_selection_clear();
+        s_transcript_render_first = 0;
+        s_transcript_render_count = 0;
         if (drop < s_transcript_row_count && keep > 0) {
             memmove(s_transcript_rows, s_transcript_rows + drop,
                     keep * sizeof(windows_transcript_row_t));
