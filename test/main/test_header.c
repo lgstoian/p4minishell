@@ -156,12 +156,17 @@ void test_header_status_wifi(void)
     TEST_ASSERT_EQUAL_STRING("MID", header_status_wifi_label(-60));
     TEST_ASSERT_EQUAL_STRING("LOW", header_status_wifi_label(-75));
     TEST_ASSERT_EQUAL_STRING("WEAK", header_status_wifi_label(-90));
+    /* Unknown RSSI is associated/OK, never labelled WEAK. */
+    TEST_ASSERT_EQUAL_STRING("OK",
+                             header_status_wifi_label(P4_CONFIG_HEADER_RSSI_UNKNOWN));
 
     TEST_ASSERT_EQUAL_INT(HEADER_TONE_ERR, header_status_wifi_tone(false, -40));
     TEST_ASSERT_EQUAL_INT(HEADER_TONE_OK, header_status_wifi_tone(true, -40));
     TEST_ASSERT_EQUAL_INT(HEADER_TONE_OK, header_status_wifi_tone(true, -60));
     TEST_ASSERT_EQUAL_INT(HEADER_TONE_WARN, header_status_wifi_tone(true, -75));
     TEST_ASSERT_EQUAL_INT(HEADER_TONE_ERR, header_status_wifi_tone(true, -90));
+    TEST_ASSERT_EQUAL_INT(HEADER_TONE_OK,
+                          header_status_wifi_tone(true, P4_CONFIG_HEADER_RSSI_UNKNOWN));
 }
 
 void test_header_status_bt_usb(void)

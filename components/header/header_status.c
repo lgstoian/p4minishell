@@ -30,6 +30,7 @@ const char *header_status_glyph(header_status_kind_t kind)
 
 const char *header_status_wifi_label(int rssi)
 {
+    if (rssi == P4_CONFIG_HEADER_RSSI_UNKNOWN) return "OK";
     if (rssi >= P4_CONFIG_HEADER_RSSI_STRONG) return "HI";
     if (rssi >= P4_CONFIG_HEADER_RSSI_GOOD)   return "MID";
     if (rssi >= P4_CONFIG_HEADER_RSSI_WEAK)   return "LOW";
