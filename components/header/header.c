@@ -107,43 +107,6 @@ typedef struct {
     header_notify_level_t level;
 } header_notification_update_t;
 
-typedef struct {
-    bool connected;
-    int rssi;
-} header_wifi_update_t;
-
-typedef struct {
-    bool enabled;
-    bool connected;
-} header_bluetooth_update_t;
-
-typedef struct {
-    bool connected;
-} header_toggle_update_t;
-
-typedef struct {
-    int percent;
-    bool adc_ready;
-} header_battery_update_t;
-
-typedef struct {
-    header_sd_state_t state;
-} header_sd_update_t;
-
-typedef struct {
-    uint32_t free_heap_bytes;
-    uint32_t total_heap_bytes;
-} header_mem_update_t;
-
-typedef struct {
-    int cpu_percent;
-    uint32_t task_count;
-} header_cpu_update_t;
-
-typedef struct {
-    uint32_t uptime_seconds;
-} header_uptime_update_t;
-
 /* ---- Static widget handles ---- */
 static lv_obj_t *s_header_root;
 static lv_obj_t *s_notification_label;
@@ -1145,14 +1108,7 @@ static void header_async_notification(void *user_data) {
     }
     header_render();
 }
-static void header_async_wifi(void *u_data)       { free(u_data); header_render(); }
-static void header_async_battery(void *u_data)    { free(u_data); header_render(); }
-static void header_async_bluetooth(void *u_data)  { free(u_data); header_render(); }
-static void header_async_usb(void *u_data)        { free(u_data); header_render(); }
-static void header_async_sd(void *u_data)         { free(u_data); header_render(); }
-static void header_async_mem(void *u_data)        { free(u_data); header_render(); }
-static void header_async_cpu(void *u_data)        { free(u_data); header_render(); }
-static void header_async_uptime(void *u_data)     { free(u_data); header_render(); }
+
 /* ========================================================================
  * HEADER TOUCH (long-press shows build identity)
  * ======================================================================== */
@@ -1532,11 +1488,7 @@ void header_update_wifi(bool connected, int rssi)
 {
     s_header_state.wifi_connected = connected;
     s_header_state.wifi_rssi = rssi;
-    header_wifi_update_t *u = calloc(1, sizeof(*u));
-    if (u != NULL) {
-        u->connected = connected; u->rssi = rssi;
-        if (!header_schedule(header_async_wifi, u)) { free(u); header_render(); }
-    } else { header_render(); }
+    if (!header_schedule(header_async_refresh, NULL)) header_render();
 }
 
 void header_update_battery(int percent, bool adc_ready)
@@ -1544,43 +1496,26 @@ void header_update_battery(int percent, bool adc_ready)
     int clamped = (percent < 0) ? 0 : (percent > 100) ? 100 : percent;
     s_header_state.battery_percent = clamped;
     s_header_state.battery_adc_ready = adc_ready;
-    header_battery_update_t *u = calloc(1, sizeof(*u));
-    if (u != NULL) {
-        u->percent = clamped;
-        u->adc_ready = adc_ready;
-        if (!header_schedule(header_async_battery, u)) { free(u); header_render(); }
-    } else { header_render(); }
+    if (!header_schedule(header_async_refresh, NULL)) header_render();
 }
 
 void header_update_bluetooth(bool enabled, bool connected)
 {
     s_header_state.bluetooth_enabled = enabled;
     s_header_state.bluetooth_connected = connected;
-    header_bluetooth_update_t *u = calloc(1, sizeof(*u));
-    if (u != NULL) {
-        u->enabled = enabled; u->connected = connected;
-        if (!header_schedule(header_async_bluetooth, u)) { free(u); header_render(); }
-    } else { header_render(); }
+    if (!header_schedule(header_async_refresh, NULL)) header_render();
 }
 
 void header_update_usb(bool connected)
 {
     s_header_state.usb_connected = connected;
-    header_toggle_update_t *u = calloc(1, sizeof(*u));
-    if (u != NULL) {
-        u->connected = connected;
-        if (!header_schedule(header_async_usb, u)) { free(u); header_render(); }
-    } else { header_render(); }
+    if (!header_schedule(header_async_refresh, NULL)) header_render();
 }
 
 void header_update_sd(header_sd_state_t state)
 {
     s_header_state.sd_state = state;
-    header_sd_update_t *u = calloc(1, sizeof(*u));
-    if (u != NULL) {
-        u->state = state;
-        if (!header_schedule(header_async_sd, u)) { free(u); header_render(); }
-    } else { header_render(); }
+    if (!header_schedule(header_async_refresh, NULL)) header_render();
 }
 
 void header_force_render(void)
@@ -1666,12 +1601,7 @@ void header_update_mem(uint32_t free_heap_bytes, uint32_t total_heap_bytes)
 {
     s_header_state.free_heap_bytes = free_heap_bytes;
     s_header_state.total_heap_bytes = total_heap_bytes;
-    header_mem_update_t *u = calloc(1, sizeof(*u));
-    if (u != NULL) {
-        u->free_heap_bytes = free_heap_bytes;
-        u->total_heap_bytes = total_heap_bytes;
-        if (!header_schedule(header_async_mem, u)) { free(u); header_render(); }
-    } else { header_render(); }
+    if (!header_schedule(header_async_refresh, NULL)) header_render();
 }
 
 void header_update_cpu(int cpu_percent, uint32_t task_count)
@@ -1679,22 +1609,13 @@ void header_update_cpu(int cpu_percent, uint32_t task_count)
     int clamped = (cpu_percent < 0) ? 0 : (cpu_percent > 100) ? 100 : cpu_percent;
     s_header_state.cpu_percent = clamped;
     s_header_state.task_count = task_count;
-    header_cpu_update_t *u = calloc(1, sizeof(*u));
-    if (u != NULL) {
-        u->cpu_percent = clamped;
-        u->task_count = task_count;
-        if (!header_schedule(header_async_cpu, u)) { free(u); header_render(); }
-    } else { header_render(); }
+    if (!header_schedule(header_async_refresh, NULL)) header_render();
 }
 
 void header_update_uptime(uint32_t uptime_seconds)
 {
     s_header_state.uptime_seconds = uptime_seconds;
-    header_uptime_update_t *u = calloc(1, sizeof(*u));
-    if (u != NULL) {
-        u->uptime_seconds = uptime_seconds;
-        if (!header_schedule(header_async_uptime, u)) { free(u); header_render(); }
-    } else { header_render(); }
+    if (!header_schedule(header_async_refresh, NULL)) header_render();
 }
 
 void header_update_batch(const header_batch_t *in)
