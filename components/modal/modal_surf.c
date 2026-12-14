@@ -749,7 +749,7 @@ int modal_dialog_run(const char *title, const char *message,
     ctx.message = message;
     ctx.button1 = button1;
     ctx.button2 = button2;
-    ctx.timeout_ms = timeout_ms ? timeout_ms : P4_CONFIG_TUI_TIMEOUT_DEFAULT_MS;
+    ctx.timeout_ms = timeout_ms;
     if (modal_surface_run(&dialog_surface, &ctx, &errorlevel) != ESP_OK) return -1;
     return ctx.result;
 }
@@ -909,7 +909,7 @@ int modal_list_run(const char *title, const char **items, int count, uint32_t ti
     ctx.title = title;
     ctx.items = items;
     ctx.count = count;
-    ctx.timeout_ms = timeout_ms ? timeout_ms : P4_CONFIG_TUI_TIMEOUT_DEFAULT_MS;
+    ctx.timeout_ms = timeout_ms;
     if (count <= 0 || items == NULL) return -1;
     if (modal_surface_run(&list_surface, &ctx, &errorlevel) != ESP_OK) return -1;
     return ctx.result;
@@ -1060,7 +1060,7 @@ int modal_ask_run(const char *prompt, const char *default_text, bool password,
     ctx.password = password;
     ctx.out = result;
     ctx.out_size = result_size;
-    ctx.timeout_ms = timeout_ms ? timeout_ms : P4_CONFIG_TUI_TIMEOUT_DEFAULT_MS;
+    ctx.timeout_ms = timeout_ms;
     if (modal_surface_run(&ask_surface, &ctx, &errorlevel) != ESP_OK) return -1;
     if (ctx.result != 0) { result[0] = '\0'; return -1; }
     return 0;
@@ -1335,7 +1335,7 @@ int modal_filebrowser_run(const char *title, const char *start_path,
     if (!selected_path || path_size==0) return -1;
     selected_path[0] = '\0';
     ctx.title = title;
-    ctx.timeout_ms = timeout_ms ? timeout_ms : P4_CONFIG_TUI_TIMEOUT_DEFAULT_MS;
+    ctx.timeout_ms = timeout_ms;
     if (start_path && start_path[0]) {
         /* Resolve the shell's `sd:`/relative form to a real VFS path before
          * opendir(), otherwise `browse sd:/APPS` shows the label but lists
@@ -1576,7 +1576,7 @@ int modal_viewer_run(const char *title, const char *file_path, uint32_t timeout_
     } else {
         ctx.path = file_path;
     }
-    ctx.timeout_ms = timeout_ms ? timeout_ms : P4_CONFIG_TUI_TIMEOUT_DEFAULT_MS;
+    ctx.timeout_ms = timeout_ms;
     ctx.raw = false;
     if (modal_surface_run(&viewer_surface, &ctx, &el) != ESP_OK) return -1;
     return 0;
@@ -1595,7 +1595,7 @@ int modal_viewer_run_raw(const char *title, const char *file_path, uint32_t time
     } else {
         ctx.path = file_path;
     }
-    ctx.timeout_ms = timeout_ms ? timeout_ms : P4_CONFIG_TUI_TIMEOUT_DEFAULT_MS;
+    ctx.timeout_ms = timeout_ms;
     ctx.raw = raw;
     if (modal_surface_run(&viewer_surface, &ctx, &el) != ESP_OK) return -1;
     return 0;
@@ -1938,7 +1938,7 @@ int modal_image_run_vga(const char *title, const char *file_path,
 
     ctx.title = title;
     ctx.path = file_path;
-    ctx.timeout_ms = timeout_ms ? timeout_ms : P4_CONFIG_TUI_TIMEOUT_DEFAULT_MS;
+    ctx.timeout_ms = timeout_ms;
     ctx.fit = fit;
     ctx.vga = vga;
     if (modal_surface_run(&image_surface, &ctx, &el) != ESP_OK) {
@@ -2149,7 +2149,7 @@ int modal_hexview_run(const char *title, const char *file_path, uint32_t timeout
     } else {
         ctx.path = file_path;
     }
-    ctx.timeout_ms = timeout_ms ? timeout_ms : P4_CONFIG_TUI_TIMEOUT_DEFAULT_MS;
+    ctx.timeout_ms = timeout_ms;
     if (modal_surface_run(&hex_surface, &ctx, &el) != ESP_OK) return -1;
     return 0;
 }
@@ -2164,7 +2164,7 @@ int modal_hexview_run_buf(const char *title, const uint8_t *bytes, size_t len,
     ctx.mem_bytes = bytes;
     ctx.mem_len = len;
     ctx.mem_base = base_addr;
-    ctx.timeout_ms = timeout_ms ? timeout_ms : P4_CONFIG_TUI_TIMEOUT_DEFAULT_MS;
+    ctx.timeout_ms = timeout_ms;
     if (bytes == NULL || len == 0) return -1;
     if (modal_surface_run(&hex_surface, &ctx, &el) != ESP_OK) return -1;
     return 0;
@@ -2492,7 +2492,7 @@ int modal_form_run(const char *title, modal_form_field_t *fields, int count,
     ctx.title = title;
     ctx.fields = fields;
     ctx.count = count;
-    ctx.timeout_ms = timeout_ms ? timeout_ms : P4_CONFIG_TUI_TIMEOUT_DEFAULT_MS;
+    ctx.timeout_ms = timeout_ms;
     if (modal_surface_run(&form_surface, &ctx, &errorlevel) != ESP_OK) {
         return -1;
     }
@@ -2527,7 +2527,7 @@ int modal_form_run_ex(const char *title, modal_form_field_t *fields, int count,
     ctx.accept_label = accept_label;
     ctx.cancel_label = cancel_label;
     ctx.out_focus = out_focus;
-    ctx.timeout_ms = timeout_ms ? timeout_ms : P4_CONFIG_TUI_TIMEOUT_DEFAULT_MS;
+    ctx.timeout_ms = timeout_ms;
     if (modal_surface_run(&form_ex_surface, &ctx, &errorlevel) != ESP_OK) {
         return -1;
     }
@@ -2795,7 +2795,7 @@ int modal_picker_run(const char *title, const char **items, int count,
     ctx.items = items;
     ctx.count = count;
     ctx.focus = modal_focus_clamp(initial, count);
-    ctx.timeout_ms = timeout_ms ? timeout_ms : P4_CONFIG_TUI_TIMEOUT_DEFAULT_MS;
+    ctx.timeout_ms = timeout_ms;
     if (modal_surface_run(&picker_surface, &ctx, &errorlevel) != ESP_OK) {
         return -1;
     }
@@ -3062,7 +3062,7 @@ int modal_progress_run(const char *title, const char *label, uint32_t total,
     ctx.total = total;
     ctx.tick_ms = tick_ms;
     ctx.step = step;
-    ctx.timeout_ms = timeout_ms ? timeout_ms : P4_CONFIG_TUI_TIMEOUT_DEFAULT_MS;
+    ctx.timeout_ms = timeout_ms;
     progress_set_label(label);
     if (modal_surface_run(&progress_surface, &ctx, &errorlevel) != ESP_OK) {
         return -1;
