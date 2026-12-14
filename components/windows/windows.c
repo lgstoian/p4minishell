@@ -1313,9 +1313,19 @@ static void windows_transcript_remeasure_all(void)
     }
     for (i = 0; i < s_transcript_row_count; i++) {
         windows_transcript_row_t *row = &s_transcript_rows[i];
-        int32_t h = windows_transcript_measure_row(s_transcript_staged + row->off,
-                                                   row->len, row->fg);
+        int32_t h = row->h;
 
+        /* The worker may re-copy the staged buffer at any moment: snapshot
+         * each row through the staging mutex, only for the rendered epoch. */
+        windows_stage_lock();
+        if (s_transcript_staged != NULL &&
+            s_transcript_staged_epoch == s_transcript_rendered_epoch &&
+            row->off <= P4_CONFIG_TRANSCRIPT_RECOLOR_BYTES &&
+            row->len <= P4_CONFIG_TRANSCRIPT_RECOLOR_BYTES - row->off) {
+            h = windows_transcript_measure_row(s_transcript_staged + row->off,
+                                               row->len, row->fg);
+        }
+        windows_stage_unlock();
         row->h = h < 0 ? 0 : h;
     }
     windows_transcript_prefix_rebuild();
