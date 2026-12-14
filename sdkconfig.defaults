@@ -274,9 +274,13 @@ CONFIG_ESP_HOST_WIFI_ENABLED=n
 # default while returning ~4 KB of internal RAM to the C6/SDIO bring-up.
 CONFIG_ESP_TIMER_TASK_STACK_SIZE=4096
 
-# Integrated debugger: the runtime GDB stub (`debug gdb on`) and the flash
-# coredump partition (`debug coredump save`, decoded host-side by p4dbg).
-CONFIG_ESP_SYSTEM_GDBSTUB_RUNTIME=y
+# Integrated debugger: the flash coredump partition (`debug coredump save`,
+# decoded host-side by p4dbg). The runtime GDB stub stays OFF by default: with
+# CONFIG_ESP_SYSTEM_GDBSTUB_RUNTIME on, a cold power-on on the JC1060P470C ends
+# in the USB-Serial-JTAG console flood instead of a normal boot (bugs.md V33);
+# `debug gdb on` reports honestly when the stub is not compiled in. Enable it
+# temporarily only when debugging a panic.
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 # CONFIG_ESP_COREDUMP_ENABLE_TO_NONE is not set
+# CONFIG_ESP_SYSTEM_GDBSTUB_RUNTIME is not set
 
