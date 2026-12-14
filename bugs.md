@@ -760,9 +760,16 @@ check needs `P4_WIFI_LIVE=1` and a live network.
   this is a display-path state, not a boot failure. Candidates, in order:
   a TUI alternate-screen left on by an earlier session; `screen off` /
   brightness 0 persisted; or a panel init failure on this boot.
-- **Not yet done:** a BMPX screenshot of COM3 plus `screen`/`brightness`
-  inspection once the port is free (deliberately not run while the SD push
-  owned it).
+- **2026-12-14 power-on evidence (rules out the host):** the board does not
+  start on a cold power-on **even from a plain USB charger** (no PC, no USB
+  data), screen black. On the PC the USB-Serial-JTAG enumerates (COM3
+  appears) but the console is silent and writes can time out; a driven
+  esptool reset then boots the app and the console answers. So the failure
+  is board-side boot-on-power, not the V24 host line state.
+- **Not yet done:** a serial capture at the moment of power-on on the bench
+  (with the board connected), EN/strapping and power-rail checks, and a BMPX
+  screenshot after a driven boot to see whether the panel is actually black
+  or only the backlight is off.
 - **Owner's decision (2026-12-14):** the panel repair ships in **v1.7.1**;
   v1.7.0 is wrapped without it.
 
