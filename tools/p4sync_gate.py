@@ -783,7 +783,11 @@ def check_parity_canaries(c: Checklist) -> None:
             bad_tag != P.PROTO_TAG and
             proto_tag_from_header(header) == P.PROTO_TAG)
 
-    tampered = re.sub(r"(P4_CONFIG_VERSION_PATCH\s+)0", r"\g<1>9", config)
+    # Bump whatever the patch digit is (it read "0" when the canary was
+    # written; a fixed literal tamper silently stops tampering at the next
+    # version bump).
+    tampered = re.sub(r"(P4_CONFIG_VERSION_PATCH\s+)(\d+)",
+                      lambda m: m.group(1) + str(int(m.group(2)) + 1), config)
     bad_version = version_from_config(tampered)
     c.check("parity version canary goes red on a changed version",
             bad_version not in ("", C.HOST_FIRMWARE_VERSION) and
