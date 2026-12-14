@@ -9,7 +9,7 @@ from their owning folders. Nothing is invented: every file in the archive is a
 repository asset that a push tool would place on the card.
 
 Usage:
-    python tools/make_sd_archive.py [--out release/p4minishell-sd-v1.5.0.zip]
+    python tools/make_sd_archive.py [--out release/p4minishell-sd-<version>.zip]
                                     [--fonts all|dejavu|none]
                                     [--dry-run]
 """
@@ -26,7 +26,30 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "apps"))
 from app_manifest import deploy_list  # noqa: E402
 
-README = """P4MiniShell v1.5.0 - SD card payload
+
+def release_version() -> str:
+    """Read the frozen P4_CONFIG_VERSION_* macros from the committed config.
+
+    Same single source of truth as make_release.py: a hardcoded stamp here
+    once shipped an SD payload labelled v1.5.0 for a v1.7.0 release.
+    """
+    import re
+    path = os.path.join(ROOT, "p4minishell_config.h")
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        text = fh.read()
+    parts = []
+    for macro in ("MAJOR", "MINOR", "PATCH"):
+        match = re.search(r"#define\s+P4_CONFIG_VERSION_%s\s+(\d+)" % macro,
+                          text)
+        if not match:
+            raise RuntimeError("missing P4_CONFIG_VERSION_%s" % macro)
+        parts.append(match.group(1))
+    return "v" + ".".join(parts)
+
+
+VERSION = release_version()
+
+README = """P4MiniShell %s - SD card payload
 =====================================
 
 Copy the CONTENTS of this folder to the root of a FAT32 microSD card (or a USB
@@ -38,7 +61,7 @@ Quick start: insert the card, boot, type `launch /list`.
 
 Every file here is project-authored or a bundled third-party asset; see
 licence.md in the source repository.
-"""
+""" % VERSION
 
 
 def add_file(sd_dir: str, remote: str, local: str) -> bool:
@@ -51,7 +74,7 @@ def add_file(sd_dir: str, remote: str, local: str) -> bool:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(
-        ROOT, "release", "p4minishell-sd-v1.5.0.zip"))
+        ROOT, "release", "p4minishell-sd-%s.zip" % VERSION))
     ap.add_argument("--fonts", choices=("all", "dejavu", "none"), default="dejavu")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
