@@ -433,6 +433,12 @@ GATES: Tuple[Gate, ...] = (
          "injected mock-device roundtrip; no serial port"),
     Gate("diag_canary", "p4diag contract gate canary",
          ("host_diag_gate.py", "--self-test"), "selftest"),
+    Gate("coverage", "component coverage registry",
+         ("coverage_gate.py", "--check"), "host",
+         "every tagged component module is referenced by a test/gate/suite/"
+         "p4diag owner or has an explicit registry reason"),
+    Gate("coverage_canary", "coverage registry canary",
+         ("coverage_gate.py", "--self-test"), "selftest"),
     # Host-only LUFA adaptation: verbatim named constants + the canonical boot
     # descriptor IDEA re-expressed as our own pure helper. The gcc-built check
     # compiles the shipped decoder, so real generated descriptors are decoded

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "note": "Genuine v1.7.3 coverage gaps: modules with no owning test_*.c, host gate, suite or p4diag probe reference. Each entry needs a non-empty reason; remove the entry once real coverage lands.",
+  "entries": {
+    "camera": {
+      "reason": "v1.7.3 gap - hardware-only camera capture (camera init/snap) has no host or board suite driver; add a camera probe/suite on a board with a camera fitted"
+    },
+    "event_bus": {
+      "reason": "v1.7.3 gap - typed publish/subscribe core has no unit test; add test/main/test_event_bus.c and a host-lane entry"
+    },
+    "state_machine": {
+      "reason": "v1.7.3 gap - generic finite state machine helper has no unit test; add test/main/test_state_machine.c"
+    },
+    "tab5kbd": {
+      "reason": "v1.7.3 gap - M5Stack Tab5 keyboard driver (HID input + RGB LEDs) has no host/board test; needs COM6 coverage"
+    }
+  }
+}
