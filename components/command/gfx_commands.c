@@ -983,7 +983,7 @@ bool shell_command_gfx(int argc, char **argv)
         shell_transcript_appendf_ansi(SH_ERR "gfx: missing subcommand\n" SH_RST);
             shell_transcript_appendf_ansi("Usage: gfx init|close|status|stats|clear|pixel|line|lineaa|rect|rectaa|circle|circleaa|hline|vline|triangle|ellipse|polygon|gradient|gradientstops|fill|text|show|image|load|blit|blitmany|composite|compositeq|dither|free|slots|tile|particles|layer|save|vga <args>\n");
             shell_transcript_appendf_ansi("       blitmany [/a:<cols>,<cw>,<ch>] takes idx x y triples (sprite sheet); composite blends a slot as a translucent layer\n");
-            shell_transcript_appendf_ansi("       gradientstops blends up to 8 RGB stops; compositeq uses 0..1024 alpha; dither prints DOS-index cells\n");
+            shell_transcript_appendf_ansi("       gradientstops blends up to 8 RGB stops; compositeq uses 0..1024 alpha [transparent]; dither prints DOS-index cells\n");
             shell_transcript_appendf_ansi("       /smooth on blitmany /s: or image uses the one bilinear sampler (same canvas, no second renderer)\n");
             shell_transcript_appendf_ansi("       tile create|set|draw|free|list; particles seed|emit|step|draw|clear; layer bind|dirty|present|visible\n");
             shell_transcript_appendf_ansi("       vga init|close|palette|pixel|fill|image|present|scale|stats|vsync: 320x200 indexed Mode 13h canvas in the ONE RGB565 surface\n");
@@ -1734,15 +1734,19 @@ bool shell_command_gfx(int argc, char **argv)
     }
 
     if (shell_text_equals_ignore_case(argv[1], "compositeq")) {
-        /* gfx compositeq <slot> <x> <y> <alpha 0..1024>: Q10 alpha layer.
-         * Finer than `composite` (0..256) for smooth translucent art. */
+        /* gfx compositeq <slot> <x> <y> <alpha 0..1024> [transparent]:
+         * Q10 alpha layer. Finer than `composite` (0..256) for smooth
+         * translucent art; the optional key skips the sprite's black
+         * background so an alpha ball is not stamped inside a black box. */
         int slot;
         int alpha;
         char *end = NULL;
+        bool use_t = false;
+        uint16_t tcolor = 0x0000;
 
         if (!gfx_require_foreground()) return false;
-        if (argc != 6) {
-            shell_transcript_appendf_ansi(SH_ERR "gfx compositeq: usage: gfx compositeq <slot 0..%d> <x> <y> <alpha 0..1024>\n" SH_RST,
+        if (argc != 6 && argc != 7) {
+            shell_transcript_appendf_ansi(SH_ERR "gfx compositeq: usage: gfx compositeq <slot 0..%d> <x> <y> <alpha 0..1024> [transparent]\n" SH_RST,
                                           GFX_SPR_SLOTS - 1);
             batch_set_errorlevel(2);
             return false;
@@ -1765,8 +1769,19 @@ bool shell_command_gfx(int argc, char **argv)
             batch_set_errorlevel(2);
             return false;
         }
-        gfx_surface_composite_q10(&s_gfx, &s_gfx_spr[slot],
-                                  atoi(argv[3]), atoi(argv[4]), (unsigned)alpha);
+        if (argc > 6) {
+            use_t = true;
+            tcolor = gfx_color_arg(argv[6], 0x0000);
+        }
+        if (use_t) {
+            gfx_surface_composite_q10_keyed(&s_gfx, &s_gfx_spr[slot],
+                                            atoi(argv[3]), atoi(argv[4]),
+                                            (unsigned)alpha, tcolor);
+        } else {
+            gfx_surface_composite_q10(&s_gfx, &s_gfx_spr[slot],
+                                      atoi(argv[3]), atoi(argv[4]),
+                                      (unsigned)alpha);
+        }
         batch_set_errorlevel(0);
         return true;
     }

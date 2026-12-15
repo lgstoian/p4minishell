@@ -186,7 +186,7 @@ on-disk index — always live.
 
 ### 12. Browser and app sweep (v1.4.0)
 
-- **Browser:** `browser <url|file>` renders HTML+CSS visibly in the 80x25 TUI
+- **Browser:** `browser <url|file>` renders HTML+CSS visibly in the 100x30 TUI
   page (headings, lists, links, tables, CSS colours, BMP images as coloured
   blocks, and in-page JS `onload`/`onclick`), with navigation history,
   bookmarks, Basic auth, and an offline SD path. `browser js <id>` dispatches an
@@ -390,7 +390,7 @@ hardware recapture completed in v1.7.3 (the docs gallery now carries current
 device captures plus the missing apps).** No hardware sign-off is claimed for
 the host proofs themselves.
 
-- **One explicit look:** a modern take on retro MS-DOS - an 80x25 CP437 cell
+- **One explicit look:** a modern take on retro MS-DOS - an 100x30 CP437 cell
   grid, box-drawn panels, the DOS/CGA palette, a chunky bitmap cell font, status
   bars and keyboard menus. Denser information and smoother interaction, not web
   cards or gradients; still the one cell renderer/sampler, one CSS colour
@@ -433,7 +433,7 @@ on-board suites remain the authority (`harness.md` §0/§2.2).
 - **Mode 13h indexed canvas.** `gfx vga` adds one 320x200 8bpp VRAM plane and
   one 256-entry palette to the one RGB565 surface/raster path; `draw vga`,
   `image /vga`, `video /vga`, `gfx3d vga` and `browser vga` share the one
-  quantiser. The 80x25 DOS identity is unchanged.
+  quantiser. The 100x30 DOS identity is unchanged.
 - **QuickJS on the host.** A pure engine tier runs real inline scripts, click
   handlers, repeating timers and canvas rasterization in CI; the firmware gains
   repeating `setInterval`, one Promise `fetch`, single-fire document listeners

@@ -114,7 +114,7 @@ MOCK_PNG = bytes.fromhex(
     "0000000d49444154789c636000020000050001a5f645400000000049454e44ae426082")
 MOCK_STATUS = "\n".join([
     "sync.proto: p4sync-1",
-    "sync.version: v1.7.4",
+    "sync.version: v1.7.5",
     "sync.features: " + ",".join(FIRMWARE_FEATURES),
     "sync.board: jc1060p470c",
     "sync.sd: mounted",

@@ -964,13 +964,23 @@ bool shell_command_draw(int argc, char **argv)
             char rows_text[8];
 
             tui_enter_fullscreen();
+            /* Apply the post-fullscreen reflow synchronously before an app
+             * draws: otherwise SNAKE's first box used the old 98-column
+             * surface and only reflowed to 100 columns afterwards. */
+            tui_refresh_fonts();
             /* Fullscreen reclaims the header and input row, so the live grid
-             * can grow (48x38 -> 48x40 on the portrait JC1060). Republish the
-             * grid for apps that size their frame AFTER `draw fullscreen on`
-             * (SNAKE): the extra bottom rows otherwise stayed unpainted and
-             * let the shell transcript show through as a stray glyph. */
-            snprintf(cols_text, sizeof(cols_text), "%d", tui_get_cols());
-            snprintf(rows_text, sizeof(rows_text), "%d", tui_get_rows());
+             * can grow (48x38 -> 48x40 on the portrait JC1060, 100x30 -> 100x33
+             * on the Tab5). Republish the resolved app grid for apps that size
+             * their frame AFTER `draw fullscreen on` (SNAKE); reading the live
+             * s_cols here can still be one layout tick stale. */
+            {
+                int cols = 0;
+                int rows = 0;
+
+                tui_app_grid(&cols, &rows, NULL, NULL);
+                snprintf(cols_text, sizeof(cols_text), "%d", cols);
+                snprintf(rows_text, sizeof(rows_text), "%d", rows);
+            }
             (void)shell_env_set("TUICOLS", cols_text);
             (void)shell_env_set("TUIROWS", rows_text);
             batch_set_errorlevel(0);

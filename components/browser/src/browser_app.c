@@ -374,11 +374,11 @@ static bool browser_app_key(void *ctx_ptr, uint8_t key_code, uint8_t modifiers,
         browser_app_refresh(ctx);
         return true;
     case MODAL_KEY_PAGE_UP:
-        tui_viewport_scroll_by(-tui_viewport_get_page_rows());
+        tui_viewport_scroll_by(-browser_app_page_rows());
         browser_app_refresh(ctx);
         return true;
     case MODAL_KEY_PAGE_DOWN:
-        tui_viewport_scroll_by(tui_viewport_get_page_rows());
+        tui_viewport_scroll_by(browser_app_page_rows());
         browser_app_refresh(ctx);
         return true;
     default:

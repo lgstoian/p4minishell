@@ -316,6 +316,17 @@ def run(dev, ctx):
     dump = _dump(dev)
     _assert_page(c, dump)
 
+    # Inline image + scroll regressions (v1.7.5): the fixture's local PNG/JPG
+    # must decode through the one image loader, and PageDown must advance by
+    # visible rows instead of resetting to offset 0.
+    images = dev.run("webapp images", timeout=20)
+    c.expect("offline HTML image decoded", "state=resized", images)
+    c.expect("offline HTML image source reported",
+             "sd:/WIKI/ESP32-MODULE.PNG", images)
+    key = dev.run("browser key pagedown", timeout=30)
+    c.check("offline HTML page scrolls by visible rows",
+            "handled=1" in key and "offset 0 -> 0" not in key, key[-200:])
+
     if os.environ.get("P4_WIFI_LIVE") != "1":
         c.check("live Wikipedia leg executed (P4_WIFI_LIVE=1)", False,
                 "v1.4.3 claimed a live full render but the gate never enabled "

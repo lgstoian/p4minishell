@@ -591,6 +591,13 @@ uint16_t gfx_blend_565_q10(uint16_t dst, uint16_t src, unsigned coverage10);
 void gfx_surface_composite_q10(gfx_surface_t *dst, const gfx_surface_t *src,
                                int x, int y, unsigned coverage10);
 
+/** Q10 composite that skips source pixels equal to @p transparent before
+ *  blending (a keyed translucent sprite over the one raster path). */
+void gfx_surface_composite_q10_keyed(gfx_surface_t *dst,
+                                     const gfx_surface_t *src,
+                                     int x, int y, unsigned coverage10,
+                                     uint16_t transparent);
+
 /**
  * Linear gradient with up to GFX_GRAD_MAX_STOPS 24-bit RGB stops. @p colors
  * holds RGB888 words, @p stops holds ascending 0..256 positions; @p n is the

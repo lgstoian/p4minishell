@@ -28,9 +28,9 @@ size and is not blank. A blank screen (uniform pixels) is the failure this
 pipeline exists to catch: an app that drew nothing, a display that slept, or
 a capture of a shell that had already replaced the app.
 
-The docs folder is 1024x600 by convention (the reference board). On a
-different panel the check fails with the measured size instead of publishing
-a wrong-size PNG, so a Tab5 run cannot silently overwrite the docs set.
+The docs folder is landscape by convention (1280x720, the Tab5/COM6 panel).
+Portrait runs still drive and check every app, but only the landscape capture
+is published, so the GitHub gallery cannot silently become a portrait set.
 
 Everything is idempotent: the payloads stay installed (like ``push_apps.py``)
 and only per-run artifacts (snapshots, temp CSVs, service logs, pulled BMPs)
@@ -63,7 +63,7 @@ DOCS = os.path.join(ROOT, "docs", "assets", "apps")
 # explicitly reviewed step (tools/publish_gallery.py); a normal `git add -A`
 # after a suite run must never commit a screenshot into the docs tree.
 STAGING = os.path.join(ROOT, "screenshots", "gallery")
-REFERENCE_SIZE = (1024, 600)
+REFERENCE_SIZE = (1280, 720)
 
 # Apps whose PNG was written by the current run (the final gate uses this so a
 # stale file from an older run can never stand in for a failed capture).
@@ -75,17 +75,17 @@ WRITTEN = set()
 ATTEMPTED = set()
 
 # The serial mirror must model the LIVE TUI grid: the Tab5 portrait panel runs
-# an ~80x97 grid, so the default 25-row model silently drops every row past 25
+# a ~88x97 portrait grid, so the default 25-row model silently drops every row past 25
 # and a healthy mirrored frame reads as lit_rows=0 (the v1.7.0 sweep's mirror
 # failures on COM6). run() fills these from `tui status` before driving apps.
-MIRROR_ROWS = 25
-MIRROR_COLS = 80
+MIRROR_ROWS = 30
+MIRROR_COLS = 100
 
 
 def _probe_grid(dev, c):
-    """Size the mirror from the live `tui status` grid (80x25 fallback)."""
+    """Size the mirror from the live `tui status` grid (100x30 fallback)."""
     global MIRROR_ROWS, MIRROR_COLS
-    MIRROR_ROWS, MIRROR_COLS = 25, 80
+    MIRROR_ROWS, MIRROR_COLS = 30, 100
     try:
         out = dev.run("tui status", timeout=20)
         # Same report line p4test/agent.py parses for its live-grid snippets:
@@ -96,7 +96,7 @@ def _probe_grid(dev, c):
     except PanicError:
         raise
     except Exception as exc:  # noqa: BLE001 - fall back to the classic grid
-        c.note("tui status grid probe failed (%s); mirror falls back to 80x25"
+        c.note("tui status grid probe failed (%s); mirror falls back to 100x30"
                % exc)
 
 sys.path.insert(0, APPS)
@@ -164,7 +164,7 @@ SPECS = [
     dict(app="elite", cmd="launch ELITE", start="[M-ELITE-DOCKED]",
          shot="stream", shot_delay=2.0, quit=["5"], end="[M-ELITE-DONE]"),
     dict(app="browser", cmd="launch BROWSER", start="[M-BROWSER]",
-         shot="stream", shot_delay=3.0,
+         shot="stream", shot_delay=3.0, drive_budget=420.0,
          # The browser modal close is a TWO-step confirm by design: the first
          # key arms "Close browser? (y/n)" and over SERIAL the armed confirm
          # is answered by a second `q` (browser_app_serial routes it to
@@ -188,7 +188,7 @@ SPECS = [
          quit=["q", "5"], end_shell=True),
 
     # ---- games / adventures: a few moves so the shot looks alive -------
-    dict(app="adventure", cmd="launch ADVENT", start="[M-ADV]",
+    dict(app="advent", cmd="launch ADVENT", start="[M-ADV]",
          prompt="What now?",
          pre=[(1.0, "n", "---"), (0.3, "w", "---"),
               (0.3, "snap", "[M-ADV-SNAP]")],

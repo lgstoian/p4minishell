@@ -2,7 +2,7 @@
 
 Complete reference for all shell commands available in P4MiniShell.
 
-> **Applies to firmware v1.7.4** (ESP-IDF v5.5.6, ESP32-P4 + ESP32-C6). This is
+> **Applies to firmware v1.7.5** (ESP-IDF v5.5.6, ESP32-P4 + ESP32-C6). This is
 > the authoritative command reference; the on-device `help /all` mirrors it.
 > Current verified test baselines live in [`test/README.md`](test/README.md).
 > Hardware-free pre-gates (`tools/host_batch_run.py` for real `.bat` fixtures,
@@ -146,7 +146,7 @@ precision: `@c%-10s@R` and `@M%8.2f@R` behave as expected.
 | `dialog`, `list`, `ask`, `browse`, `view`, `hexview`, `image`, `form` | `components/command/tui_commands.c` + `components/modal/modal_surf.c` (dispatched from `components/command/command.c`) |
 | `screen` (`run`/`flow`/`info`) | `components/command/screen_commands.c` (flat KEY=VALUE reader + argv synthesis into the existing `dialog`/`list`/`ask`/`form`/`menu` verbs — no second surface; `flow` walks a declarative `.FLOW` graph over `.FRM` nodes) |
 | `draw` (`box`/`line`/`fill`/`text`/`clear`/`window`/`close`/`refresh`/`fullscreen`) | `components/tui/tui.c` (`tui_draw_box` `components/tui/tui.c` title+style via `tui_cell_set` `components/tui/tui.c` `utf8[4]` `components/tui/tui.h` single `SH_BOX_TL`/`H`/`V` double `SH_BOX_TL2`/`H2`/`V2` rounded `SH_BOX_TLR`/`TRR`/`BLR`/`BRR`, `tui_draw_line` `components/tui/tui.c` single/double/heavy, `tui_fill` `tui_print_at`, `tui_flush` `components/tui/tui.c` recolor `#RRGGBB` per fg run `ansi_get_palette_color`, `tui_enter_fullscreen` `components/tui/tui.c` / `windows_set_fullscreen` `components/windows/windows.c`, `windows_notify_keyboard_visibility` → `windows_refresh_tui_surface`, `tui_hide_for_modal`) + `components/command/command.c` dispatcher (auto-enters TUI for box/text/line/fill/clear/window `tui_init` `components/tui/tui.c`) |
-| `tui` (`status`/`clear`/`fullscreen`/`refresh`) | `components/tui/tui.c` (`tui_status` rect `1024x510` cols `80` rows `25` `p4minishell_config.h`, `tui_enter_fullscreen`/`tui_exit_fullscreen` `components/tui/tui.c`, `tui_refresh_surface` `components/tui/tui.c`, `tui_flush` `components/tui/tui.c`) + `components/windows/windows.c` (`windows_enter_tui_mode` keeps header visible by default, `windows_set_fullscreen`/`header_set_visible` `components/windows/windows.c` hides header only on fullscreen, `windows_notify_keyboard_visibility` / `windows_refresh_tui_surface` `components/windows/windows.c`, `tui_hide_for_modal`) |
+| `tui` (`status`/`clear`/`fullscreen`/`refresh`) | `components/tui/tui.c` (`tui_status` live rect/grid (100x30 landscape) `p4minishell_config.h`, `tui_enter_fullscreen`/`tui_exit_fullscreen` `components/tui/tui.c`, `tui_refresh_surface` `components/tui/tui.c`, `tui_flush` `components/tui/tui.c`) + `components/windows/windows.c` (`windows_enter_tui_mode` keeps header visible by default, `windows_set_fullscreen`/`header_set_visible` `components/windows/windows.c` hides header only on fullscreen, `windows_notify_keyboard_visibility` / `windows_refresh_tui_surface` `components/windows/windows.c`, `tui_hide_for_modal`) |
 | `color`, `locate`, `tui`, `draw`, `anchor` | `components/command/tui_commands.c` + `components/tui/tui.c` (`tui_set_default_color` `color` DOS parity, `tui_set_cursor` `locate` DOS parity, both TUI-aware via `tui_cell_set` `utf8[4]` and `tui_flush` recolor `#RRGGBB` per fg run) |
 | `gfx` (`init`/`close`/`status`/`stats`/`clear`/`pixel`/`line`/`rect`/`circle`/`hline`/`vline`/`triangle`/`ellipse`/`polygon`/`fill`/`text`/`show`/`image`/`load`/`blit`/`blitmany`/`lineaa`/`rectaa`/`circleaa`/`gradient`/`gradientstops`/`composite`/`compositeq`/`dither`/`free`/`slots`/`save`/`vga`) | `components/command/gfx_commands.c` + `components/gfx/gfx.c` (pure RGB565 raster, `gfx_font.c` 8x8 CP437 font) + `gfx_vga_*` indexed Mode 13h canvas |
 | `gfx3d` (`init`/`close`/`status`/`camera`/`mesh`/`draw`/`rotate`/`translate`/`scale`/`light`/`mode`/`project`/`clear`/`stats`/`identity`/`vga`) | `components/command/engine3d_commands.c` + `components/gfx3d/` (Q16 math; every pixel through the one `gfx_surface` raster path and one DOS palette) |
@@ -235,7 +235,7 @@ script serves both drives:
 | `%APPDRIVE%` | `sd:` or `usb:` — the drive the running script is on |
 | `%APPROOT%` | the script's directory in shell form (e.g. `usb:/APPS`) |
 | `%APPNAME%` | the script's stem (e.g. `NOTES`) |
-| `%TUICOLS%` `%TUIROWS%` | the live logical TUI grid the app surface lays out against (80x25 landscape, 80x97 on the 720x1280 portrait panel); restored when the script returns |
+| `%TUICOLS%` `%TUIROWS%` | the live logical TUI grid the app surface lays out against (100x30 landscape, 80x97 on the 720x1280 portrait panel); restored when the script returns |
 
 The reference apps write their data through `%APPDRIVE%`, which is why the
 identical bundle works from SD and USB (`apps/push_apps.py --drive usb:`).
@@ -263,7 +263,7 @@ Example:
 launch /list        ->  COMPANION  -  P4 Companion
                     ->  SHOWCASE  -  DOS Showcase
 launch COMPANION    ->  runs COMPANION.BAT
-launch SHOWCASE     ->  runs SHOWCASE.BAT, the flagship 80x25 dashboard
+launch SHOWCASE     ->  runs SHOWCASE.BAT, the flagship 100x30 dashboard
 ```
 
 The boot flow can offer an app automatically: a CONFIG.SYS `LAUNCH_APP=<app>`
@@ -344,7 +344,7 @@ project's `managed_components/` directories.
 ### Header long-press
 
 Pressing and holding anywhere on the top status bar shows a transient banner
-with the build identity: `P4MiniShell v1.7.4 | built <date> <time> | git
+with the build identity: `P4MiniShell v1.7.5 | built <date> <time> | git
 <hash>`. The same identity is reported by `version`, `about`, and `sysinfo`.
 
 ### header — responsive status bar
@@ -557,7 +557,7 @@ prints labeled glyph rows whose serial bytes are exact. `font list` shows
 built-ins plus `sd:/FONTS/*.ttf|*.otf` with per-role `name@px`.
 `font set <terminal|ui|reading> <name> [/save]` switches live (`/save`
 persists to CONFIG.SYS, restored at first SD mount; terminal refuses
-proportional fonts and sizes that break the 80x25 grid, naming the max that
+proportional fonts and sizes that break the 100x30 grid, naming the max that
 fits; reading defaults to the proportional UI face until an SD serif TTF is
 selected). The 80-column TUI grid automatically falls back to the committed 8 px
 extended unscii (`components/tui/tui_font_8.c`, generated by
@@ -3059,7 +3059,7 @@ immediately.
 ### dialog
 
 `dialog [/t:secs] "title" "message" [button1] [button2]` opens a native modal
-dialog that fills the live transcript region (`P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 80×25 via `windows_enter_editor_mode`/`windows_refresh_editor_surface`; hardware-tested via serial on COM11). With one button the dialog is an OK dialog;
+dialog that fills the live transcript region (`P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 100×30 via `windows_enter_editor_mode`/`windows_refresh_editor_surface`; hardware-tested via serial on COM11). With one button the dialog is an OK dialog;
 with two buttons the caller gets a binary choice. `/t:secs` auto-cancels the
 dialog after `secs` seconds if nobody interacts (like `choice /T`, hardware-tested: `dialog /t:2` → 255 after timeout), so an
 unattended batch script cannot hang on a dialog. ERRORLEVEL is `0` for the
@@ -3068,7 +3068,7 @@ first button, `1` for the second button, or `255` for cancel/Esc/timeout. Draw i
 ### list
 
 `list [/t:secs] [/v:NAME] "title" item1 [item2...]` opens a scrollable
-native list selector that fills the live transcript region (`P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 80×25 via `windows_enter_editor_mode`; hardware-tested via serial on COM11, including `/t:secs` timeout). Tap an item (or use Up/Down + Enter on a USB keyboard,
+native list selector that fills the live transcript region (`P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 100×30 via `windows_enter_editor_mode`; hardware-tested via serial on COM11, including `/t:secs` timeout). Tap an item (or use Up/Down + Enter on a USB keyboard,
 or type the 1-based number on the serial console) to select it. `/t:secs`
 auto-cancels after `secs` seconds (hardware-tested: `list /t:2` → 255). ERRORLEVEL is the 0-based index of the
 selected item, or `255` for cancel/Esc/timeout. With `/v:NAME` the selected
@@ -3077,7 +3077,7 @@ item's label is stored in the `NAME` environment variable. Fills the transcript 
 ### ask
 
 `ask [/t:secs] [/v:NAME] [/p] "prompt" [default]` opens a native text prompt
-that fills the live transcript region (`P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 80×25; hardware-tested via serial on COM11 — serial line is consumed as the answer). With the on-screen keyboard. `/t:secs` auto-cancels after `secs` seconds (hardware-tested: `ask /t:2` → 1 with `ASK_RESULT`/NAME unchanged on timeout).
+that fills the live transcript region (`P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 100×30; hardware-tested via serial on COM11 — serial line is consumed as the answer). With the on-screen keyboard. `/t:secs` auto-cancels after `secs` seconds (hardware-tested: `ask /t:2` → 1 with `ASK_RESULT`/NAME unchanged on timeout).
 The answer is stored in the `ASK_RESULT` environment variable, or in `NAME`
 when `/v:NAME` is given. `/p` masks the input (password mode; the mask covers
 the on-screen keyboard — serial input still echos). ERRORLEVEL is `0` on OK,
@@ -3246,15 +3246,15 @@ lock/conceal policy. Recovery is deleting the `SECURITY_*` lines on the SD card
 
 ### browse
 
-`browse [/t:secs] [/v:NAME] [path]` opens a native file browser modal that fills the live transcript region (`P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 80×25 via `windows_enter_editor_mode`/`windows_refresh_editor_surface`; hardware-tested via serial on COM11) using the shared modal runtime in `components/modal/` (resizes with rotation and keyboard visibility). The browser starts at `[path]` (default: current directory) and shows directories and files with the shell colour scheme. Touch: tap a file to select, tap a directory to enter, Back to go up; USB keyboard: Up/Down + Enter, Backspace to go up, Esc to cancel; serial console: type the 1-based number or `..` / `q` (hardware-tested). With `/v:NAME` the selected path is stored in the `NAME` environment variable (default `BROWSE_RESULT`). `/t:secs` auto-cancels after `secs` seconds if nobody interacts. ERRORLEVEL is `0` on selection, `1` on cancel/Esc/timeout, or `2` for usage errors.
+`browse [/t:secs] [/v:NAME] [path]` opens a native file browser modal that fills the live transcript region (`P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 100×30 via `windows_enter_editor_mode`/`windows_refresh_editor_surface`; hardware-tested via serial on COM11) using the shared modal runtime in `components/modal/` (resizes with rotation and keyboard visibility). The browser starts at `[path]` (default: current directory) and shows directories and files with the shell colour scheme. Touch: tap a file to select, tap a directory to enter, Back to go up; USB keyboard: Up/Down + Enter, Backspace to go up, Esc to cancel; serial console: type the 1-based number or `..` / `q` (hardware-tested). With `/v:NAME` the selected path is stored in the `NAME` environment variable (default `BROWSE_RESULT`). `/t:secs` auto-cancels after `secs` seconds if nobody interacts. ERRORLEVEL is `0` on selection, `1` on cancel/Esc/timeout, or `2` for usage errors.
 
 ### view
 
-`view [/t:secs] [--raw] <file>` opens a native pager that fills the live transcript region (`P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 80×25 via `windows_enter_editor_mode`; hardware-tested via serial on COM11) using the shared modal runtime in `components/modal/`. For text, a paginated read-only preview with scrolling: drag on the transcript, Up/Dn buttons, USB keyboard PageUp/PageDown or arrows, mouse wheel (`P4_CONFIG_TRANSCRIPT_SCROLL_STEP` per notch). Shows the file with line numbers and shell colours; keyboard/serial controls match `browse`. `/t:secs` auto-cancels after `secs` seconds. `.md`/`.markdown`/`.mkd` (and `.html`/`.htm`, via the HTML reader) render rendered-plain (markup stripped, tables aligned) unless `--raw` is given. A print export's form feeds show as a visible `page break` rule. **`.bmp`/`.dib` files open the image viewer** (fit-to-screen, `Esc`/`q`/Close) instead of the text pager — this is routed by the central `components/filetype/` registry. ERRORLEVEL is `0` on close (OK), `1` on cancel/Esc/timeout or a bad image, or `2` for usage or missing file. `draw` is TUI-aware when `view` is active.
+`view [/t:secs] [--raw] <file>` opens a native pager that fills the live transcript region (`P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 100×30 via `windows_enter_editor_mode`; hardware-tested via serial on COM11) using the shared modal runtime in `components/modal/`. For text, a paginated read-only preview with scrolling: drag on the transcript, Up/Dn buttons, USB keyboard PageUp/PageDown or arrows, mouse wheel (`P4_CONFIG_TRANSCRIPT_SCROLL_STEP` per notch). Shows the file with line numbers and shell colours; keyboard/serial controls match `browse`. `/t:secs` auto-cancels after `secs` seconds. `.md`/`.markdown`/`.mkd` (and `.html`/`.htm`, via the HTML reader) render rendered-plain (markup stripped, tables aligned) unless `--raw` is given. A print export's form feeds show as a visible `page break` rule. **`.bmp`/`.dib` files open the image viewer** (fit-to-screen, `Esc`/`q`/Close) instead of the text pager — this is routed by the central `components/filetype/` registry. ERRORLEVEL is `0` on close (OK), `1` on cancel/Esc/timeout or a bad image, or `2` for usage or missing file. `draw` is TUI-aware when `view` is active.
 
 ### hexview
 
-`hexview [/t:secs] <file>` opens a native hex dump viewer that fills the live transcript region (`P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 80×25 via `windows_enter_editor_mode`; hardware-tested via serial on COM11) using the shared modal runtime in `components/modal/`. Shows the file as 16-byte rows with hex and ASCII columns (e.g. `00000000  48 65 6C 6C 6F ...  |Hello...|`), scrollable with the same drag/keyboard/wheel controls as `view`. `/t:secs` auto-cancels after `secs` seconds. Keyboard/serial controls match `view`/`browse`. ERRORLEVEL is `0` on close, `1` on cancel/Esc/timeout, or `2` for usage or missing file.
+`hexview [/t:secs] <file>` opens a native hex dump viewer that fills the live transcript region (`P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 100×30 via `windows_enter_editor_mode`; hardware-tested via serial on COM11) using the shared modal runtime in `components/modal/`. Shows the file as 16-byte rows with hex and ASCII columns (e.g. `00000000  48 65 6C 6C 6F ...  |Hello...|`), scrollable with the same drag/keyboard/wheel controls as `view`. `/t:secs` auto-cancels after `secs` seconds. Keyboard/serial controls match `view`/`browse`. ERRORLEVEL is `0` on close, `1` on cancel/Esc/timeout, or `2` for usage or missing file.
 
 ### open
 
@@ -3290,7 +3290,7 @@ nesting depth 64, single JSON value per file (trailing data is an error).
 
 ### draw — TUI drawing primitives (hardware-verified on COM11)
 
-`draw` composes on the `80×25` TUI cell buffer (`components/tui/tui.c` `tui_draw_box`/`tui_draw_line`/`tui_fill`/`tui_print_at` via `tui_cell_set` `utf8[4]` `components/tui/tui.h`, `tui_flush` recolor `#RRGGBB` per fg run via `ansi_get_palette_color`). It auto-enters TUI (`tui_init` `components/tui/tui.c` → `windows_enter_tui_mode`) when no TUI/modal surface is active; inside a TUI/modal surface it reuses the active buffer. Every primitive clamps to `P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` (`p4minishell_config.h`), coordinates are 1-based DOS style.
+`draw` composes on the `100×30` TUI cell buffer (`components/tui/tui.c` `tui_draw_box`/`tui_draw_line`/`tui_fill`/`tui_print_at` via `tui_cell_set` `utf8[4]` `components/tui/tui.h`, `tui_flush` recolor `#RRGGBB` per fg run via `ansi_get_palette_color`). It auto-enters TUI (`tui_init` `components/tui/tui.c` → `windows_enter_tui_mode`) when no TUI/modal surface is active; inside a TUI/modal surface it reuses the active buffer. Every primitive clamps to `P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` (`p4minishell_config.h`), coordinates are 1-based DOS style.
 
 | Form | Meaning |
 |------|---------|
@@ -3304,7 +3304,7 @@ nesting depth 64, single JSON value per file (trailing data is an error).
 | `draw table <x> <y> <fg> <bg> "h1\|h2\|..." [row "c1\|c2\|..." ...] [/cursor:N] [/sel:a,b,...]` | Bordered table with T-junctions; first row is the header (bold on TUI). Column widths auto-fit content (max 40 each, table must fit 80 cols, max 16 cols × 32 rows). Short rows pad with empty cells; extra cells glue to the last column. `/cursor:N` (1-based data row, header excluded) renders that row bright-white bold; `/sel:a,b` renders those data rows bold (both clip silently out of range). |
 | `draw list <x> <y> <w> <h> <file> [fg] [bg] [/top:N] [/cursor:N] [/sel:a,b] [/title:T] [/count:NAME] [/countonly]` | Renders a file's lines in a bordered, selectable panel — the file-manager primitive (`dir /b > file` + `draw list`). `/top` is the 1-based first line shown (scroll), `/cursor` the 1-based highlighted line (bright), `/sel` marks lines with `*`, `/title` sets the box title. `/count:NAME` publishes the total line count to env var `NAME`; `/countonly` does just that and skips drawing (batch's `set /a` echoes and floods, so this is the non-flooding counter). Off-TUI it prints `>`/`*`-marked plain lines. Caps: 256 lines, 96 bytes/line; an empty file returns ERRORLEVEL `1`. Hardware-verified (`apps/tcmd/TCMD.BAT`). |
 | `draw clear [screen\|line\|eol\|eos]` | Clear target (default `screen`): whole grid, cursor line, cursor-to-end-of-line, or cursor-to-end-of-screen. Outside TUI emits the matching ANSI sequence (`ESC[2J`/`ESC[2K`/`ESC[0K`/`ESC[0J`). |
-| `draw image <file.bmp> <x> <y> <w> <h>` | Render a BMP into the cell grid at x,y spanning w×h cells (1-based). Each cell is an ASCII glyph from a luminance ramp coloured with the nearest DOS palette entry (foreground only — the TUI label has no per-cell background). Auto-enters TUI; reuses the single decoder in `components/gfx` (`gfx_bmp_decode_scaled_565`). The 80×25 16-color model posterizes the image; use `view` for full color. ERRORLEVEL `0`/`1`/`2`. |
+| `draw image <file.bmp> <x> <y> <w> <h>` | Render a BMP into the cell grid at x,y spanning w×h cells (1-based). Each cell is an ASCII glyph from a luminance ramp coloured with the nearest DOS palette entry (foreground only — the TUI label has no per-cell background). Auto-enters TUI; reuses the single decoder in `components/gfx` (`gfx_bmp_decode_scaled_565`). The 100×30 16-color model posterizes the image; use `view` for full color. ERRORLEVEL `0`/`1`/`2`. |
 | `draw vga <slot 1..4> <x> <y> <w> <h> <file>` (v1.7) | Opt-in 256-colour accent panel: decode a BMP/PNG/JPEG through the one `imagefile` decoder and quantise through `gfx_vga_blit_rgb565()` into a private indexed canvas, then present it as a backdrop behind the DOS boxed frame at x,y spanning w×h cells. `draw vga <slot> clear` frees the slot. The cell grid and its defaults are untouched until this verb is called. |
 | `draw window <id> <x> <y> <w> <h> [title]` | Box with window-stack semantics; `<id>` is accepted and ignored. Requires an active TUI (error `1` otherwise). |
 | `draw save` / `draw restore` | Save / restore the TUI cursor (`ESC[s` / `ESC[u]` outside TUI). |
@@ -3391,7 +3391,7 @@ A literal `#` in cell text (e.g. bar `#` fills) is recolor-escaped by
 | `wig /clear NAME` | Remove a widget. |
 | `wig /render` | Force flush of all widgets to the TUI. |
 
-Widgets are declarative records stored in a fixed-capacity table (`P4_CONFIG_WS_WIDGET_MAX`). The TUI reads the table and renders; widgets write user intent back into a slot or fire a label. All coordinates are 1-based on the 80x25 grid.
+Widgets are declarative records stored in a fixed-capacity table (`P4_CONFIG_WS_WIDGET_MAX`). The TUI reads the table and renders; widgets write user intent back into a slot or fire a label. All coordinates are 1-based on the 100x30 grid.
 
 ### pane — pane stack management (foreground only)
 
@@ -3406,7 +3406,7 @@ Widgets are declarative records stored in a fixed-capacity table (`P4_CONFIG_WS_
 | `pane /close NAME` | Remove pane from stack. |
 | `pane /list` | List all pane names. |
 
-Panes are named regions with their own scrollback, border, and title. The focus ring highlights the focused pane. Batch code can query and change focus. All coordinates are 1-based on the 80x25 grid.
+Panes are named regions with their own scrollback, border, and title. The focus ring highlights the focused pane. Batch code can query and change focus. All coordinates are 1-based on the 100x30 grid.
 
 ### hud — HUD status cells (foreground only)
 
@@ -3962,11 +3962,11 @@ ok, `1` fetch/parse/download/install failed, `2` usage or bad app name.
 
 ### color
 
-`color [fg] [bg]` — DOS `COLOR` parity (hardware-verified on COM11; TUI-aware via `components/tui/tui.c` `tui_set_default_color` and `tui_flush` per-fg recolor). With no arguments prints the current default colours (`color: fg=X bg=Y`). With one or two hex digits (`0`-`F`, case-insensitive) sets the default transcript/TUI colours used for subsequent output, matching DOS `COLOR` semantics (e.g. `color 0A` bright green on black, `color 07` light grey on black, `color 1E` yellow on blue). Values are validated; a missing or invalid colour sets ERRORLEVEL `2`, success sets `0`. The mutating form is refused in background jobs (shared display, ERRORLEVEL `1`); bare `color` reads fine anywhere. The palette itself remains the compiled-in `SH_*` scheme in `components/ansi/ansi_palette.h` via `ansi_get_palette_color` — `color` only selects the default foreground/background pair. TUI grid `P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 80×25.
+`color [fg] [bg]` — DOS `COLOR` parity (hardware-verified on COM11; TUI-aware via `components/tui/tui.c` `tui_set_default_color` and `tui_flush` per-fg recolor). With no arguments prints the current default colours (`color: fg=X bg=Y`). With one or two hex digits (`0`-`F`, case-insensitive) sets the default transcript/TUI colours used for subsequent output, matching DOS `COLOR` semantics (e.g. `color 0A` bright green on black, `color 07` light grey on black, `color 1E` yellow on blue). Values are validated; a missing or invalid colour sets ERRORLEVEL `2`, success sets `0`. The mutating form is refused in background jobs (shared display, ERRORLEVEL `1`); bare `color` reads fine anywhere. The palette itself remains the compiled-in `SH_*` scheme in `components/ansi/ansi_palette.h` via `ansi_get_palette_color` — `color` only selects the default foreground/background pair. TUI grid `P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 100×30.
 
 ### locate
 
-`locate <row> <col>` — DOS `LOCATE` parity (hardware-verified on COM11; TUI-aware via `components/tui/tui.c` `tui_set_cursor`/`tui_get_cursor`). Emits the ANSI cursor-position sequence `ESC[<row>;<col>H` to move the cursor, with `row` clamped to `1..25` and `col` to `1..80` bounded by `P4_CONFIG_TUI_ROWS` / `P4_CONFIG_TUI_COLS` (`p4minishell_config.h`). Used with `echo` and `ansi` to position text in TUI batch apps (e.g. `locate 5 10 && echo Hello`). Row and column must both be present; missing or non-numeric arguments set ERRORLEVEL `2`, success sets `0`. Refused in background jobs (shared display, ERRORLEVEL `1`). Coordinates are 1-based on the `80×25` transcript region (`1024x510`).
+`locate <row> <col>` — DOS `LOCATE` parity (hardware-verified on COM11; TUI-aware via `components/tui/tui.c` `tui_set_cursor`/`tui_get_cursor`). Emits the ANSI cursor-position sequence `ESC[<row>;<col>H` to move the cursor, with `row` clamped to `1..25` and `col` to `1..80` bounded by `P4_CONFIG_TUI_ROWS` / `P4_CONFIG_TUI_COLS` (`p4minishell_config.h`). Used with `echo` and `ansi` to position text in TUI batch apps (e.g. `locate 5 10 && echo Hello`). Row and column must both be present; missing or non-numeric arguments set ERRORLEVEL `2`, success sets `0`. Refused in background jobs (shared display, ERRORLEVEL `1`). Coordinates are 1-based on the live logical grid (100x30 target on landscape, clamped to the live surface).
 
 ### anchor
 
@@ -4041,7 +4041,7 @@ Proven patterns (all hardware-verified on COM3; reference apps:
   `draw list … /count:LN /countonly` to size the page (batch's `set /a`
   echoes, so a `for`-loop counter floods) and `draw list … /top:T
   /cursor:C` to draw it. `draw fullscreen on` reclaims the header/keyboard
-  rows for a full 80×25 layout; `draw fullscreen off` on exit. Reference:
+  rows for a full 100×30 layout; `draw fullscreen off` on exit. Reference:
   `apps/tcmd/TCMD.BAT` (dual panes, j/k move, t pane, o open, x menu,
   s swap, 1/2 root, p snapshot, q quit).
 
@@ -5087,7 +5087,7 @@ deliberately small, text-mode implementation of the standards, not a claim of
 full conformance:
 
 - **`<main>` reader focus:** a fetched page that exposes `<main>` renders that
-  subtree, so mobile-site navigation chrome does not consume the 80x25 viewport
+  subtree, so mobile-site navigation chrome does not consume the 100x30 viewport
   (this is what makes the real Wikipedia ESP32 article reachable).
 - **Raw-text `<script>`/`<style>`:** their content is text until the matching
   close tag, so `<`, `>` and tag-like strings inside JS/CSS are not parsed as
@@ -5712,7 +5712,7 @@ API, so the `usb` component stays a leaf.
   wins; otherwise the `< file` / pipe source feeds the write.
 - `usb userial recv` — drains up to `P4_CONFIG_USERIAL_RING_BYTES`; replies
   print sanitized (ESC passes for remote SGR colours).
-- `usb userial term` — VT100 screen on the TUI grid (80x25): remote SGR
+- `usb userial term` — VT100 screen on the TUI grid (100x30): remote SGR
   colours, cursor motion (CUP/CUU/CUD/CUF/CUB), erase (ED/EL), save/restore,
   show/hide cursor, and the alt-screen buffer render into the grid, which
   scrolls instead of clamping at the last row. Split escape sequences across

@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: MIT
 """App layout suite: the reference apps lay out against the LIVE grid.
 
-The shell page already fills the portrait panel (the logical grid is 80x97 at
-8x12 on a 720x1280 Tab5 instead of a 640x300 strip), but the batch apps used to
-draw a hard-coded 80x25 page at the top of it: 22% of the panel, the rest
-empty. This suite pins the fix in two halves:
+The shell page already fills the portrait panel (the logical grid keeps the
+80-column floor at 88x97 using 8x12 cells on a 720x1280 Tab5 instead of a
+640x300 strip), but the batch apps used to draw a hard-coded 80x25 page at the
+top of it: 22% of the panel, the rest empty. This suite pins the fix in two
+halves:
 
 Static (runs on any board, no app is launched)
   * every ``apps/**`` page that draws geometry reads the shell-published
@@ -25,9 +26,8 @@ On the panel (Tab5 only)
   * portrait: the menu apps DIAG/COMPANION/NOTES/PIM paint a screen that fills
     at least 60% of the panel (their page frame plus the modal that owns the
     menu - modals are panel-height surfaces);
-  * landscape: TCMD's frame is still the classic 25-row one (last ink row 23
-    of the authored page) and still spans the 80-column grid, so the
-    reference board did not move.
+  * landscape: TCMD's frame spans the larger 100-column grid and uses the
+    taller 100x30 (fullscreen 100x33) layout.
 
 Screenshots land in ``screenshots/apps_layout/``. The numbers (grid, cell
 font, panel size) come from ``tui status``/``sysinfo`` and the app's own BMP,
@@ -525,7 +525,7 @@ def run(dev, ctx):
         pass
 
     # =====================================================================
-    # 2. Portrait: the published grid, then TCMD's own 80x97 page
+    # 2. Portrait: the published grid, then TCMD's own 88x97 page
     # =====================================================================
     c.note("portrait app layout")
     dev.run("rotate 0", timeout=25)
@@ -534,14 +534,14 @@ def run(dev, ctx):
     fw, fh, fcols, frows, fcw, fch = _fit(st)
     c.check("portrait publishes an app grid", fcols is not None and frows is not None,
             st[-220:])
-    c.check("portrait app grid keeps the 80-column contract", fcols == 80,
-            "cols=%r" % (fcols,))
+    c.check("portrait app grid keeps the 80-column floor",
+            fcols is not None and fcols >= 80, "cols=%r" % (fcols,))
     c.check("portrait app grid is taller than 25 rows",
             frows is not None and frows > 25, "rows=%r" % (frows,))
 
     bmp, live = _tcmd_capture(dev, c, "portrait")
     lcols, lrows, lcw, lch = live
-    c.check("TCMD portrait grid reported live", lcols == 80 and lcw == 8 and lch == 12,
+    c.check("TCMD portrait grid reported live", lcols >= 80 and lcw == 8 and lch == 12,
             "grid=%sx%s cell=%sx%s" % (lcols, lrows, lcw, lch))
     if bmp is None:
         c.check("TCMD portrait capture decoded", False, "no usable TCMD.BMP")
@@ -600,9 +600,9 @@ def run(dev, ctx):
                % (spec["app"], top, bottom, span, left, right))
 
     # =====================================================================
-    # 4. Landscape: the classic 80x25 frame is unchanged
+    # 4. Landscape: the larger 100x30 app grid is used
     # =====================================================================
-    c.note("landscape classic frame")
+    c.note("landscape larger frame")
     out = _console(dev, "rotate 90", wait=3.0)
     _wait_grid(dev, 90, 3.0)
     c.check("rotate 90 lands in landscape", "rotation set to 90" in out, out[-160:])
@@ -611,14 +611,14 @@ def run(dev, ctx):
             "display=%dx%d rotation=%d" % (lw, lh, lrot))
     st = dev.run("tui status", timeout=20)
     _lw, _lh, lfcols, lfrows, lfcw, lfch = _fit(st)
-    c.check("landscape publishes the classic app grid",
-            lfcols == 80 and lfrows is not None and lfrows >= 25,
+    c.check("landscape publishes the larger app grid",
+            lfcols == 100 and lfrows is not None and lfrows >= 30,
             "grid fit -> %r x %r (cell %rx%r)" % (lfcols, lfrows, lfcw, lfch))
 
     bmp, live = _tcmd_capture(dev, c, "landscape")
     lcols, lrows, lcw, lch = live
     c.check("TCMD landscape grid reported live",
-            lcols == 80 and lcw == 12 and lch in (20, 24),
+            lcols == 100 and lcw == 12 and lch in (20, 24),
             "grid=%sx%s cell=%sx%s" % (lcols, lrows, lcw, lch))
     if bmp is None:
         c.check("TCMD landscape capture decoded", False, "no usable TCMD.BMP")
@@ -628,15 +628,14 @@ def run(dev, ctx):
         fr = _frame_rows(bmp, lcw or 12, lch or 24)
         c.check("TCMD landscape frame measured", fr is not None, "no ink in TCMD.BMP")
         if fr is not None:
-            grid_px = 80 * (lfcw or 12)
-            c.check("TCMD landscape frame spans the 80-column grid",
+            grid_px = 100 * (lfcw or 12)
+            c.check("TCMD landscape frame spans the 100-column grid",
                     fr["span_px"] >= 0.95 * grid_px,
                     "frame=%dpx grid=%dpx" % (fr["span_px"], grid_px))
-            # Today's commander inks its hint line on row 23 of the authored
-            # 25-row page: that is what "landscape stays 80x25" means here.
-            c.check("TCMD landscape keeps the classic 25-row frame",
-                    22 <= fr["bottom_row"] <= 24,
-                    "last ink row=%d (classic 23)" % fr["bottom_row"])
+            c.check("TCMD landscape uses the taller frame",
+                    fr["bottom_row"] >= (lrows or 30) - 3,
+                    "last ink row=%d (grid rows=%r)"
+                    % (fr["bottom_row"], lrows))
             c.note("TCMD landscape frame: %dpx wide, last ink row %d"
                    % (fr["span_px"], fr["bottom_row"]))
 

@@ -1501,11 +1501,11 @@ def static_wiring_checks(sources: Optional[Dict[str, str]] = None
                     if "key_code == " + constant in line), None)
         window = "\n".join(lines[idx:idx + 5]) if idx is not None else ""
         sign = "-" if name == "PageUp" else ""
-        ok = ("tui_viewport_scroll_by(%stui_viewport_get_page_rows())" % sign
+        ok = ("tui_viewport_scroll_by(%stui_get_rows())" % sign
               in window and "browser_engine_repaint()" in window)
         evidence = ("browser_commands.c:%d" % (idx + 1)) if idx is not None \
             else "NOT FOUND"
-        checks.append(("STATIC %s uses %s + page-row scroll + repaint"
+        checks.append(("STATIC %s uses %s + visible-row scroll + repaint"
                        % (name, constant), ok, evidence))
 
     for constant in ("MODAL_KEY_PAGE_UP", "MODAL_KEY_PAGE_DOWN"):
@@ -1870,7 +1870,7 @@ def self_test() -> int:
                for key, path in WIRING_PATHS.items()}
     broken = dict(sources)
     broken["commands"] = sources["commands"].replace(
-        "tui_viewport_scroll_by(tui_viewport_get_page_rows());", "")
+        "tui_viewport_scroll_by(tui_get_rows());", "")
     _expect_red("broken PageDown wiring rejected",
                 lambda: [item for item in static_wiring_checks(broken)
                          if not item[1]],

@@ -5,7 +5,7 @@ How to extend and integrate P4MiniShell. This is the practical companion to the
 registration tables, the modal/native-app patterns, and how to add commands,
 files, and boot hooks.
 
-- **Version:** v1.7.4 (ESP-IDF v5.5.6)
+- **Version:** v1.7.5 (ESP-IDF v5.5.6)
 - **Working rules and invariants:** [`ai-context.md`](ai-context.md)
 - **Architecture:** [`documentation.md`](documentation.md)
 - **User-facing commands:** [`command.md`](command.md)
@@ -92,7 +92,7 @@ See "Inverting an upward dependency" below.
 4. Call `display_init()` to initialize the display hardware and LVGL port.
 5. Register the UI rebuild callback with `display_register_ui_rebuild_callback(shell_build_ui)` so rotation changes trigger full UI rebuilds.
 6. Call `shell_uart_console_start()` to bring up the serial console task.
-7. Call `windows_init()` (from `shell_build_ui()`) to build the LVGL shell surface (header, transcript, input row, keyboard). TUI surfaces (`dialog`/`list`/`ask`/`browse`/`view`/`hexview`) need no separate init — they reuse the shared modal runtime and `windows_enter_editor_mode()` / `windows_refresh_editor_surface()` to map the logical `P4_CONFIG_TUI_COLS`×`ROWS` (`80×25`) grid onto the live transcript region.
+7. Call `windows_init()` (from `shell_build_ui()`) to build the LVGL shell surface (header, transcript, input row, keyboard). TUI surfaces (`dialog`/`list`/`ask`/`browse`/`view`/`hexview`) need no separate init — they reuse the shared modal runtime and `windows_enter_editor_mode()` / `windows_refresh_editor_surface()` to map the logical `P4_CONFIG_TUI_COLS`×`ROWS` (`100×30`) grid onto the live transcript region.
 8. Call `c6ota_init()` once after the transcript path is ready, then register the OTA progress callback with `c6ota_register_progress_callback(...)`.
 9. Build a single `networking_host_ops_t` callback table backed by the shell transcript and debug-history functions, then call `networking_init(&host_ops)`.
 10. Call `usb_init()` after `networking_init(&host_ops)`, then `usb_register_keyboard_input_callback(...)`.
@@ -226,7 +226,7 @@ screen chain should declare it, not hand-roll `goto` or a new modal.
 
 The TUI layer is live and hardware-verified (flash to COM11, boot `1024x510` transcript rect, extensive serial verification of `draw box single/double/rounded` with title + nested window stack, `draw line`/`fill`/`text`/`clear`/`window`, `draw fullscreen on|off` + `tui fullscreen on|off`, `color`/`locate`, `dialog`/`list`/`ask` with timeout + serial input, `browse`/`view`; no abort/watchdog/overlap, header kept unless fullscreen) for batch apps:
 
-- **Logical grid** (`components/tui/tui.h` `tui_cell_t utf8[4]`, `components/tui/tui.c` `tui_cell_set`): `P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` (`80×25` `p4minishell_config.h`) heap cell buffer (PSRAM `MALLOC_CAP_SPIRAM`, `utf8[4]` holds full 3-byte box UTF-8 `SH_BOX_*` single `SH_BOX_TL`/`H`/`V` double `SH_BOX_TL2`/`H2`/`V2` rounded `SH_BOX_TLR`/`TRR`/`BLR`/`BRR`) with fg/bg/attribute per cell, mapped to the *live* transcript region `1024x510` via `windows_enter_tui_mode()` / `windows_refresh_tui_surface()` / `windows_notify_keyboard_visibility` (`components/windows/windows.c`). The pixel rect follows rotation and on-screen-keyboard visibility; the logical grid is clamped to `80×25`, never to pixels. `P4_CONFIG_TUI_*` is the single source of truth. `tui status` shows `rect 1024x510 cols 80 rows 25`.
+- **Logical grid** (`components/tui/tui.h` `tui_cell_t utf8[4]`, `components/tui/tui.c` `tui_cell_set`): `P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` (`100×30` `p4minishell_config.h`) heap cell buffer (PSRAM `MALLOC_CAP_SPIRAM`, `utf8[4]` holds full 3-byte box UTF-8 `SH_BOX_*` single `SH_BOX_TL`/`H`/`V` double `SH_BOX_TL2`/`H2`/`V2` rounded `SH_BOX_TLR`/`TRR`/`BLR`/`BRR`) with fg/bg/attribute per cell, mapped to the *live* transcript region `1024x510` via `windows_enter_tui_mode()` / `windows_refresh_tui_surface()` / `windows_notify_keyboard_visibility` (`components/windows/windows.c`). The pixel rect follows rotation and on-screen-keyboard visibility; the logical grid is clamped to `100×30`, never to pixels. `P4_CONFIG_TUI_*` is the single source of truth. `tui status` shows the live rect and resolved 100x30 landscape grid.
 - **Font** (`managed_components/lvgl__lvgl/src/font/lv_font_unscii_16.c`, `sdkconfig.defaults` `CONFIG_LV_FONT_UNSCII_16=y`): extended `unscii_16` in-place with box-drawing U+2500-U+257F and symbols U+2600-U+26FF (384 glyphs, cmaps 3, no duplication); `windows_get_terminal_font()` returns it for `s_tui_label` (`lv_label_set_recolor true`).
 - **Batch TUI verbs** (`components/tui/tui.c` `tui_draw_box` honors style+title, `components/tui/tui.c` `tui_draw_line`, `components/tui/tui.c` `tui_flush`): `draw box` single/double/rounded with title + nested window stack, `draw line`/`fill`/`text`/`clear`/`window`, `draw fullscreen on|off` (global) + `tui fullscreen on|off` (per-app, header hidden completely via `windows_set_fullscreen`/`header_set_visible` `components/windows/windows.c`, kept visible by default, dynamic keyboard scaling via `windows_notify_keyboard_visibility`); `color` (`tui_set_default_color`) / `locate` (`tui_set_cursor`) compose on the cell buffer; `ansi`/`menu` SGR codes share `components/ansi/ansi.c` (CSI parsing) and `tui_flush` coalesces per-fg-run `#RRGGBB ` recolor via `ansi_get_palette_color` PowerShell palette (no duplicate). `draw` auto-enters TUI (`tui_init` `components/tui/tui.c`) when no TUI/modal surface is active.
 - **Gfx canvas + toolkit** (`components/gfx/gfx.c` pure RGB565 raster + `gfx_font.c` 8x8 ASCII font; glue in `components/command/gfx_commands.c`): the `gfx` verb (`init`/`close`/`status`/`clear`/`pixel`/`line`/`rect`/`circle`/`hline`/`vline`/`triangle`/`ellipse`/`polygon`/`fill`/`text`/`show`/`image`/`load`/`blit`/`free`/`slots`/`save`) drives an exclusive `lv_canvas`; the pure `gfx_surface_*` API (`components/gfx/gfx.h`, see `API.md`) is headless and unit-tested. Refused in `start` background jobs and while TUI is active.
@@ -238,7 +238,7 @@ The TUI layer is live and hardware-verified (flash to COM11, boot `1024x510` tra
 - **Screenshot debug loop** (`grab_screenshot.py --port COM11 --out out.png --crop-transcript` + `capture_tui.py`, `tui status`): crops to transcript rect for pixel-perfect verification (used during hardware bug hunting). It also captures open modals: the bare streaming `screenshot` is handled by the console-reader task via `shell_command_ops_t.modal_console_command` because a modal blocks the command worker.
 - **Modal surfaces for TUI**: `browse`/`view`/`image`/`hexview` are `modal_surface_t` surfaces on the same runtime — they hide the shell span group, mount their own content, and restore on close. New full-screen surfaces MUST be `modal_surface_t` descriptors (never a private loop) and MUST use the `windows_enter_tui_mode` handoff pattern (or `windows_set_fullscreen` for fullscreen) and MUST be routed through the generic `shell_command_ops_t.modal_*` hooks. A new surface that mounts its own container should use `surf_create_container()` (which scrolls the panel into view over the scrollable transcript). The streaming `screenshot` MUST stay reachable while any surface is open: it is dispatched through `shell_command_ops_t.modal_console_command`, not the blocked worker.
 - **TUI SDK**: `components/applib/applib_tui.h` is now a thin re-export of `components/tui/tui.h`
-  (there is no separate `tui_create` API). Native apps drive the same 80x25 cell buffer as the
+  (there is no separate `tui_create` API). Native apps drive the same 100x30 cell buffer as the
   batch `draw` verbs. Included via the `applib.h` umbrella.
 
 ## applib — the native-app runtime
@@ -384,7 +384,7 @@ Extend it through these seams only:
   pre-gate only (harness.md 2.2).
 
 **Visual direction for app authors (in progress).** Build screens as a modern
-take on retro MS-DOS: an 80x25 CP437 cell grid, box-drawn panels, the DOS/CGA
+take on retro MS-DOS: a 100x30 CP437 cell grid, box-drawn panels, the DOS/CGA
 palette, a chunky bitmap cell font, status bars and keyboard menus. Prefer
 dense, keyboard-driven dashboards over web-style cards and gradients; use the
 `draw`/`tui` verbs, the shared font/palette and the one modal input path, and

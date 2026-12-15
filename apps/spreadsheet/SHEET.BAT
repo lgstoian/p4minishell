@@ -46,20 +46,95 @@ set COL=1
 keyboard nav on
 
 :redraw
+
+draw hold on
 draw clear screen
+rem Layout follows the live grid: the sheet owns the full width/height above
+rem the bottom status band. Every column is a real cell with a separator, not
+rem just a blank framed panel.
+set /a SBY=%TUIROWS%-2 > NUL
+set /a GH=%SBY%-5 > NUL
+if %GH% LSS 12 set GH=12
+set /a CW=(%TUICOLS%-6)/6 > NUL
+if %CW% LSS 6 set CW=6
+if %CW% GTR 18 set CW=18
+set /a GX=3 > NUL
+set /a GY=5 > NUL
+set /a GR=(%GH%-4)/2 > NUL
+if %GR% LSS 1 set GR=1
+set /a VC=%SC% > NUL
+if %VC% GTR 6 set VC=6
+set /a VR=%SR% > NUL
+if %VR% GTR %GR% set VR=%GR%
 gosub %APPROOT%/APPLIB.BAT::header "MICROSHEET" "csv grid + calc formulas"
-gosub %APPROOT%/APPLIB.BAT::tile 1 4 78 16 double "GRID"
-gosub %APPROOT%/APPLIB.BAT::statusbar 22 "file=%SHEETFILE%" "IJKL move  E edit  S save  Q quit"
-rem Row gutter + column letters: the grid's row/col headers.
-draw text 3 5 "ROW   A      B      C      D      E      F" 14
-draw text 3 6 "1" 14
-draw text 3 7 "2" 14
-draw text 3 8 "3" 14
-draw text 3 9 "4" 14
-draw run 3 11 "CURSOR R%ROW% C%COL%" /fg 11 /bg 0
+draw box 1 4 %TUICOLS% %GH% double "GRID"
+draw text %GX% %GY% "ROW" 14
+set /a CC=1 > NUL
+:sheet_col_loop
+if %CC% GTR %VC% goto :sheet_cols_done
+call :drawcol %CC%
+set /a CC=%CC%+1 > NUL
+goto :sheet_col_loop
+:sheet_cols_done
+set /a RR=1 > NUL
+:sheet_row_loop
+if %RR% GTR %VR% goto :sheet_rows_done
+call :drawrow %RR%
+set /a RR=%RR%+1 > NUL
+goto :sheet_row_loop
+:sheet_rows_done
+draw line 2 6 %TUICOLS% 6 single 8 0
+set /a CC=0 > NUL
+:sheet_vline_loop
+if %CC% GTR %VC% goto :sheet_vlines_done
+call :drawvline %CC%
+set /a CC=%CC%+1 > NUL
+goto :sheet_vline_loop
+:sheet_vlines_done
+gosub %APPROOT%/APPLIB.BAT::statusbar %SBY% "R%ROW%C%COL%  file=%SHEETFILE%" "IJKL move  E edit  S save  Q quit"
 csv eval %SHEETFILE%
 echo [M-SHEET-RECALC] rows=%SR% cols=%SC%
 echo [M-DOS-SHEET] screen=SHEET-GRID panels=2 head="MICROSHEET" theme=amber bars=0 table=Y spark=0 status=Y
+draw refresh
+goto :keys
+
+:drawcol
+if %1 EQU 1 set CL=A
+if %1 EQU 2 set CL=B
+if %1 EQU 3 set CL=C
+if %1 EQU 4 set CL=D
+if %1 EQU 5 set CL=E
+if %1 EQU 6 set CL=F
+set /a CX=5+(%1-1)*%CW% > NUL
+draw text %CX% %GY% "%CL%" 14
+goto :eof
+
+:drawvline
+set /a LX=4+%1*%CW% > NUL
+set /a Y2=%GH%+3 > NUL
+if %LX% LSS %TUICOLS% draw line %LX% 5 %LX% %Y2% single 8 0
+goto :eof
+
+:drawrow
+set /a RY=7+(%1-1)*2 > NUL
+draw text %GX% %RY% "%1" 14
+set /a CC=1 > NUL
+:sheet_cell_loop
+if %CC% GTR %VC% goto :sheet_cells_done
+call :drawcell %1 %CC%
+set /a CC=%CC%+1 > NUL
+goto :sheet_cell_loop
+:sheet_cells_done
+set /a LY=%RY%+1 > NUL
+if %LY% LSS %GH% draw line 2 %LY% %TUICOLS% %LY% single 8 0
+goto :eof
+
+:drawcell
+set /a CX=5+(%2-1)*%CW% > NUL
+csv cell %SHEETFILE% %1 %2 /b /q /v:CV
+if errorlevel 1 set CV=
+if not "%CV%"=="" draw text %CX% %RY% "%CV%" 15
+goto :eof
 
 :keys
 rem Key order defines the ERRORLEVEL: i=1 j=2 k=3 l=4 s=5 e=6 q=7.
@@ -117,6 +192,7 @@ dialog "MicroSheet" "Cannot open %SHEETFILE%." "OK"
 
 :quit
 keyboard nav off
+draw hold off
 draw clear screen
 echo [M-SHEET-CLOSE]
 return

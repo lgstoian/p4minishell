@@ -12,9 +12,9 @@
 # boards/<name>/board_config.yaml remains the hardware-pin source of truth.
 # sdkconfig remains the ESP-IDF build-configuration source of truth.
 #
-# Version: 1.7.4
+# Version: 1.7.5
 # Last updated: 2026-11-28 (v1.7.0: IDF 5.5.6, browser and graphics expansion)
-config_version: "1.7.4"
+config_version: "1.7.5"
 
 # ---- Shell Identity ----
 shell_identity:
@@ -34,7 +34,7 @@ shell_identity:
     type: string
     description: "Copyright/license notice surfaced by the `about` command and its license section"
   boot_message:
-    value: "P4MiniShell v1.7.4 ready | <BOARD_CFG_NAME> | type help"
+    value: "P4MiniShell v1.7.5 ready | <BOARD_CFG_NAME> | type help"
     type: string
     description: "Startup banner shown in transcript (assembled from P4_CONFIG_VERSION_STRING and the active board profile's BOARD_CFG_NAME in the C header)"
   shell_prompt:
@@ -773,14 +773,14 @@ fonts:
 # dynamically (rotation / keyboard visibility).
 tui:
   cols:
-    value: 80
+    value: 100
     type: int
-    description: "Logical TUI grid columns (DOS 80 is the default; pixel width scales to the live transcript region)"
+    description: "Logical TUI grid columns (100 is the modern DOS-compatible target; pixel width scales to the live transcript region)"
     range: "40..120"
   rows:
-    value: 25
+    value: 30
     type: int
-    description: "Logical TUI grid rows (DOS 25 is the default; pixel height scales to the live transcript region)"
+    description: "Logical TUI grid rows (30 is the modern DOS-compatible target; pixel height scales to the live transcript region)"
     range: "15..40"
   serial_mirror:
     value: 1
@@ -790,7 +790,7 @@ tui:
   page_rows:
     value: 2000
     type: int
-    description: "Rows a rendered page holds in PSRAM (the browser/html page buffer). The visible grid is the live resolved grid (80 columns; 25 rows landscape, 97 on the 720x1280 portrait panel); touch/wheel scrolling walks this buffer, and 2000 rows covers a full Wikipedia article."
+    description: "Rows a rendered page holds in PSRAM (the browser/html page buffer). The visible grid is the live resolved grid (100 columns/30 rows landscape, 88x97 on the 720x1280 portrait app slot); touch/wheel scrolling walks this buffer, and 2000 rows covers a full Wikipedia article."
     range: "200..4000"
   list_max_items:
     value: 64
@@ -1283,7 +1283,7 @@ http_client:
     type: bool
     description: "Follow HTTP redirects (1) or treat a 3xx status as an error (0)"
   user_agent:
-    value: "P4MiniShell/v1.7.4 httpget"
+    value: "P4MiniShell/v1.7.5 httpget"
     type: string
     description: "User-Agent string sent by httpget; the C header assembles it from P4_CONFIG_VERSION_STRING so it tracks the firmware version"
   print_body_bytes:

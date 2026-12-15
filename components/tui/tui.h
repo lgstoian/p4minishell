@@ -7,17 +7,18 @@
  * @module tui
  * @layer leaf
  * @domain ui
- * @provides 80x25 cell buffer, draw primitives, workspace/pane/HUD
+ * @provides 100x30 cell buffer, draw primitives, workspace/pane/HUD
  * @status stable
  * @test test/main/test_tui.c
  * @hard-rule ai-context.md#module-layering-rules
  * @brief TUI cell buffer + drawing primitives for P4MiniShell.
  *
  * Logical grid: the live grid follows the panel aspect (tui_get_cols/rows).
- * It keeps the documented 80-column DOS grid whenever a committed cell still
- * fits it (so app frames authored for 80 columns are never clipped) and turns
- * the extra panel height into more rows; only a panel too narrow for 80
- * columns falls back to a narrower aspect grid (1-based DOS coords). The grid
+ * The preferred target is 100x30 (12x20 on the Tab5 landscape); panels that
+ * cannot hold 100 columns keep at least the 80-column / 25-row app floor (so
+ * classic app frames are never clipped) and turn extra height into rows; only
+ * a panel too narrow for 80 columns falls back to a narrower aspect grid
+ * (1-based DOS coords). The grid
  * maps to the live transcript region's pixel rect
  * (rotation/keyboard/fullscreen-aware). The buffer is heap (PSRAM preferred)
  * and flushed to an LVGL label inside the transcript container via windows TUI
@@ -91,10 +92,10 @@ bool tui_ready(void);
  * No-op unless TUI mode is active. */
 void tui_refresh_fonts(void);
 
-/** Live logical grid width in cells. Keeps the documented 80-column DOS grid
- *  whenever a committed cell fits it (the width is always
- *  <= P4_CONFIG_TUI_COLS, the fixed-buffer ceiling); only a panel too narrow
- *  for 80 columns reports fewer. */
+/** Live logical grid width in cells. Keeps the 100-column target when a
+ *  committed cell fits it, the >=80-column app floor on narrower panels, and
+ *  is always <= P4_CONFIG_TUI_COLS (the fixed-buffer ceiling); only a panel
+ *  too narrow for 80 columns reports fewer. */
 int tui_get_cols(void);
 
 /** Live logical grid height in cells (see tui_get_cols()). */
@@ -119,7 +120,7 @@ void tui_grid_resolve(int w, int h, int *cols_out, int *rows_out,
  * This is what the shell publishes to `launch`ed batch apps as %TUICOLS% /
  * %TUIROWS%, so an app can size its frame before it enters TUI/fullscreen.
  * Pure reads (no LVGL, no allocation), headless-safe: without a display the
- * configured 80x25 grid is reported. Out-pointers are all optional.
+ * configured 100x30 grid is reported. Out-pointers are all optional.
  */
 void tui_app_grid(int *cols_out, int *rows_out, int *cell_w_out,
                   int *cell_h_out);
@@ -373,7 +374,7 @@ void tui_selection_clear(void);
  *  whether a switch actually happened (the TUI ignores the result). */
 void tui_set_app_switch_handler(bool (*handler)(int step));
 
-/** Draw the 80x25 CP437 app switcher through the ONE tui frame renderer and
+/** Draw the CP437 app switcher through the ONE tui frame renderer and
  *  schedule its one-shot hide. @p names are in from-top order; @p focus is
  *  the from-top index of the highlighted session. */
 void tui_app_switcher_render(const char *const *names, int count, int focus);

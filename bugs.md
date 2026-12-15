@@ -1,4 +1,4 @@
-# P4MiniShell - Bug Log (v1.7.4)
+# P4MiniShell - Bug Log (v1.7.5)
 
 This file is the working log for bug hunting and hardware stress testing. It
 was reset for the v1.2.0 campaign (the two-board release) and carried into
@@ -7,7 +7,7 @@ v1.3.0, so it reflects what is **still open**.
 Fixed entries are removed at each reset (their history lives in
 [`changelog.md`](changelog.md) and git).
 
-- **Firmware:** v1.7.4 (ESP-IDF v5.5.6)
+- **Firmware:** v1.7.5 (ESP-IDF v5.5.6)
 - **Boards under test (in parallel):**
   - `jc1060p470c` — ESP32-P4 Function EV Board (COM3), ESP32-C6 co-processor,
     JD9165 1024x600, GT911 touch, SD card present.
@@ -1024,6 +1024,85 @@ covered by the new `s31`-`s34` diagnostics. Commits in the v1.7.3 range
 - **Verification:** `s20_website` 13/13 COM3 with a populated screenshot;
   `s21_wikipedia` 18/18 live COM3; `publish_proof.py` wrote upright 600x1024
   proof PNGs; gallery/proof gates pass.
+
+### V46. Landscape text UI target was only 80x25 - **FIXED (2026-12-15, v1.7.5)**
+
+- **Severity:** MEDIUM (cramped app HUDs, missing grid room and empty side margins
+  on the 1280x720 landscape panel).
+- **Fix:** raised the preferred `P4_CONFIG_TUI_COLS/ROWS` target to 100x30;
+  the 12x20 cell fits 1264x608 as 100x30 on COM6 (and 100x33 fullscreen).
+  Portrait/too-narrow panels keep the >=80-column / >=25-row app floor
+  (48x38 on JC1060, 88x97 on Tab5 portrait); `draw fullscreen on` republishes
+  the refreshed grid synchronously. Tests updated to the new contract.
+- **Verification:** `tui status` reports 100x30 cell 12x20 on COM6 and 48x38
+  cell 12x24 on COM3; app layouts and gallery recaptured landscape.
+
+### V47. Embedded HTML images hidden + page scrolling reset - **FIXED (2026-12-15, v1.7.5)**
+
+- **Severity:** HIGH (inline images below the fold were unreachable in both the
+  `html` viewer and browser; PageDown rewound to row 0).
+- **Root causes:** browser pages used `s_view_rows` as the whole page buffer
+  (23 rows on landscape) while the renderer filled a 2000-row logical page;
+  `tui_page_clear()` reset the scroll offset on every repaint; PageDown
+  scrolled by `tui_viewport_get_page_rows()` (2000) instead of visible rows;
+  full-page CSS background rectangles were huge 2000-row LVGL objects and did
+  not account for scroll.
+- **Fix:** always allocate/render the full 2000-row page, preserve offset over
+  `tui_page_clear()`, scroll by visible rows for browser/html, and convert
+  `browser_fill_bg` page rectangles to visible screen coordinates (clamping
+  page backgrounds to the live viewport). `s21_wikipedia` gates decoded
+  local images and PageDown; showcase/index and fixture pages show their
+  images in both `html` and `browser`.
+- **Verification:** offline ESP32 fixture reports resized PNG/JPG images and
+  PageDown `offset 0 -> 30`; HTML viewer screenshot shows the embedded logo;
+  live proof recaptured landscape.
+
+### V48. CHAT / SHOWCASE host proofs overlapped - **FIXED (2026-12-15, v1.7.5)**
+
+- **Severity:** MEDIUM (public host-proof images were unreadable).
+- **Fix:** rewrote the CHAT and SHOWCASE host fixtures as separate non-
+  overlapping panels and regenerated the committed proofs.
+- **Verification:** `host_apps_gate --check` 21 apps/659 assertions; committed
+  `docs/assets/apps-proof/CHAT.png` and `SHOWCASE.png` visually checked and
+  gated by `make_app_screenshots --check`/`visual_proof_gate`.
+
+### V49. SHEET looked nothing like a spreadsheet - **FIXED (2026-12-15, v1.7.5)**
+
+- **Severity:** HIGH (spreadsheet app/gallery showed empty framed boxes).
+- **Fix:** SHEET now draws a live-grid grid (row gutter, A-F headers, cell
+  separators/lines, formula/value rows, status band) using quiet `/q` CSV
+  cell reads and `draw hold`; host SHEET fixture also draws the coordinate
+  grid; `csv ... /q` added to the CSV verb options.
+- **Verification:** landscape and portrait SHEET captures show the real grid;
+  host proof and live gallery updated.
+
+### V50. GFXTOOL Rich demo rendered black squares instead of alpha balls - **FIXED (2026-12-15, v1.7.5)**
+
+- **Severity:** MEDIUM (flagship GFX demo showed opaque black sprite boxes).
+- **Fix:** keyed `blitmany /smooth ... transparent` stamps plus a keyed Q10
+  `compositeq ... transparent` path (`gfx_surface_composite_q10_keyed`);
+  `GFXTOOL.BAT` and `capture_demos.py` updated, rich demo recaptured.
+- **Verification:** `docs/assets/demos/gfxtool-rich.png` shows spheres over
+  sky/waves with no black boxes; all demo generation commands accepted.
+
+### V51. SNAKE incorrect top-right TUI corner - **FIXED (2026-12-15, v1.7.5)**
+
+- **Severity:** LOW (wrong double-border corner on the game frame).
+- **Fix:** removed the stray title/edge overwrite and use the clean plain
+  frame title; double border now joins at the top-right on 100-column
+  landscape and 48-column portrait.
+- **Verification:** COM3 48x38 and COM6 100x30 screenshots show the correct
+  corner; gallery captures refreshed.
+
+### V52. Gallery default portrait on GitHub - **FIXED (2026-12-15, v1.7.5)**
+
+- **Severity:** MEDIUM (public gallery mixed portrait 600x1024 captures while
+  the app layout was tested in landscape).
+- **Fix:** `s25_apps_gallery` publishes the 1280x720 landscape COM6 set; all
+  24 visual app captures, `browser-website.png`, `web.png` and live proof
+  were refreshed landscape; portrait remains tested.
+- **Verification:** `publish_gallery.py --yes` and `gallery_audit.py` pass;
+  every `docs/assets/apps/*.png` is landscape; `visual_proof_gate` passes.
 
 ### V12 addendum (COM3 boot behaviour, 2026-12-10)
 

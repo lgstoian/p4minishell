@@ -157,21 +157,26 @@ def run(dev, ctx):
         st = dev.run("tui status")
         c.expect("tui status active", "tui active", st)
         c.expect("tui status rect", "transcript rect", st)
-        # The live grid keeps the 80-column DOS contract on both orientations
-        # (reference apps draw 80-wide frames) and a portrait panel turns the
-        # extra height into more rows of the largest cell that fits 80 columns.
+        # Landscape resolves the 100x30 target. Portrait keeps the 80-column
+        # app floor when the panel can hold one (720 px panels fit 90 at 8x12),
+        # while a narrower 600 px JC1060 panel falls back to a >=40-column
+        # aspect grid (48x38) and turns extra height into more rows.
         grid_m = re.search(r"cols/rows (\d+) x (\d+)", st)
         cell_m = re.search(r"cell font (\d+)x(\d+)", st)
         c.check("tui status grid reported", grid_m is not None, st[-200:])
         if grid_m is not None:
             cols, rows = int(grid_m.group(1)), int(grid_m.group(2))
             if disp_w >= disp_h:
-                c.equals("tui status grid (landscape 80x25)",
-                         (cols, rows), (80, 25))
+                c.equals("tui status grid (landscape 100x30)",
+                         (cols, rows), (100, 30))
             else:
-                # Portrait keeps the documented 80 columns (reference apps draw
-                # 80-wide frames) and turns the extra height into more rows.
-                c.equals("portrait grid keeps the 80-column contract", cols, 80)
+                # Portrait keeps the 80-column app floor when the panel is wide
+                # enough (720 px Tab5 live slot -> 88 columns), else the >=40-column
+                # narrow-panel fallback (600 px JC1060 -> 48 columns). Both
+                # turn the extra height into more rows.
+                floor = 80 if disp_w >= 640 else 40
+                c.check("portrait grid keeps its column floor", cols >= floor,
+                        "cols=%d floor=%d" % (cols, floor))
                 c.check("portrait grid adds rows for the extra height", rows > 25,
                         "rows=%d (panel %dx%d)" % (rows, disp_w, disp_h))
                 if cell_m is not None:

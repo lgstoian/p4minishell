@@ -1353,8 +1353,28 @@ static const char *browser_emoji_fallback(void *ctx, const char *seq,
 static void browser_fill_bg(void *ctx, int col, int row, int w, int h,
                             uint8_t bg, uint8_t alpha)
 {
+    int rows = tui_get_rows();
+    int off = tui_viewport_get_offset();
+
     (void)ctx;
-    tui_page_bg_rect(col, row, w, h, bg, alpha);
+    if (w <= 0 || h <= 0 || rows <= 0) return;
+    /* Page background fills span the whole logical page (body {background}).
+     * They are screen chrome, not document rows: keep them covering the live
+     * viewport after a scroll instead of creating a 2000-row LVGL object. */
+    if (row <= 1 && h >= tui_viewport_get_page_rows()) {
+        tui_page_bg_rect(col, 1, w, rows, bg, alpha);
+        return;
+    }
+    /* Box backgrounds are stored in page coordinates; convert to the visible
+     * screen rows before handing them to the LVGL rectangle layer. */
+    row -= off;
+    if (row + h - 1 < 1 || row > rows) return;
+    if (row < 1) {
+        h += row - 1;
+        row = 1;
+    }
+    if (row + h - 1 > rows) h = rows - row + 1;
+    if (h > 0) tui_page_bg_rect(col, row, w, h, bg, alpha);
 }
 
 static void browser_page_present(void)
@@ -1476,9 +1496,25 @@ static void browser_page_render(void)
     if (!tui_is_active() && tui_ready()) {
         (void)tui_init();
     }
-    tui_viewport_init(s_view_rows);
+    /* A page always owns the full logical page buffer.  s_view_rows is the
+     * visible browser-app band (address/status rows excluded); using it here
+     * made the page buffer only 23 rows tall on landscape and every scroll
+     * rewound to offset 0, so inline images below the first screen were
+     * unreachable.  Keep the full buffer and preserve the current scroll
+     * offset across repaint. */
+    if (tui_viewport_get_page_rows() != P4_CONFIG_TUI_PAGE_ROWS) {
+        tui_viewport_init(P4_CONFIG_TUI_PAGE_ROWS);
+    }
     s_renderable_cells = 0;   /* count the ONE renderer's emitted cells */
-    tui_page_clear();
+    /* tui_page_clear() resets the viewport offset because the page cells are
+     * gone; a scroll-triggered repaint must restore it after the clear or
+     * PageDown is a no-op forever. */
+    {
+        int scroll_offset = tui_viewport_get_offset();
+
+        tui_page_clear();
+        tui_viewport_scroll_to(scroll_offset);
+    }
     tui_link_clear();
     browser_image_reports_reset();
     tui_address_bar_set(s_page_base);
@@ -2215,9 +2251,10 @@ int browser_engine_open(const char *url) {
     if (!tui_is_active() && tui_ready()) {
         (void)tui_init();
     }
-    if (tui_viewport_get_page_rows() <= 0) {
-        tui_viewport_init(s_view_rows);
-    }
+    /* Every open starts at the top of a full logical page. s_view_rows is
+     * only the visible browser-app band; using it as the page buffer made
+     * PageDown a no-op and hid inline images below the first screen. */
+    tui_viewport_init(P4_CONFIG_TUI_PAGE_ROWS);
     {
         char cache_key[BROWSER_URL_LEN];
 

@@ -225,7 +225,7 @@ void test_tui_grid_resolve_portrait(void)
     int ch = 0;
 
     tui_grid_resolve(720, 1168, &cols, &rows, &cw, &ch);
-    TEST_ASSERT_EQUAL_INT(80, cols);
+    TEST_ASSERT_EQUAL_INT(90, cols);
     TEST_ASSERT_EQUAL_INT(8, cw);
     TEST_ASSERT_EQUAL_INT(12, ch);
     TEST_ASSERT_EQUAL_INT(1168 / 12, rows);
@@ -237,7 +237,8 @@ void test_tui_grid_resolve_portrait(void)
     tui_grid_resolve(720, 1168, NULL, NULL, NULL, NULL);
 }
 
-/** The reference landscape panel keeps the documented 80x25 DOS grid. */
+/** The reference landscape panel gets the preferred 100-column target with
+ *  the largest committed cell that still fits 30 rows. */
 void test_tui_grid_resolve_landscape(void)
 {
     int cols = 0;
@@ -246,13 +247,14 @@ void test_tui_grid_resolve_landscape(void)
     int ch = 0;
 
     tui_grid_resolve(1024, 510, &cols, &rows, &cw, &ch);
-    TEST_ASSERT_EQUAL_INT(80, cols);
-    TEST_ASSERT_EQUAL_INT(25, rows);
+    TEST_ASSERT_EQUAL_INT(100, cols);
+    TEST_ASSERT_EQUAL_INT(31, rows);
     TEST_ASSERT_TRUE(cw * cols <= 1024);
     TEST_ASSERT_TRUE(ch * rows <= 510);
-    /* Bigger fonts cannot satisfy the row floor, so 12x20 (not 12x24) wins. */
-    TEST_ASSERT_EQUAL_INT(12, cw);
-    TEST_ASSERT_EQUAL_INT(20, ch);
+    /* 12x24 and 12x20 can't fit 30 rows, so 10x16 is the largest cell that
+     * reaches the 100-column / 30-row target. */
+    TEST_ASSERT_EQUAL_INT(10, cw);
+    TEST_ASSERT_EQUAL_INT(16, ch);
 }
 
 /** A viewport too small for the contract grid still yields a usable one. */

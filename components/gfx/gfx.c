@@ -1060,6 +1060,33 @@ void gfx_surface_composite_q10(gfx_surface_t *dst, const gfx_surface_t *src,
     }
 }
 
+void gfx_surface_composite_q10_keyed(gfx_surface_t *dst,
+                                     const gfx_surface_t *src,
+                                     int x, int y, unsigned coverage10,
+                                     uint16_t transparent)
+{
+    if (dst == NULL || dst->px == NULL || src == NULL || src->px == NULL) return;
+    if (coverage10 == 0) return;
+    if (coverage10 > 1024) coverage10 = 1024;
+    for (int sy = 0; sy < src->h; sy++) {
+        int dy = y + sy;
+
+        if (dy < 0 || dy >= dst->h) continue;
+        for (int sx = 0; sx < src->w; sx++) {
+            int dx = x + sx;
+            uint16_t old;
+            uint16_t px;
+
+            if (dx < 0 || dx >= dst->w) continue;
+            px = src->px[(size_t)sy * (size_t)src->w + (size_t)sx];
+            if (px == transparent) continue;
+            old = dst->px[(size_t)dy * (size_t)dst->w + (size_t)dx];
+            dst->px[(size_t)dy * (size_t)dst->w + (size_t)dx] =
+                gfx_blend_565_q10(old, px, coverage10);
+        }
+    }
+}
+
 void gfx_surface_gradient_stops(gfx_surface_t *s, int x, int y, int w, int h,
                                 const uint32_t *colors, const uint16_t *stops,
                                 int n, bool vertical)

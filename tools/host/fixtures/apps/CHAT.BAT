@@ -21,15 +21,20 @@ rem ---- HOST CELL DASHBOARD: real draw verbs, one tui_frame core ----
 rem draw verbs execute in the host batch runner against the ONE tui_frame cell core
 draw box 1 1 80 3 double 11 1 "P4 CHAT"
 draw run 3 2 "CHAT-INBOX / P4 CHAT LIVE" /fg 15 /bg 1
-draw box 2 4 36 12 single 11 1 "INBOX"
-draw run 4 6 "CHAT / INBOX" /fg 15 /bg 1
-draw box 40 4 39 12 double 11 1 "THREAD"
-draw run 42 6 "CHAT-INBOX / THREAD" /fg 15 /bg 1
-draw run 42 8 "PEERS=79 HOST=OK" /fg 15 /bg 1
-draw bar 4 8 32 79 # . 15 1
-draw box 2 15 76 8 single 11 1 "PEERS"
-draw run 4 17 "CHAT-INBOX / CHAT ONLINE" /fg 15 /bg 1
-draw run 44 17 "F1 HELP  F2 NEXT  F9 EXIT" /fg 15 /bg 1
+draw box 2 5 37 10 single 11 1 "INBOX"
+draw run 4 7 "CHAT / INBOX" /fg 15 /bg 1
+draw bar 4 9 33 79 # . 15 1
+draw text 4 11 "PEERS=79  HOST=OK" 15
+draw box 41 5 38 10 double 11 1 "THREAD"
+draw run 43 7 "CHAT-INBOX / THREAD" /fg 15 /bg 1
+draw text 43 9 "PEERS=79  HOST=OK" 15
+draw text 43 11 "1 host  2 join  3 send" 15
+draw box 2 16 37 6 single 11 1 "PEERS"
+draw run 4 18 "CHAT-INBOX / CHAT ONLINE" /fg 15 /bg 1
+draw text 4 20 "PEER COUNT 79" 15
+draw box 41 16 38 6 single 11 1 "STATUS"
+draw run 43 18 "ONLINE  PEERS=79" /fg 15 /bg 1
+draw text 43 20 "F1 HELP  F2 NEXT  F9 EXIT" 15
 rem ---- END HOST CELL DASHBOARD ----
 trap /on errorlevel :richerr
 trap /raise 4 "apps probe"

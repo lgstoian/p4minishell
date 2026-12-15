@@ -133,13 +133,14 @@ size_t csv_format_field(const char *text, char *out, size_t out_size)
 
 static void shell_command_csv_usage(void)
 {
-    shell_print_usage("Usage: csv rows|cols|cell|get|eval <file> [row col] [/b] [/v:NAME]");
+    shell_print_usage("Usage: csv rows|cols|cell|get|eval <file> [row col] [/b] [/q] [/v:NAME]");
     shell_print_usage("Usage: csv set <file> <row> <col> <value...>");
 }
 
 /** Options accepted anywhere on the `csv` line. */
 typedef struct {
     bool bare;
+    bool quiet;
     char var[64];
     bool has_var;
 } csv_opts_t;
@@ -168,6 +169,8 @@ static int csv_parse_args(int argc, char **argv, const char **sub_out,
         if (arg[0] == '/') {
             if (strcasecmp(arg, "/b") == 0) {
                 opts_out->bare = true;
+            } else if (strcasecmp(arg, "/q") == 0) {
+                opts_out->quiet = true;
             } else if (strncasecmp(arg, "/v:", 3) == 0 && strlen(arg) > 3 &&
                        strlen(arg) < sizeof(opts_out->var)) {
                 snprintf(opts_out->var, sizeof(opts_out->var), "%s", arg + 3);
@@ -301,10 +304,12 @@ static int csv_cmd_rows(const char *file_arg, const csv_opts_t *opts)
     }
     fclose(file);
     shell_sd_end(&session, "csv");
-    if (!opts->bare) {
-        shell_print_field_num("rows:", rows);
-    } else {
-        shell_transcript_appendf("%ld\n", rows);
+    if (!opts->quiet) {
+        if (!opts->bare) {
+            shell_print_field_num("rows:", rows);
+        } else {
+            shell_transcript_appendf("%ld\n", rows);
+        }
     }
     if (rows == 0) {
         rc = 1;
@@ -352,10 +357,12 @@ static int csv_cmd_cols(const char *file_arg, const csv_opts_t *opts)
     }
     fclose(file);
     shell_sd_end(&session, "csv");
-    if (!opts->bare) {
-        shell_print_field_num("cols:", cols);
-    } else {
-        shell_transcript_appendf("%ld\n", cols);
+    if (!opts->quiet) {
+        if (!opts->bare) {
+            shell_print_field_num("cols:", cols);
+        } else {
+            shell_transcript_appendf("%ld\n", cols);
+        }
     }
     if (cols == 0) {
         rc = 1;
@@ -431,10 +438,12 @@ static int csv_cmd_cell(const char *file_arg, long row, long col, int numbers_se
             }
             snprintf(value, P4_CONFIG_CSV_FIELD_BYTES + 1, "%.*s",
                      (int)fields[col - 1].len, scratch + fields[col - 1].off);
-            if (!opts->bare) {
-                shell_print_field("cell:", "R%ldC%ld = %s", row, col, value);
-            } else {
-                shell_transcript_appendf("%s\n", value);
+            if (!opts->quiet) {
+                if (!opts->bare) {
+                    shell_print_field("cell:", "R%ldC%ld = %s", row, col, value);
+                } else {
+                    shell_transcript_appendf("%s\n", value);
+                }
             }
             found = (csv_store_var(opts, value) == 0);
             heap_caps_free(value);

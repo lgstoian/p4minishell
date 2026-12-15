@@ -9,7 +9,7 @@
 > rules live in [`ai-context.md`](ai-context.md); open bugs in
 > [`bugs.md`](bugs.md).
 
-- **Version:** v1.7.4 · **Targets:** ESP32-P4 + ESP32-C6
+- **Version:** v1.7.5 · **Targets:** ESP32-P4 + ESP32-C6
 - **Boards:** `jc1060p470c` (reference, e.g. COM3) and `m5stack_tab5` (COM6)
 
 ---
@@ -483,7 +483,7 @@ Suites (`tools/suites/sNN_*.py`) and what they cover:
 | `s24_render_alpha` | the v1.4.3 presentation gate: launches TCMD three times (opaque, opaque control, `alpha=40%`/`scrim=40%`), snapshots its TUI with the documented `p` snap key, and asserts the two opaque runs are pixel-identical while the translucent run blends the surface background across the screen without changing content or text ink; restores the installed `TCMD.APPINFO`; opens a real `dialog /t:3` with `scrim` set (host capture while the modal is up, no panic); asserts `draw text "😀"` stores the retro U+263A glyph by comparing panel snapshots against a literal U+263A page and a cleared cell. **Reboots first** (the transcript surface keeps stale LVGL background state across a session) |
 | `s25_apps_gallery` | the docs gallery: drives every reference app to its main screen, asserts each capture's identity, ink and theme, and stages PNGs for `tools/publish_gallery.py`; the committed captures are re-checked by `tools/gallery_audit.py` with `tools/gallery_audit_selftest.py` as its red canary |
 | `s26_portrait` | portrait geometry and runtime rotation on the Tab5: grid resolve (80 columns, extra rows), surface/modal fill, reflow through `rotate 90`/`rotate 0`, touch after rotation, and PSRAM stability over five rotate cycles |
-| `s27_apps_layout` | pins app layout to the live grid: no hard-coded 80x25 draw geometry, ≥60 % panel fill in portrait, and the classic 80-column frame preserved in landscape |
+| `s27_apps_layout` | pins app layout to the live grid: no hard-coded legacy grid dimensions, ≥60 % panel fill in portrait, and the classic 80-column frame preserved in landscape |
 | `s28_v16_features` | the v1.6 language/batch feature tour (str/map/func/trap/for /K, ELITE+APPLIB rich markers, modal and webapp legs) |
 | `s29_gfx_web_rich` | GFXTOOL workbench markers + the rich-gfx and bounce/dither/atlas demos + webapp interaction |
 | `s30_debug` | `debug` verb surface: log/mem/peek/poke/disk/tasks/snapshot/trace guards, refusal paths and audit lines |

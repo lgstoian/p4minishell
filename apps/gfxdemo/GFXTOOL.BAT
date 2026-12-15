@@ -446,13 +446,13 @@ set r_has=0
 gfx load 0 %APPDRIVE%/BALL.BMP
 if errorlevel 1 goto demo_rich_alpha
 set r_has=1
-gfx blitmany 0 /s:4 /smooth 24 88 168 88 96 100
+gfx blitmany 0 /s:4 /smooth 24 88 168 88 96 100 transparent
 echo [M-GFXTOOL-DEMO-RICH-SMOOTH] bilinear s=4 stamps
 gfx dither 0 16 16
 echo [M-GFXTOOL-DEMO-RICH-DITHER] dos-index-grid
 :demo_rich_alpha
 if "%r_has%"=="0" goto demo_rich_img
-gfx compositeq 0 250 56 640
+gfx compositeq 0 250 56 640 transparent
 echo [M-GFXTOOL-DEMO-RICH-ALPHA] q10-alpha=640
 :demo_rich_img
 gfx image /smooth %APPDRIVE%/PHOTO.BMP 202 150 100 38

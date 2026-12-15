@@ -56,7 +56,7 @@
  */
 #define P4_CONFIG_VERSION_MAJOR             1
 #define P4_CONFIG_VERSION_MINOR             7
-#define P4_CONFIG_VERSION_PATCH             4
+#define P4_CONFIG_VERSION_PATCH             5
 
 /** Full version string assembled from the components above. */
 #define P4_CONFIG_VERSION_STRING             "v" STR(P4_CONFIG_VERSION_MAJOR) "." STR(P4_CONFIG_VERSION_MINOR) "." STR(P4_CONFIG_VERSION_PATCH)
@@ -580,11 +580,11 @@
  * system batch files address with `draw`/`locate` (1-based rows/cols).
  */
 
- /** Logical TUI grid columns (DOS 80 is the default). */
-#define P4_CONFIG_TUI_COLS                      80
+ /** Logical TUI grid columns (100 is the modern DOS-compatible target). */
+#define P4_CONFIG_TUI_COLS                      100
 
-/** Logical TUI grid rows (DOS 25 is the default). */
-#define P4_CONFIG_TUI_ROWS                      25
+/** Logical TUI grid rows (30 is the modern DOS-compatible target). */
+#define P4_CONFIG_TUI_ROWS                      30
 
 /** Mirror every presented TUI frame to the serial console as ANSI text, so a
  *  serial-only session sees what the TUI shows. Runtime-togglable with

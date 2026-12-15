@@ -42,7 +42,7 @@ device capture**. Full tutorial: [`web.md`](web.md).
 | ![ESP32 Wikipedia article, first 25 rows, as a labelled DOS host proof](docs/assets/web/wiki_esp32.png) | ![Live on-device Wikipedia render from the v1.7 live leg](docs/assets/proof/wikipedia_live.png) |
 
 **Visual direction.** P4MiniShell deliberately looks like a modern take on
-retro MS-DOS: an 80x25 CP437 cell grid, box-drawn panels, the DOS/CGA palette,
+retro MS-DOS: a 100x30 CP437 cell grid, box-drawn panels, the DOS/CGA palette,
 a chunky bitmap cell font, status bars and keyboard menus. The point is richer
 information density and smoother keyboard/touch interaction, not modern web
 cards or gradients. Every surface goes through the one TUI cell renderer, CSS
@@ -59,7 +59,7 @@ just a capability claim: the browser/HTML engine renders them from SD or from a
 host fixture, and the rendered pages are screenshot-proofed. The `webapp`
 facade lets a `.bat` app present the same pages, read the cell grid and dispatch
 events/timers through the one DOM/CSS/JS engine (no second renderer). The pages
-are laid out into the same 80x25 DOS grid as the shell: box-drawn panels, CGA
+are laid out into the same 100x30 DOS grid as the shell: box-drawn panels, CGA
 colours, a chunky bitmap font, a status line and keyboard menus, rather than
 web-style cards or gradients.
 
@@ -147,7 +147,8 @@ and the `apps-proof/` set is host-generated); the full set is in
 are verified by markers instead. `screenshots/` is git-ignored scratch except
 for the committed `screenshots/web/*.png` proof set linked above.
 
-The v1.7.3 **live device app gallery** covers 24 visual launch apps (the 16
+The v1.7.5 **live device app gallery** covers 24 visual launch apps in
+landscape 1280x720 on the Tab5 (the 16
 reference apps plus the 8 visual COMPANION/PIM modules; see the
 [reference app gallery](docs/apps.md) and
 [`docs/assets/README.md`](docs/assets/README.md)). The three migrated GFXTOOL
@@ -193,9 +194,9 @@ background jobs, and a C app ABI included.
 
 ---
 
-## Current state (v1.7.4)
+## Current state (v1.7.5)
 
-v1.7.4 is frozen on **ESP-IDF v5.5.6**. It is the **diagnostics and renderer
+v1.7.5 is frozen on **ESP-IDF v5.5.6**. It is the **diagnostics and renderer
 integrity release** on top of the verified v1.7.0–v1.7.2 line: the on-board
 Unity suite is green (**864 tests, 0 failures, 2 ignored** on each board), the
 v1.7.0 line passed three consecutive clean full `p4test` sweeps on both boards
@@ -266,7 +267,7 @@ drivers.
   the one `gfx_surface` raster path.
 - **Mode 13h indexed canvas.** `gfx vga` adds one 320x200 8bpp VRAM plane and one
   256-entry palette inside the one RGB565 surface; `draw vga`, `image /vga`,
-  `video /vga`, `gfx3d vga` and `browser vga` share the one quantiser. The 80x25
+  `video /vga`, `gfx3d vga` and `browser vga` share the one quantiser. The 100x30
   DOS identity is unchanged.
 - **PIM completion.** `pim contact|task|today|init` on the one store, a merged
   today panel, and the CONTACTS/TASKS/TODAY apps.
@@ -816,7 +817,7 @@ uncoloured, machine-parsable rows for pipes and scripts.
 | Registry | `reg [/b] list\|get\|set\|del` | Over the one `storage_ini` core with atomic writes. |
 | Shared library | `lib [/b] list\|info\|load` | Shared batch/applib routines from `sd:/APPS/LIBS.INI` — **not** native dynamic linking. |
 | Structured errors | `try :catch`, `finally :cleanup` | The existing trap scope stack, LIFO unwind and preserved ERRORLEVEL. |
-| Window switcher | `mstack /switch NAME`, `windows switcher` | Physical Alt+Tab and a bottom-left edge-swipe cycle foreground sessions through the existing shell screen save/restore, in a DOS 80x25 CP437 overlay. |
+| Window switcher | `mstack /switch NAME`, `windows switcher` | Physical Alt+Tab and a bottom-left edge-swipe cycle foreground sessions through the existing shell screen save/restore, in a DOS 100x30 CP437 overlay. |
 
 All of it is batch-callable; see [`documentation.md`](documentation.md)
 ("Expanded subsystems") for the one-owner mapping and the batch/SD-app

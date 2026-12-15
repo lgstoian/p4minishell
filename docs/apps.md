@@ -22,7 +22,7 @@ any surface is a red gate).
 | Capture | Origin |
 |---------|--------|
 | `docs/assets/apps-proof/<APP>.png` | **Host-generated proof** rendered from the real 80x25 cell grid by `tools/make_app_screenshots.py` (14 headless DOS dashboards); not a device capture |
-| `docs/assets/apps/<APP>.png` | **Live device captures (v1.7.3)** from the `p4diag apps` sweep on COM3 (24 visual launch apps incl. the 8 COMPANION/PIM modules, 600x1024 portrait). `gfxtool.png` is the proof-owned host-generated graphic proof; `web.png` is the latest live Wikipedia capture from `tools/publish_proof.py` |
+| `docs/assets/apps/<APP>.png` | **Live device captures (v1.7.5, 1280x720 landscape on COM6)** from the `p4diag`/`s25` gallery sweep (24 visual launch apps incl. the 8 COMPANION/PIM modules). `gfxtool.png` is the proof-owned host-generated graphic proof; `web.png` is the latest live Wikipedia capture from `tools/publish_proof.py` |
 | `docs/assets/web/*.png` | **Host-generated DOS-presentation proofs** of functional HTML/CSS/JS pages through the real engine (`tools/make_web_screenshots.py`); not device captures |
 | `docs/assets/web/wiki_esp32.png` | **Host-generated first-screen proof** of the saved ESP32 Wikipedia fixture through the real DOM/CSS/sampler |
 | `docs/assets/proof/*.png` | Live device captures staged by `s21_wikipedia` |
@@ -51,11 +51,11 @@ went. The COMPANION and PIM entries are still launch apps (each carries its own
 | `CONTACTS`, `TASKS`, `TODAY`, `AGENDA` | `PIM` hub modules |
 | `MOODSVC`, `SVC`, `MEMLOG` | service payloads (deployed, no APPINFO → not launch apps) |
 
-## Live device captures (v1.7.3)
+## Live device captures (v1.7.5)
 
-These 24 images are real device captures from the v1.7.3 full `p4diag`
-apps sweep on COM3 (JC1060P470C, 600x1024 portrait with the per-board
-`CONFIG.SYS` orientation) and were published through
+These 24 images are real device captures from the **landscape 1280x720**
+Tab5/COM6 gallery run (with the portrait JC1060 orientation still tested by
+the app-layout suites) and were published through
 `tools/publish_gallery.py` after passing `tools/gallery_audit.py`. They
 cover the 16 visual reference apps plus the 8 visual COMPANION/PIM launch
 modules; the one-shot transcript emitters (`PKGTEST`, `UITEST`, `WRITER`,
@@ -169,7 +169,7 @@ Interactive csv grid with A1/R1C1 =formulas, arrow navigation, edit and save
 
 ![DOS Showcase](assets/apps/showcase.png)
 
-One 80x25 CP437 dashboard tiling batch, TUI, modal, webapp and gfx proofs
+One 100x30 CP437 dashboard on landscape (80x25-compatible) tiling batch, TUI, modal, webapp and gfx proofs
 
 ### Snake - `SNAKE`
 
@@ -360,8 +360,8 @@ DOS contract.
 
 `GFXTOOL` keeps the proof-owned host graphic proof under
 `docs/assets/apps/gfxtool.png` (verified by `tools/make_gfx_proof.py --check`);
-`SNAKE`, `BROWSER` and the other visual apps use the v1.7.3 live device
-captures above. The latest live Wikipedia capture is
+`SNAKE`, `BROWSER` and the other visual apps use the v1.7.5 landscape live
+device captures above. The latest live Wikipedia capture is
 `docs/assets/apps/web.png` / `docs/assets/proof/wikipedia_live.png`.
 
 ## Coverage guarantee

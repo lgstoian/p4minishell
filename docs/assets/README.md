@@ -3,7 +3,7 @@
 Committed, curated screenshots for the public docs. This folder is the
 **only** screenshot location that ships with the repository.
 
-`proof-index.html` is the checked proof index for v1.7.3: it shows
+`proof-index.html` is the checked proof index for v1.7.5: it shows
 only captures verified by visual inspection and the identity/colour gates, with
 host-generated proofs labelled as such. It is not hardware sign-off. The
 `web/` subfolder holds byte-identical copies of the **12** committed
@@ -16,11 +16,10 @@ ESP32 Wikipedia first-screen proof) so the index can display them.
   Never link docs to `screenshots/...`; link the `docs/assets/` copies.
 - Everything in this folder is committed: keep it small. Store **PNG only**
   (no 1.8 MB BMPs) at a native capture size of the board used (the legacy
-  root set is 1024x600, the refreshed `browser-website.png` and the refreshed
-  browser/snake/web app captures are 600x1024 portrait on the JC1060P470C,
-  the GFXTOOL demos are 1280x720 landscape on the Tab5, and the rest of the
-  v1.7.3 app gallery is 600x1024 portrait on the JC1060P470C), descriptive
-  kebab-case names.
+  root set is 1024x600, the v1.7.5 `browser-website.png`, app gallery,
+  demos and live proof are 1280x720 landscape on the Tab5/COM6, while the
+  portrait JC1060 orientation remains covered by the layout tests),
+  descriptive kebab-case names.
 
 ## Live proof
 
@@ -58,7 +57,7 @@ distinction and how to reproduce both.
 | `demos/gfxtool-<leg>.png` | Live device captures of the three GFXTOOL workbench demos (`bounce`, `plot`, `rich`) produced by `tools/capture_demos.py` |
 
 The committed root set is those 15 PNGs plus the per-app gallery under
-`apps/` (24 v1.7.3 device captures + the proof-owned `gfxtool.png` host proof
+`apps/` (24 v1.7.5 landscape device captures + the proof-owned `gfxtool.png` host proof
 + the live `web.png`); `demos/` holds the three GFXTOOL device demo captures,
 `web/` mirrors the twelve browser proofs, `apps-proof/` holds the 14
 headless DOS dashboards, `p4sync/` the eleven GUI captures, `indexed/` the two
@@ -72,8 +71,9 @@ and Tasks & Today views with live mock data. They are reproduced by
 and indexed in the [P4Sync guide](../../p4sync.md). A mock capture is a host
 demonstration, never hardware sign-off.
 
-`docs/assets/apps/` holds the v1.7.3 live device gallery captures (24 visual
-launch apps + the 8 COMPANION/PIM modules, 600x1024 portrait, `<app>.png`),
+`docs/assets/apps/` holds the v1.7.5 live device gallery captures (24 visual
+launch apps + the 8 COMPANION/PIM modules, 1280x720 landscape on COM6,
+`<app>.png`),
 plus the proof-owned `gfxtool.png` (host proof) and live `web.png`. The
 captures are staged from the `p4diag apps` sweep (or
 `python tools/p4test_run.py <COMx> --only s25_apps_gallery`) into

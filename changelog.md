@@ -12,6 +12,71 @@ release. For the current feature set see [`readme.md`](readme.md), for the
 grouped history and future direction see [`roadmap.md`](roadmap.md), and for
 open bugs see [`bugs.md`](bugs.md).
 
+## [v1.7.5] - 2026-12-15
+
+> **Larger text UI and gallery quality release.** Raises the landscape TUI
+> target from 80x25 to 100x30, fixes the browser/HTML page scroller and inline
+> image regressions, repairs the CHAT/SHOWCASE/SHEET/GFXTOOL demo surfaces,
+> and publishes the whole app gallery in landscape on COM6.
+
+### Fixed
+- **V46 - Text UI target raised to 100x30.** `P4_CONFIG_TUI_COLS/ROWS` are
+  now 100x30 with the largest fitting committed cell (12x20 on the
+  1280x720 Tab5). Narrow/portrait panels keep the >=80-column / >=25-row app
+  floor before the generic aspect fallback, so the JC1060 portrait grid is
+  still 48x38 and the 720x1280 portrait path is 88x97. Existing apps keep
+  their 80x25-authored geometry compatible while landscape gains 20 columns
+  and 5 rows; `draw fullscreen on` republishes the refreshed grid.
+- **V47 - HTML images and page scrolling.** `browser`/`html` now keep a full
+  2000-row logical page buffer instead of s_view_rows (which made PageDown a
+  no-op and hid inline images below the first screen), preserve the scroll
+  offset across repaint, scroll by visible rows in both browser app and HTML
+  surface, and convert page-coordinate CSS background rectangles to screen
+  coordinates (so white pages stay readable after scrolling). The offline
+  showcase and local PNG/JPG fixtures now render their embedded images; the
+  `s21_wikipedia` offline path gates image outcomes and PageDown.
+- **V48 - CHAT and SHOWCASE host proofs overlapped.** Rebuilt both host
+  fixtures as clean non-overlapping panel layouts (separate INBOX/THREAD/
+  PEERS/STATUS and BATCH/TUI/MODAL/WEBAPP/GFX panels) and regenerated the
+  committed proofs; no text crosses a TUI border.
+- **V49 - SHEET looked like empty boxes, not a spreadsheet.** `SHEET.BAT`
+  now builds a live-grid-width sheet with real column letters, row numbers,
+  cell separators, horizontal/vertical grid lines, formula/value cells,
+  bottom status band and batched `draw hold` refresh; the host proof fixture
+  was replaced with the same coordinate grid; `csv ... /q` keeps cell reads
+  quiet. The portrait/live and landscape gallery shots now show the grid.
+- **V50 - GFXTOOL Rich demo swallowed sprite alpha.** `blitmany /smooth` now
+  stamps the balls with the transparent key and `compositeq` accepts an
+  optional transparent key through a keyed Q10 blend (`gfx_surface_composite_
+  q10_keyed`), so the spheres composite over the sky without black boxes;
+  `GFXTOOL.BAT` and `capture_demos.py` use the keyed path and
+  `gfxtool-rich.png` was recaptured.
+- **V51 - SNAKE top-right corner.** Removed the stray title/edge overwrite
+  and kept the frame title plain, restoring the complete double-line
+  top-right corner at the live grid edge on both portrait and landscape.
+- **V52 - Gallery default is landscape.** `s25_apps_gallery` now treats
+  1280x720 COM6 as the publishing reference and stages the 24 visual launch
+  captures there; portrait remains a supported test orientation. The
+  committed `docs/assets/apps/*.png` set, `browser-website.png`, demo rich
+  shot and live Wikipedia proof are all landscape; `gallery_audit`,
+  `gallery_audit_selftest` and `visual_proof_gate` pass.
+
+### Changed
+- `s08_display`, `s26_portrait`, `s27_apps_layout` and `test_tui` assertions
+  updated for the 100x30 landscape target and portrait >=80-column floor.
+- `docs/assets/README.md`, `docs/apps.md`, `readme.md` describe the v1.7.5
+  landscape gallery and larger grid; host proofs remain clearly labelled
+  1024x600 host-only renders.
+- Live Wikipedia proof recaptured in landscape on final COM6 firmware
+  (1280x720, article reader focus, no Vector chrome); `s21_wikipedia` 21/21
+  (offline fixture + image/scroll regressions + live HTTPS) and
+  `s20_website` 13/13 are green on COM6, `s26_portrait` 60/60 and
+  `s27_apps_layout` 57/57 verify the live portrait 88x97 / landscape 100x30
+  layouts, `s08_display` 106/106 is green on COM3 (portrait 48x38
+  narrow-panel grid), and on-board Unity suite 864/0/2 passes on both COM3
+  and COM6; host pre-gates (98/98) and final four-target zero-warning build
+  rerun after the grid change.
+
 ## [v1.7.4] - 2026-12-15
 
 > **Post-v1.7.3 renderer and layout patch release.** Fixes the four defects

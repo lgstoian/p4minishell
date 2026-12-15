@@ -3,7 +3,7 @@
 This document lists the C API each component exposes to the rest of the
 firmware, organized by module and mirroring the headers under `components/`.
 
-> **Current public API reference (v1.7.4).** For the working rules and
+> **Current public API reference (v1.7.5).** For the working rules and
 > invariants behind these functions see [`ai-context.md`](ai-context.md); for
 > integration examples see [`SDK.md`](SDK.md); for the user-facing command
 > surface see [`command.md`](command.md). Current verified test baselines live
@@ -26,7 +26,7 @@ firmware, organized by module and mirroring the headers under `components/`.
 - `components/networking` owns hosted Wi-Fi runtime state and also bootstraps the hosted Bluetooth module.
 - `components/usb` owns USB Host Library state, USB MSC storage, and USB HID keyboard or mouse debug behavior.
 - `components/c6ota` owns the shell-visible ESP32-C6 OTA workflow and depends on `components/networking` for Wi-Fi wait and restore hooks.
-- `components/tui` owns the 80x25 TUI cell buffer, the drawing primitives and `tui_flush`; `tui_frame.h` adds the one double-buffered cell renderer/dirty-rect/image sampler and `tui_widgets.h` the focus/layout/scroll/route layer. It is reached by the `draw`/`tui` verbs and by `components/windows`.
+- `components/tui` owns the 100x30 TUI cell buffer, the drawing primitives and `tui_flush`; `tui_frame.h` adds the one double-buffered cell renderer/dirty-rect/image sampler and `tui_widgets.h` the focus/layout/scroll/route layer. It is reached by the `draw`/`tui` verbs and by `components/windows`.
 - `components/gfx` owns the pure RGB565 raster core (surface/pixel/line/rect/circle/blit plus AA/gradient/atlas/composite/dither), BMP header parse + decode, 565→888 row conversion, and the `gfx_vga_*` indexed Mode 13h canvas. It has no LVGL dependency; the `gfx` command glue is `components/command/gfx_commands.c`.
 - `components/db` owns the Palm-OS-style SD record store (`sd:/DBS/<name>.DB`); the `db` command lives in `components/command/db_commands.c`.
 - `components/alarm` owns the SD alarm/event store and the single background checker; the `alarm`/`cal` commands live in `components/command/alarm_commands.c`. Events carry optional sync identity (`uid`/`modified`, see `alarm_set()`).
@@ -1103,7 +1103,7 @@ esp_err_t storage_temp_cleanup(void);
 
 ## TUI Module API (`components/tui/` + `components/modal/`)
 
-Declared in `components/tui/tui.h` (leaf: `REQUIRES shell, windows, ansi, display`). Logical `P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` `80×25` (`p4minishell_config.h`) heap cell buffer (`utf8[4]` `tui_cell_t`) mapped to the live transcript region `1024x510` via `windows_enter_tui_mode`/`windows_refresh_tui_surface`/`windows_notify_keyboard_visibility` (`components/windows/windows.c`). Font: extended `unscii_16` in-place (`managed_components/lvgl__lvgl/src/font/lv_font_unscii_16.c`, 384 glyphs U+2500-U+257F/U+2600-U+26FF, cmaps 3, `CONFIG_LV_FONT_UNSCII_16=y` `sdkconfig.defaults`).
+Declared in `components/tui/tui.h` (leaf: `REQUIRES shell, windows, ansi, display`). Logical `P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` `100×30` (`p4minishell_config.h`) heap cell buffer (`utf8[4]` `tui_cell_t`) mapped to the live transcript region `1024x510` via `windows_enter_tui_mode`/`windows_refresh_tui_surface`/`windows_notify_keyboard_visibility` (`components/windows/windows.c`). Font: extended `unscii_16` in-place (`managed_components/lvgl__lvgl/src/font/lv_font_unscii_16.c`, 384 glyphs U+2500-U+257F/U+2600-U+26FF, cmaps 3, `CONFIG_LV_FONT_UNSCII_16=y` `sdkconfig.defaults`).
 
 ```c
 typedef struct {
@@ -1118,7 +1118,7 @@ void tui_deinit(void);                        /* delete label, exit TUI mode, fr
 bool tui_is_active(void);
 void tui_clear(void);                         /* ED 2J with default colors via tui_cell_set */
 void tui_clear_line(int mode);                /* EL 2K: 0 from cursor, 1 to cursor, 2 entire */
-void tui_set_cursor(int row, int col);        /* 1-based clamped to 80×25 */
+void tui_set_cursor(int row, int col);        /* 1-based clamped to 100×30 */
 void tui_get_cursor(int *row_out, int *col_out);
 void tui_save_cursor(void); void tui_restore_cursor(void); /* SCP/RCP */
 void tui_set_cursor_visible(bool visible);    /* DECTCEM */
@@ -1300,7 +1300,7 @@ the retro CP437 glyph. The image is drawn by LVGL's normal image path from the
 descriptor, so there is no filesystem driver and no second decoder.
 
 The retro glyph map belongs to the explicit visual direction: screens are laid
-out on an 80x25 CP437 cell grid with box-drawn panels, the DOS/CGA palette, a
+out on a 100x30 CP437 cell grid with box-drawn panels, the DOS/CGA palette, a
 chunky bitmap cell font, status bars and keyboard menus. These are presentation
 conventions on the existing `tui`/`font`/`ansi` APIs, not new surfaces; the
 host proof PNGs are labelled and checked by `tools/visual_proof_gate.py --check`

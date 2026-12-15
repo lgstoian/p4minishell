@@ -352,12 +352,12 @@ static bool html_surface_key(void *ctx_ptr, uint8_t key_code, uint8_t modifiers,
     /* PageUp/PageDown scroll by one visible page. Same viewport, same present
      * path as Up/Down - no second scroll state or input surface. */
     if (key_code == MODAL_KEY_PAGE_UP) {
-        tui_viewport_scroll_by(-tui_viewport_get_page_rows());
+        tui_viewport_scroll_by(-tui_get_rows());
         browser_engine_repaint();
         return true;
     }
     if (key_code == MODAL_KEY_PAGE_DOWN) {
-        tui_viewport_scroll_by(tui_viewport_get_page_rows());
+        tui_viewport_scroll_by(tui_get_rows());
         browser_engine_repaint();
         return true;
     }

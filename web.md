@@ -128,7 +128,7 @@ cleared through the one indexed fill path first.
 With no indexed canvas (`gfx vga init` has not run, or the canvas was closed),
 the verb prints `browser.canvas.vga=fail:reason=no_indexed_canvas` and returns a
 non-zero ERRORLEVEL — it never allocates a private canvas or fakes a frame.
-Text, links and CSS colours stay on the one 80x25 DOS cell path; the indexed
+Text, links and CSS colours stay on the one 100x30 DOS cell path; the indexed
 frame is an additive presentation. `browser vga off` unsubscribes the vsync
 hook without touching anyone else's hook (the owner matches callback + context).
 
@@ -214,7 +214,7 @@ line (see §2), so a failed decode is never silently dropped.
 With `browser vga on`, the decoded RGB565 surface — from `<img>`, CSS
 `background-image` and `<canvas>` snapshots alike — is handed to
 `gfx_vga_blit_rgb565()` into a deterministic 3-3-2 (256-entry) palette. That is
-the ONE quantiser; the cell sampler, the DOS 16-colour palette and all 80x25
+the ONE quantiser; the cell sampler, the DOS 16-colour palette and all 100x30
 text/link geometry stay byte-identical to the default path.
 
 ---
@@ -294,8 +294,8 @@ image path as `<img>`**; a canvas with no 2D context shows its fallback content.
 Every surface — shell, `.bat` app, browser page and native app — is drawn by
 the one TUI cell renderer:
 
-- 80 columns, 25 visible rows in landscape; a portrait panel turns the extra
-  height into more rows while keeping 80 columns where a committed cell fits.
+- 100 columns, 30 visible rows in landscape; portrait keeps at least the
+  80-column app floor and turns the extra height into more rows.
 - CP437 box glyphs, a chunky bitmap cell font, the DOS/CGA 16-colour palette,
   an address bar at the top and a status line at the bottom.
 - Images and canvas frames are nearest-neighbour sampled to DOS colour cells

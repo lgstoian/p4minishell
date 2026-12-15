@@ -1,4 +1,4 @@
-# P4MiniShell Unit Tests (firmware v1.7.4)
+# P4MiniShell Unit Tests (firmware v1.7.5)
 
 This directory contains the unit tests for the P4MiniShell components. They use
 the Unity framework (included in ESP-IDF) and run in two places:

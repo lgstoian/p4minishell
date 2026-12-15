@@ -47,8 +47,8 @@ set /a FH2=%YMAX% > NUL
 set WIDE=0
 if %TUICOLS% GEQ 70 set WIDE=1
 set /a XMIN=3 > NUL
-if %WIDE% EQU 1 set /a XMAX=42 > NUL
-if %WIDE% EQU 1 set HUDX=48 > NUL
+if %WIDE% EQU 1 set /a HUDX=%TUICOLS%-32 > NUL
+if %WIDE% EQU 1 set /a XMAX=%HUDX%-4 > NUL
 if %WIDE% EQU 0 set /a XMAX=%TUICOLS%-2 > NUL
 if %WIDE% EQU 0 set /a HUDX=3 > NUL
 set /a XMIN8=%XMIN%+8 > NUL
@@ -59,7 +59,7 @@ set /a XSUM=%XMIN%+%XMAX% > NUL
 set /a HX=%XSUM%/2 > NUL
 set /a MOX=%HX%-4 > NUL
 set /a SOX=%HX%-5 > NUL
-draw box 1 1 %TUICOLS% %SH% double "SNAKE ★"
+draw box 1 1 %TUICOLS% %SH% double "SNAKE"
 set DOS_THEME=green
 echo [M-DOS-SNAKE] screen=SNAKE-ARENA panels=2 head="SNAKE" theme=green bars=0 table=N spark=0 status=Y
 rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
@@ -100,7 +100,7 @@ goto frame
 
 :frame
 draw clear
-draw box 1 1 %TUICOLS% %SH% double "SNAKE ★"
+draw box 1 1 %TUICOLS% %SH% double "SNAKE"
 if %WIDE% EQU 1 draw text %HUDX% 4 "Score %score%"
 if %WIDE% EQU 1 draw run %HUDX% 3 "v1.6" /fg 11 /bg 0
 if %WIDE% EQU 1 draw text %HUDX% 6 "Length %len%"

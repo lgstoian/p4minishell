@@ -8,7 +8,7 @@ highlighting for batch files, and touch support.
 > **Current source build (v1.7.3):** verified on both boards (unit 864/0/2;
 > editor and modal surfaces exercised by the on-board suites and `p4diag`). The editor is one of 13 modal surfaces on the shared runtime (the 12
 > ready-made `dialog`, `list`, `ask`, `browse`, `view`, `hexview`, `image`, `form`, `form-ex`,
-> `picker`, `progress` and browser `html` surfaces, plus the editor) and shares the 80x25 transcript region;
+> `picker`, `progress` and browser `html` surfaces, plus the editor) and shares the 100x30 transcript region;
 > the TUI cell buffer (`components/tui/`), the `draw` verbs, and the `gfx`
 > RGB565 canvas are sibling surfaces. Test baselines live in
 > [`test/README.md`](test/README.md).
@@ -553,7 +553,7 @@ through the generic `shell_command_ops_t.modal_*` hooks (`modal_is_active`,
 `modal_handle_usb_key`, `modal_handle_serial_line`) — the same ops-table
 pattern used by `dialog`, `list`, and `ask`.
 
-> **Other modals:** `edit` is one of six `modal_surface_t` surfaces on the shared runtime (`dialog`, `list`, `ask`, `browse`/`filebrowser`, `view`, `hexview`). The TUI cell buffer (`components/tui/`), the `draw` verbs, and the `gfx` RGB565 canvas are separate surfaces reached through the `draw`/`gfx` batch verbs; all render into the live transcript region (80x25).
+> **Other modals:** `edit` is one of six `modal_surface_t` surfaces on the shared runtime (`dialog`, `list`, `ask`, `browse`/`filebrowser`, `view`, `hexview`). The TUI cell buffer (`components/tui/`), the `draw` verbs, and the `gfx` RGB565 canvas are separate surfaces reached through the `draw`/`gfx` batch verbs; all render into the live transcript region (100x30).
 > See `documentation.md` (architecture), `SDK.md` (integration), and `command.md` (verbs). The Companion is 11 pushed BATs and hardware-verified (deep 8/8 on COM3).
 
 All tunables are `P4_CONFIG_EDITOR_*` and documented in

@@ -271,11 +271,20 @@ rem Bottom status/key band. The right-hand text is a colour run so key hints
 rem stay legible on every theme while the left text carries live data.
 :statusbar
 if "%TUICOLS%"=="" set TUICOLS=80
+if "%TUIROWS%"=="" set TUIROWS=25
 call :palette
-set /a SBROW=%1+1 > NUL
+rem Authored 25-row callers keep their row number and move down by the extra
+rem panel rows; callers that already pass a bottom-relative row (SNAKE) are
+rem left exactly where they asked. This keeps the band at the bottom of the
+rem 100x30 landscape and 48x38 portrait grids instead of floating mid-page.
+set /a SBTOP=%1 > NUL
+if %1 LSS %TUIROWS%-5 set /a SBTOP=%1+%TUIROWS%-25 > NUL
+if %SBTOP% GTR %TUIROWS%-2 set /a SBTOP=%TUIROWS%-2 > NUL
+if %SBTOP% LSS 3 set /a SBTOP=3 > NUL
+set /a SBROW=%SBTOP%+1 > NUL
 set /a SBRX=%TUICOLS% * 42 / 80 > NUL
 if %SBRX% LSS 3 set SBRX=3 > NUL
-draw box 1 %1 %TUICOLS% 3 single %PFG% %PBG%
+draw box 1 %SBTOP% %TUICOLS% 3 single %PFG% %PBG%
 draw run 3 %SBROW% "%2" /fg %PACC% /bg %PBG%
 if not "%3"=="" draw run %SBRX% %SBROW% "%3" /fg %PACC% /bg %PBG%
 goto :eof

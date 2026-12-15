@@ -237,12 +237,10 @@ static void tui_alloc_cells(void)
 }
 
 /* ==== Logical grid geometry ====
- * The grid follows the PANEL aspect instead of a hard-coded 80x25: the same
- * 80-column DOS grid on a landscape panel, and the number of rows/columns that
- * the committed cell font can fill on a portrait one. A minimum cell keeps the
- * grid usable (and keeps the landscape board's 80x25 layout: the 12x24 cell
- * cannot fit 25 rows in ~510 px, so the 12x20 cell wins there exactly as
- * before). */
+ * The target logical grid is 100x30 (modern DOS-compatible). A landscape panel
+ * that can hold 100 columns with the 12x20 cell gets 100x30; narrower/portrait
+ * panels fall back to the familiar >=80-column / >=25-row app floor and then
+ * to the largest usable aspect grid. */
 
 /** Smallest column count the narrow (below-DOS-width) fallback may choose. */
 #define TUI_GRID_MIN_COLS 40
@@ -252,14 +250,12 @@ static void tui_alloc_cells(void)
 /**
  * Pick the logical grid for a @p w x @p h viewport.
  *
- * Compatibility first: every reference app hard-codes 80-column geometry, so
- * while a committed cell still fits the documented 80 columns (>= 8 px wide)
- * AND the 25-row floor, the grid stays 80 columns wide and the extra panel
- * height becomes MORE ROWS. That keeps app frames/T-junctions unclipped and
- * lets the page use the whole portrait height (a 720x1280 panel becomes
- * 80x97 at 8x12 instead of a 640x300 strip). Only a panel too narrow for 80
- * columns falls back to the aspect grid (largest cell that still gives a
- * usable pane grid).
+ * The preferred grid is 100 columns by 30 rows with the largest committed cell
+ * that fits. If a panel cannot hold 100 columns (portrait JC1060 48x38, Tab5
+ * portrait app slot 88x97) the >=80-column / >=25-row app floor wins; only a tiny
+ * panel falls through to the generic >=40-column / >=24-row aspect grid.
+ * This keeps classic 80x25-authored app geometry compatible while giving
+ * landscape panels substantially more cells.
  *
  * Pure: no LVGL, no allocation, so `tui status` and the host tests can query
  * any viewport.
@@ -273,15 +269,14 @@ static int tui_grid_pick(int w, int h, int *cols_out, int *rows_out)
     if (w > 0 && h > 0 && tui_font_cell_count > 0) {
         bool found = false;
 
-        /* 1) Keep the documented 80-column grid when a committed cell fits it
-         *    with the 25-row floor (largest such cell wins: 12x20 at 1024x600,
-         *    12x24 on the Tab5 landscape, 8x12 on 720x1280 portrait). */
+        /* 1) Preferred 100x30 target when a committed cell fits it (12x20 on
+         *    the Tab5 landscape 1264x608/1264x664). */
         for (int i = 0; i < tui_font_cell_count; i++) {
             const tui_font_cell_t *c = &tui_font_cells[i];
             int ncols = w / c->cell_w;
             int nrows = h / c->cell_h;
 
-            if (ncols < P4_CONFIG_TUI_COLS || nrows < TUI_GRID_MIN_ROWS) {
+            if (ncols < P4_CONFIG_TUI_COLS || nrows < P4_CONFIG_TUI_ROWS) {
                 continue;
             }
             cols = P4_CONFIG_TUI_COLS;
@@ -291,9 +286,30 @@ static int tui_grid_pick(int w, int h, int *cols_out, int *rows_out)
             break;   /* table is ordered largest cell first */
         }
 
-        /* 2) Narrow panel: largest-cell aspect grid that still gives a usable
-         *    pane grid. Landscape never reaches this branch on the supported
-         *    boards; it exists so a small panel still gets a real TUI. */
+        /* 2) Narrow panel: keep the familiar 80-column / 25-row app floor
+         *    before falling back to the generic pane minimum. This is the
+         *    Tab5 portrait path (704x1168 -> 88x97; 720x1168 -> 90x97); landscape reaches step 1. */
+        if (!found) {
+            for (int i = 0; i < tui_font_cell_count; i++) {
+                const tui_font_cell_t *c = &tui_font_cells[i];
+                int ncols = w / c->cell_w;
+                int nrows = h / c->cell_h;
+
+                if (ncols < P4_CONFIG_TUI_COLS * 8 / 10 ||
+                    nrows < TUI_GRID_MIN_ROWS + 1) {
+                    continue;
+                }
+                cols = ncols;
+                rows = nrows;
+                pick = i;
+                found = true;
+                break;
+            }
+        }
+
+        /* 3) Last usable aspect grid: the largest cell that gives a pane grid
+         *    of at least 40 columns and 24 rows (e.g. the 48x38 JC1060
+         *    portrait app surface). */
         if (!found) {
             for (int i = 0; i < tui_font_cell_count; i++) {
                 const tui_font_cell_t *c = &tui_font_cells[i];
@@ -488,7 +504,7 @@ void tui_page_bg_rect(int col, int row, int w, int h, uint8_t bg,
 }
 
 /**
- * Map the logical 80x25 grid onto the live transcript region.
+ * Map the live logical grid onto the live transcript region.
  *
  * Picks the largest committed cell font that fits (so the grid never wraps or
  * clips), sizes the label to the exact grid, and centers it. Registered as the

@@ -92,7 +92,7 @@ invert the only upward edges. Never add a trampoline.
 | strutil | leaf | core | shared compare/arg split, bounded append, UTF-8 decode, hex parse | [t](test/main/test_himem.c) | `ai-context.md#module-layering-rules` | `components/strutil` |
 | swgcm | leaf | crypto | software AES-256-GCM fallback | [t](test/main/test_sw_gcm.c) | `ai-context.md#module-layering-rules` | `components/swgcm` |
 | tab5kbd | leaf | platform | M5Stack Tab5 I2C keyboard | - | `ai-context.md#module-layering-rules` | `components/tab5kbd` |
-| tui | leaf | ui | 80x25 cell buffer, draw primitives, workspace/pane/HUD | [t](test/main/test_tui.c) | `ai-context.md#module-layering-rules` | `components/tui` |
+| tui | leaf | ui | 100x30 cell buffer, draw primitives, workspace/pane/HUD | [t](test/main/test_tui.c) | `ai-context.md#module-layering-rules` | `components/tui` |
 | uitest | leaf | ui | synthetic LVGL pointer/keyboard test verbs | - | `ai-context.md#module-layering-rules` | `components/uitest` |
 | usb | leaf | platform | USB host: MSC/HID/CDC + userial | [t](test/main/test_userial.c) | `ai-context.md#module-layering-rules` | `components/usb` |
 | video | leaf | media | timed BMP/PNG/JPEG frame slideshow over the one decoder + one cell sampler | [t](test/main/test_video.c), [t](tools/host_video_gate.py) | `ai-context.md#module-layering-rules` | `components/video` |

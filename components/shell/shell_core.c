@@ -1098,7 +1098,7 @@ const shell_help_entry_t shell_core_help_entries[] = {
     { "json",     "json validate|pretty <file> - check structure or print 2-space indented JSON (ERRORLEVEL 0/1)" },
     { "js",       "js eval <code> | js run <file.js> | js call <file.js> <fn> [args] - JavaScript engine (ERRORLEVEL 0/1/2)" },
     { "browser",  "browser <url> | app [url] | live <url> | live stream <url> [cap] | back | forward | swipe <back|forward> | key <pageup|pagedown> | links | link <n> | js <id> | form <id> | css | vga <on|off> | canvas vga <id> | audio pcm <rate> <samples...> | gamepad <index> | snapshot save|load <slot> | tab new|select|close|list | cache [clear] | bookmark [add|del|list] - web browser with scriptable links (ERRORLEVEL 0/1/2)" },
-    { "csv",      "csv rows|cols|cell|get|set|eval <file> [row col] [/b] [/v:NAME] - CSV grid (R1C1 refs, ranges, =EXPR via calc) (ERRORLEVEL 0/1/2)" },
+    { "csv",      "csv rows|cols|cell|get|set|eval <file> [row col] [/b] [/q] [/v:NAME] - CSV grid (R1C1 refs, ranges, =EXPR via calc) (ERRORLEVEL 0/1/2)" },
     { "export",   "export <db NAME|alarms> <csv|json|txt|vcf|ics> <file> - portable store interchange (ERRORLEVEL 0/1/2)" },
     { "import",   "import db <name> <csv|json|vcf> <file> | import alarms <csv|json|ics> <file> - store interchange in, fresh ids (ERRORLEVEL 0/1/2)" },
     { "pim",      "pim get db <name> | pim get alarms | pim put db <name> <size> [/crc] | pim put alarms <size> [/crc] | pim contact|task|today|init - serial PIM sync, merge by uid (ERRORLEVEL 0/1/2)" },

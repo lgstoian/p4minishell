@@ -1748,7 +1748,7 @@
       "header": "components/tui/tui.h",
       "layer": "leaf",
       "path": "components/tui",
-      "provides": "80x25 cell buffer, draw primitives, workspace/pane/HUD",
+      "provides": "100x30 cell buffer, draw primitives, workspace/pane/HUD",
       "requires": [
         "shell",
         "header",

@@ -7,7 +7,7 @@
 > for architecture see [`documentation.md`](documentation.md); for the
 > step-by-step tutorial see [`tutorial_batch.md`](tutorial_batch.md).
 
-- **Version:** v1.7.4 · **Line endings:** CRLF or LF · **Encoding:** UTF-8
+- **Version:** v1.7.5 · **Line endings:** CRLF or LF · **Encoding:** UTF-8
   (FATFS long filenames are UTF-8) · **Size:** ≤128 KB runs RAM-resident
   (`P4_CONFIG_BATCH_FILE_MAX_BYTES`); larger files stream from SD with
   identical semantics.
@@ -157,7 +157,7 @@ table. `set NAME` prints one value. Undefined `%VAR%` expands to empty (so
 |------|---------|
 | `%VAR%` | Environment value (empty when undefined). |
 | `%APPDRIVE%` `%APPROOT%` `%APPNAME%` | Published by the shell for the running `.bat`: `sd:`/`usb:`, the script's directory, and its stem. Set for a top-level script, restored when it returns; library routines keep the app's values. Apps use `%APPDRIVE%` so the same file runs from SD or USB. |
-| `%TUICOLS%` `%TUIROWS%` | The live logical grid to lay out against: 80 columns on every panel, 25 rows landscape, 97 on a 720x1280 portrait panel. Set per frame and restored when the script returns. `apps/APPLIB.BAT` derives every frame from them. |
+| `%TUICOLS%` `%TUIROWS%` | The live logical grid to lay out against: 100 columns and 30 rows in landscape, and at least the 80-column floor with extra height in portrait (88x97 on the 720x1280 portrait app slot). Set per frame and restored when the script returns. `apps/APPLIB.BAT` derives every frame from them. |
 | `%0` `%1`..`%9` `%*` | Script name / caller args / all args from `%1`. |
 | `%%` | Literal `%`. |
 | `%ERRORLEVEL%` | Current errorlevel as decimal. |
@@ -243,7 +243,7 @@ markers. A native payload can be added later behind the same `.bat` front door
 
 The functional showcase fixtures (`portal.html`, `dashboard.html`,
 `article.html`, `form.html`) are rendered through this same facade into DOS-style
-proof screenshots — 80x25 CP437 grid, box-drawn panels, CGA palette, chunky
+proof screenshots — 100x30 CP437 grid, box-drawn panels, CGA palette, chunky
 bitmap font, status bars and keyboard menus. Batch apps are expected to follow
 that visual direction with distinct boxed screens; the proofs are host-generated
 and checked by `tools/visual_proof_gate.py --check` (board-free pre-gate only).
@@ -794,7 +794,7 @@ prechecks, partial-file cleanup):
 ## 16. Display, TUI, graphics, audio (game kit)
 
 - **TUI grid** (`draw`, `tui`, `color`, `locate`, `anchor`, `link`): a logical
-  80×25 cell buffer mapped onto the live transcript region (rotation- and
+  100×30 cell buffer mapped onto the live transcript region (rotation- and
   keyboard-aware; never pixels). Verbs: `box` (single/double/rounded + title
   + nested window stack), `line`, `fill`, `text`, `bar`, `table`, `list`,
   `window`, `cursor`, `hold` (coalesce flushes), `alt-screen`, `save`,

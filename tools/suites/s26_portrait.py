@@ -8,10 +8,11 @@ grid, the browser page, a batch app) was packed into a thin 80x25 strip at
 8x12 px: 640x300 px inside a 720x1168 region. This suite asserts the fix from
 the live screen in BOTH orientations, on the same boot:
 
-* the logical grid keeps the documented 80 columns (so reference app frames
-  authored for 80 columns are never clipped) and turns the extra panel height
-  into more rows (``tui_grid_resolve`` -> ``tui status``): 80x97 at 8x12 on
-  portrait, the documented 80x25 at 12x20/12x24 on landscape, glyph cells
+* the logical grid keeps at least the 80-column app floor on portrait (so
+  reference app frames authored for 80 columns are never clipped) and turns
+  the extra panel height into more rows, while landscape resolves the larger
+  100x30 target (``tui_grid_resolve`` -> ``tui status``): 88x97 at 8x12 on
+  the live 704x1168 portrait app slot and 100x30 at 12x20 on landscape, glyph cells
   >= 8 px;
 * the TUI surface/page fills the available region (grid pixels vs the
   reported transcript slot), and a modal panel still spans the panel;
@@ -24,10 +25,10 @@ the live screen in BOTH orientations, on the same boot:
 
 A batch app (TCMD) is rotated mid-run too: ``rotate`` is a display action and
 is claimed by the console-local hook even while the app's ``choice`` owns the
-serial input. Compatibility choice: the visible grid keeps the documented 80
-columns (8x12 on the 720 px portrait panel) so the 80-wide commander frame and
-its right pane are never clipped; the extra portrait height becomes more rows
-(80x102 while TCMD is full-screen). The app itself lays its page out against
+serial input. Compatibility choice: the portrait grid keeps the 80-column
+floor (88 columns at 8x12 in the live portrait app slot) so the 80-wide commander frame
+and its right pane are never clipped; the extra portrait height becomes more
+rows (97 while TCMD is full-screen). The app itself lays its page out against
 the shell-published grid (``%TUICOLS%``/``%TUIROWS%`` via the APPLIB layout
 helpers), so its frame fills those rows; this suite pins the surface mapping,
 and ``s27_apps_layout.py`` pins the app geometry.
@@ -275,7 +276,7 @@ def run(dev, ctx):
     st = dev.run("tui status", timeout=20)
     fw, fh, fcols, frows, fcw, fch = _fit(st)
     c.check("portrait grid fit reported", fcols is not None, st[-220:])
-    c.check("portrait grid keeps the 80-column contract", fcols == 80,
+    c.check("portrait grid keeps the 80-column floor", fcols is not None and fcols >= 80,
             "cols=%r (fit %r)" % (fcols, (fw, fh)))
     c.check("portrait grid adds rows for the extra height",
             frows is not None and frows >= 44, "rows=%r" % (frows,))
@@ -301,7 +302,7 @@ def run(dev, ctx):
                 "ink y[%d..%d] (%.1f%%)" % (top, bot, frac))
 
     # =====================================================================
-    # 2. Landscape: the documented 80x25 grid is preserved
+    # 2. Landscape: the larger 100x30 target is used
     # =====================================================================
     c.note("landscape geometry (rotate 90)")
     _rotate(dev, 90)
@@ -310,8 +311,8 @@ def run(dev, ctx):
             "display=%dx%d rotation=%d" % (lw, lh, lrot))
     st = dev.run("tui status", timeout=20)
     fw, fh, fcols, frows, fcw, fch = _fit(st)
-    c.check("landscape keeps 80 columns", fcols == 80, "cols=%r" % (fcols,))
-    c.check("landscape keeps >= 25 rows", frows is not None and frows >= 25,
+    c.check("landscape keeps 100 columns", fcols == 100, "cols=%r" % (fcols,))
+    c.check("landscape keeps >= 30 rows", frows is not None and frows >= 30,
             "rows=%r" % (frows,))
     c.check("landscape glyph cell >= 8 px",
             fcw is not None and fch is not None and fcw >= 8 and fch >= 8,
@@ -328,7 +329,8 @@ def run(dev, ctx):
     st = dev.run("tui status", timeout=20)
     _, _, fcols2, frows2, _, _ = _fit(st)
     c.check("portrait grid re-derived after returning",
-            fcols2 == 80 and frows2 is not None and frows2 > 25,
+            fcols2 is not None and fcols2 >= 80
+            and frows2 is not None and frows2 > 25,
             "cols=%r rows=%r" % (fcols2, frows2))
 
     # =====================================================================
@@ -355,8 +357,8 @@ def run(dev, ctx):
         c.equals("TCMD landscape shot height", tui_landscape.height, 720)
     st = _status(dev)
     cols, rows, cw, ch = _grid(st)
-    c.check("TCMD landscape grid is 80 columns at 12x24",
-            (cols, cw, ch) == (80, 12, 24),
+    c.check("TCMD landscape grid uses 100 columns at 12x20",
+            cols == 100 and cw == 12 and ch in (20, 24),
             "grid=%sx%s cell=%sx%s" % (cols, rows, cw, ch))
     c.check("TCMD landscape grid fills the slot", rows is not None and ch is not None
             and rows * ch >= 600 * 0.90,
@@ -368,8 +370,8 @@ def run(dev, ctx):
         c.equals("TCMD back-to-portrait shot width", tui_back.width, 720)
     st = _status(dev)
     cols, rows, cw, ch = _grid(st)
-    c.check("TCMD portrait grid keeps 80 columns (no frame clip)",
-            cols == 80, "grid=%sx%s cell=%sx%s" % (cols, rows, cw, ch))
+    c.check("TCMD portrait grid keeps the 80-column floor (no frame clip)",
+            cols >= 80, "grid=%sx%s cell=%sx%s" % (cols, rows, cw, ch))
     c.check("TCMD portrait grid uses 8x12 cells", (cw, ch) == (8, 12),
             "cell=%sx%s" % (cw, ch))
     c.check("TCMD portrait grid fills the slot", rows is not None and ch is not None
@@ -443,7 +445,7 @@ def run(dev, ctx):
     rect_w, rect_h = _rect(st)
     c.check("browser portrait grid uses 8x12 cells", (cw, ch) == (8, 12),
             "grid=%sx%s cell=%sx%s" % (cols, rows, cw, ch))
-    c.check("browser portrait grid keeps 80 columns", cols == 80,
+    c.check("browser portrait grid keeps the 80-column floor", cols >= 80,
             "grid=%sx%s" % (cols, rows))
     c.check("browser portrait grid fills its slot", rows is not None and ch is not None
             and rect_h is not None and rows * ch >= rect_h * 0.90,
@@ -463,7 +465,7 @@ def run(dev, ctx):
     page_l = _shot(dev, c, "s26_browser_landscape")
     cols, rows, cw, ch = _grid(st)
     rect_w, rect_h = _rect(st)
-    c.check("browser landscape grid is 80 columns", cols == 80,
+    c.check("browser landscape grid is 100 columns", cols == 100,
             "grid=%sx%s cell=%sx%s" % (cols, rows, cw, ch))
     c.check("browser landscape grid fills its slot", rows is not None and ch is not None
             and rect_h is not None and rows * ch >= rect_h * 0.90,
@@ -479,8 +481,8 @@ def run(dev, ctx):
     st = _status(dev)
     c.check("browser page survived the round trip", "tui active" in st, st[-220:])
     cols, rows, cw, ch = _grid(st)
-    c.check("browser page restores 80 columns after rotate 0",
-            cols == 80 and rows is not None and rows > 25,
+    c.check("browser page restores the 80-column floor after rotate 0",
+            cols >= 80 and rows is not None and rows > 25,
             "grid=%sx%s" % (cols, rows))
     c.note("browser portrait grid = %s cols x %s rows at %sx%s"
            % (cols, rows, cw, ch))

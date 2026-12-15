@@ -21,25 +21,23 @@ rem ---- HOST CELL DASHBOARD: real draw verbs, one tui_frame core ----
 rem draw verbs execute in the host batch runner against the ONE tui_frame cell core
 draw box 1 1 80 3 double 11 1 "DOS SHOWCASE"
 draw run 3 2 "SHOWCASE-MASTER / DOS SHOWCASE LIVE" /fg 15 /bg 1
-draw box 2 4 38 9 single 11 1 "PANEL A"
-draw run 4 6 "SHOWCASE / PANEL A" /fg 15 /bg 1
-draw box 40 4 37 9 double 11 1 "PANEL B"
-draw run 42 6 "SHOWCASE-MASTER / PANEL B" /fg 15 /bg 1
-draw box 4 6 32 7 rounded 11 1 "PANEL D"
-draw box 43 6 32 7 rounded 11 1 "PANEL E"
-draw table 42 8 11 1 "ID|NAME|VAL" "01|SHOWCASE|56" "02|PANEL C|56"
-draw bar 4 8 34 56 # . 15 1
-draw bar 42 11 7 46 # . 15 1
-draw bar 51 11 7 65 # . 15 1
-draw bar 60 11 7 84 # . 15 1
-draw bar 69 11 7 28 # . 15 1
-draw box 2 15 76 8 single 11 1 "PANEL C"
-draw run 4 17 "SHOWCASE-MASTER / MASTER LIVE" /fg 15 /bg 1
-draw run 44 17 "F1 HELP  F2 NEXT  F9 EXIT" /fg 15 /bg 1
-draw bar 4 19 32 56 # . 15 1
-draw bar 42 19 32 56 # . 15 1
-draw bar 6 9 26 56 # . 15 1
-draw bar 45 9 26 56 # . 15 1
+draw box 2 5 38 9 single 11 1 "BATCH - LANGUAGE"
+draw text 4 7 "str /rev /pad   OK" 15
+draw text 4 9 "map /for /K     OK" 15
+draw text 4 11 "func /return    OK" 15
+draw box 41 5 38 9 double 11 1 "TUI - CELL GRID"
+draw text 43 7 "80x25 CP437  ICE" 15
+draw text 43 9 "FRAME  86%" 15
+draw bar 43 11 34 86 # . 15 1
+draw box 2 16 23 6 single 11 1 "MODAL"
+draw text 4 18 "input / pick" 15
+draw text 4 20 "dialog ready" 15
+draw box 26 16 23 6 single 11 1 "WEBAPP"
+draw text 28 18 "DOM / CSS" 15
+draw text 28 20 "links ready" 15
+draw box 50 16 29 6 double 11 1 "GFX - CANVAS"
+draw text 52 18 "tile / pcl / layer" 15
+draw text 52 20 "palette ready" 15
 rem ---- END HOST CELL DASHBOARD ----
 rem ---- HOST-SAFE VGA MARKER EXTRACT (gfx vga verbs are SKIP) ----
 echo [M-VGA-SHOWCASE] mode=320x200 colors=256
