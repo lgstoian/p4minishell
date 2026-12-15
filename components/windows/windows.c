@@ -1519,16 +1519,31 @@ static void windows_transcript_render_window(bool pin_bottom, bool force)
     ansi_process_text(s_transcript_work, windows_render_segment, spans);
 
     /* Hard bound on the per-window span count (internal-heap reclamation; the
-     * per-window cap is far below the old whole-scrollback consumption). */
+     * per-window cap is far below the old whole-scrollback consumption).
+     *
+     * Never drop individual spans out of the middle of the window: the spans
+     * are positioned as one block at prefix[first] with the full window
+     * height, so deleting the oldest spans erases whole rows and leaves the
+     * remaining tail floating at the top (v1.7.3 DIR symptom: a long coloured
+     * listing showed 8 lines and a black screen). If a dense window (for
+     * example `dir` rows with four colour runs each) exceeds the span budget,
+     * rebuild the SAME rows as one unstyled span: every row stays visible and
+     * the internal-heap cap still holds. */
     span_count = lv_spangroup_get_span_count(spans);
-    while (span_count > P4_CONFIG_TRANSCRIPT_MAX_SPANS) {
-        lv_span_t *oldest = lv_spangroup_get_child(spans, 0);
+    if (span_count > P4_CONFIG_TRANSCRIPT_MAX_SPANS) {
+        windows_transcript_clear_spans(spans);
+        (void)ansi_strip_to_plain(s_transcript_work,
+                                  P4_CONFIG_TRANSCRIPT_WORK_BYTES,
+                                  s_transcript_work);
+        {
+            ansi_state_t plain_state;
 
-        if (oldest == NULL) {
-            break;
+            memset(&plain_state, 0, sizeof(plain_state));
+            plain_state.fg_index = -1;
+            plain_state.bg_index = -1;
+            plain_state.fg_color = ansi_get_default_fg();
+            windows_span_segment(s_transcript_work, &plain_state, spans);
         }
-        lv_spangroup_delete_span(spans, oldest);
-        span_count--;
     }
 
     lv_obj_set_y(spans, s_transcript_prefix[first]);

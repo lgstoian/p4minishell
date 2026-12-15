@@ -193,9 +193,9 @@ background jobs, and a C app ABI included.
 
 ---
 
-## Current state (v1.7.3)
+## Current state (v1.7.4)
 
-v1.7.3 is frozen on **ESP-IDF v5.5.6**. It is the **diagnostics and renderer
+v1.7.4 is frozen on **ESP-IDF v5.5.6**. It is the **diagnostics and renderer
 integrity release** on top of the verified v1.7.0–v1.7.2 line: the on-board
 Unity suite is green (**864 tests, 0 failures, 2 ignored** on each board), the
 v1.7.0 line passed three consecutive clean full `p4test` sweeps on both boards

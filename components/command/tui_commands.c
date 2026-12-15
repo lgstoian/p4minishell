@@ -960,7 +960,19 @@ bool shell_command_draw(int argc, char **argv)
             return false;
         }
         if (shell_text_equals_ignore_case(argv[2], "on")) {
+            char cols_text[8];
+            char rows_text[8];
+
             tui_enter_fullscreen();
+            /* Fullscreen reclaims the header and input row, so the live grid
+             * can grow (48x38 -> 48x40 on the portrait JC1060). Republish the
+             * grid for apps that size their frame AFTER `draw fullscreen on`
+             * (SNAKE): the extra bottom rows otherwise stayed unpainted and
+             * let the shell transcript show through as a stray glyph. */
+            snprintf(cols_text, sizeof(cols_text), "%d", tui_get_cols());
+            snprintf(rows_text, sizeof(rows_text), "%d", tui_get_rows());
+            (void)shell_env_set("TUICOLS", cols_text);
+            (void)shell_env_set("TUIROWS", rows_text);
             batch_set_errorlevel(0);
             return true;
         } else if (shell_text_equals_ignore_case(argv[2], "off")) {

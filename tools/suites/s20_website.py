@@ -54,6 +54,17 @@ def run(dev, ctx):
     c.expect("BROWSER opened the page", "[M-BROWSER-OPEN]",
              tail.decode("utf-8", "replace"))
 
+    # [M-BROWSER-OPEN] is echoed just before `browser app` blocks, so the modal
+    # is still rendering when it arrives. Wait for the page-open verdict and
+    # let the final TUI flush land; capturing immediately photographed the
+    # blank pre-render surface (2026-12-15 v1.7.3 gallery refresh).
+    verdict = dev.session.read_until(b"browser.open.verdict=", 30)
+    c.check("BROWSER page-open verdict reported",
+            b"browser.open.verdict=" in verdict,
+            verdict[-200:].decode("utf-8", "replace"))
+    time.sleep(1.5)
+    dev.session.read_for(0.5)
+
     # Capture while the browser modal holds the page (the app-written
     # WEB/SHOT.BMP path belonged to the retired WEB.BAT shim).
     try:

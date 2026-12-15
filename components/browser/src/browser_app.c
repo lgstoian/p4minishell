@@ -43,11 +43,7 @@
 
 /* Address draft bound (the engine's own URL bound is the hard limit). */
 #define BROWSER_APP_ADDR_BYTES 256
-#define BROWSER_APP_ROWS       23      /* page rows 2..24 */
-#define BROWSER_APP_PANEL_X    57
-#define BROWSER_APP_PANEL_Y    2
-#define BROWSER_APP_PANEL_W    23
-#define BROWSER_APP_PANEL_H    23
+#define BROWSER_APP_FALLBACK_ROWS 23   /* classic 25-row grid fallback */
 
 typedef enum {
     BROWSER_PANEL_NONE = 0,
@@ -68,36 +64,79 @@ typedef struct {
     uint32_t taps;
 } browser_app_ctx_t;
 
+/** Page content rows: the live grid minus the address row (1) and the
+ *  status row (last). Fixed 23 rows left the bottom of a tall portrait grid
+ *  black and made the page run out of vertical room before the logo image;
+ *  on the classic 80x25 landscape grid this still resolves to 23. */
+static int browser_app_page_rows(void)
+{
+    int grid_rows = tui_get_rows();
+
+    if (grid_rows > 3) {
+        return grid_rows - 2;
+    }
+    return BROWSER_APP_FALLBACK_ROWS;
+}
+
+/** Overlay panel geometry derived from the live grid: the classic 80x25
+ *  placement (x=57, y=2, 23x23) is reproduced exactly, while a narrow/tall
+ *  portrait grid keeps the panel on-screen with the same right-hand inset. */
+static void browser_app_panel_rect(int *out_x, int *out_y,
+                                   int *out_w, int *out_h)
+{
+    int cols = tui_get_cols();
+    int rows = tui_get_rows();
+    int w;
+    int h;
+
+    if (cols < 8) cols = 80;
+    if (rows < 6) rows = 25;
+    w = 23;
+    if (w > cols - 4) w = cols - 4;
+    if (w < 3) w = 3;
+    h = rows - 2;
+    if (h > 23) h = 23;
+    if (h < 3) h = 3;
+    if (out_x != NULL) *out_x = cols - w;
+    if (out_y != NULL) *out_y = 2;
+    if (out_w != NULL) *out_w = w;
+    if (out_h != NULL) *out_h = h;
+}
+
 static void browser_app_draw_panel(browser_app_ctx_t *ctx)
 {
     char title[32];
     int rows = 0;
+    int panel_x;
+    int panel_y;
+    int panel_w;
+    int panel_h;
 
     if (ctx->panel == BROWSER_PANEL_NONE) {
         return;
     }
+    browser_app_panel_rect(&panel_x, &panel_y, &panel_w, &panel_h);
     switch (ctx->panel) {
     case BROWSER_PANEL_LINKS:   snprintf(title, sizeof(title), " Links "); break;
     case BROWSER_PANEL_HISTORY: snprintf(title, sizeof(title), " History "); break;
     case BROWSER_PANEL_BOOKMARKS: snprintf(title, sizeof(title), " Bookmarks "); break;
     default:                    snprintf(title, sizeof(title), " Tabs "); break;
     }
-    tui_draw_box(BROWSER_APP_PANEL_X, BROWSER_APP_PANEL_Y,
-                 BROWSER_APP_PANEL_W, BROWSER_APP_PANEL_H, "single", 11, 0,
+    tui_draw_box(panel_x, panel_y, panel_w, panel_h, "single", 11, 0,
                  title);
 
     if (ctx->panel == BROWSER_PANEL_TABS) {
         int count = browser_engine_tab_count();
         int active = browser_engine_tab_active();
 
-        for (int i = 0; i < count && rows < BROWSER_APP_PANEL_H - 2; i++) {
+        for (int i = 0; i < count && rows < panel_h - 2; i++) {
             const char *url = browser_engine_tab_url(i);
             char line[64];
 
             if (url == NULL) continue;
             snprintf(line, sizeof(line), "%s%d %.24s",
                      i == active ? ">" : " ", i + 1, url);
-            tui_print_at(BROWSER_APP_PANEL_X + 2, BROWSER_APP_PANEL_Y + 1 + rows,
+            tui_print_at(panel_x + 2, panel_y + 1 + rows,
                          line, i == active ? 15 : 7, 0);
             rows++;
         }
@@ -106,13 +145,13 @@ static void browser_app_draw_panel(browser_app_ctx_t *ctx)
     if (ctx->panel == BROWSER_PANEL_HISTORY) {
         int count = browser_engine_history_count();
 
-        for (int i = count - 1; i >= 0 && rows < BROWSER_APP_PANEL_H - 2; i--) {
+        for (int i = count - 1; i >= 0 && rows < panel_h - 2; i--) {
             const char *url = browser_engine_history_at(i);
             char line[P4_CONFIG_BROWSER_URL_BYTES];
 
             if (url == NULL) continue;
             snprintf(line, sizeof(line), "%.24s", url);
-            tui_print_at(BROWSER_APP_PANEL_X + 2, BROWSER_APP_PANEL_Y + 1 + rows,
+            tui_print_at(panel_x + 2, panel_y + 1 + rows,
                          line, 7, 0);
             rows++;
         }
@@ -121,13 +160,13 @@ static void browser_app_draw_panel(browser_app_ctx_t *ctx)
     if (ctx->panel == BROWSER_PANEL_BOOKMARKS) {
         int count = browser_engine_bookmark_count();
 
-        for (int i = 0; i < count && rows < BROWSER_APP_PANEL_H - 2; i++) {
+        for (int i = 0; i < count && rows < panel_h - 2; i++) {
             char line[64];
             const char *name = browser_engine_bookmark_name_at(i);
 
             if (name == NULL) continue;
             snprintf(line, sizeof(line), "%-12.12s", name);
-            tui_print_at(BROWSER_APP_PANEL_X + 2, BROWSER_APP_PANEL_Y + 1 + rows,
+            tui_print_at(panel_x + 2, panel_y + 1 + rows,
                          line, 7, 0);
             rows++;
         }
@@ -136,13 +175,13 @@ static void browser_app_draw_panel(browser_app_ctx_t *ctx)
     {
         int count = tui_link_count();
 
-        for (int i = 0; i < count && rows < BROWSER_APP_PANEL_H - 2; i++) {
+        for (int i = 0; i < count && rows < panel_h - 2; i++) {
             const char *command = tui_link_command_at(i);
             char line[64];
 
             if (command == NULL) continue;
             snprintf(line, sizeof(line), "%2d %.20s", i, command);
-            tui_print_at(BROWSER_APP_PANEL_X + 2, BROWSER_APP_PANEL_Y + 1 + rows,
+            tui_print_at(panel_x + 2, panel_y + 1 + rows,
                          line, 7, 0);
             rows++;
         }
@@ -491,12 +530,12 @@ static bool browser_app_open(void *ctx_ptr, EventGroupHandle_t eg)
     ctx->eg = eg;   /* close requests are signalled directly (V25) */
     modal_register_osk_handler(browser_app_osk, ctx);
     browser_engine_init();
-    browser_engine_set_view_rows(BROWSER_APP_ROWS);
-    if (browser_engine_tab_count() == 0) {
-        (void)browser_engine_tab_new();
-    }
     if (!tui_is_active() && tui_ready()) {
         (void)tui_init();
+    }
+    browser_engine_set_view_rows(browser_app_page_rows());
+    if (browser_engine_tab_count() == 0) {
+        (void)browser_engine_tab_new();
     }
     if (ctx->initial_url != NULL && ctx->initial_url[0] != '\0') {
         browser_app_open_url(ctx, ctx->initial_url);

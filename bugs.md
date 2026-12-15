@@ -1,4 +1,4 @@
-# P4MiniShell - Bug Log (v1.7.3)
+# P4MiniShell - Bug Log (v1.7.4)
 
 This file is the working log for bug hunting and hardware stress testing. It
 was reset for the v1.2.0 campaign (the two-board release) and carried into
@@ -7,7 +7,7 @@ v1.3.0, so it reflects what is **still open**.
 Fixed entries are removed at each reset (their history lives in
 [`changelog.md`](changelog.md) and git).
 
-- **Firmware:** v1.7.3 (ESP-IDF v5.5.6)
+- **Firmware:** v1.7.4 (ESP-IDF v5.5.6)
 - **Boards under test (in parallel):**
   - `jc1060p470c` — ESP32-P4 Function EV Board (COM3), ESP32-C6 co-processor,
     JD9165 1024x600, GT911 touch, SD card present.
@@ -934,6 +934,96 @@ covered by the new `s31`-`s34` diagnostics. Commits in the v1.7.3 range
 - **Verification:** `p4sync_gate --check` 64 checks, `--self-test` 25 canaries,
   `--parity` 78 checks; GUI builds 0 warnings, 24 console assertions; persistent bridge
   replays status/diag/tasks requests; Diagnostics page lists all 7 probes in the WPF capture.
+
+### V41. Live Wikipedia rendered Vector chrome instead of the article - **FIXED (2026-12-15, v1.7.4)**
+
+- **Severity:** HIGH (the flagship live-HTML proof was unreadable / showed menus).
+- **Symptom:** `browser https://en.wikipedia.org/wiki/ESP32` returned bytes but the
+  first screen showed table-of-contents/language chrome (`Toggle the table of
+  contents`, `Get shortened URL`) instead of the ESP32 title and article body;
+  unstyled body cells were dark `#212121` on the dark panel.
+- **Root causes:** Vector 2022 puts its toolbar/dropdowns inside `<main>`, so
+  focusing `<main>` still rendered chrome first; the 8 MB DOM arena dropped
+  article nodes past the table of contents; browser TUI cells left colour `16`
+  untagged, inheriting LVGL's dark theme foreground.
+- **Fix:** `dom_render` focuses the reader content container inside `<main>`
+  (`#mw-content-text`, `.mw-parser-output`, `<article>`, common content classes),
+  keeps the page `<h1>` as the lead and skips `mw-editsection`/`mw-empty-elt`;
+  DOM arena limit raised to 16 MB; browser cell sink maps default fg/bg to DOS
+  7/0; `test_html` covers the wrapper and `s21_wikipedia` rejects chrome.
+- **Verification:** live COM3 fetch rendered ESP32 title, lead, Features and
+  infobox (358546 bytes, 2736 renderable cells, 14 s); `s21_wikipedia` 18/18
+  live on COM3 with the no-chrome check; `test_html` host suite passes; proof
+  republished through `publish_proof.py`.
+
+### V42. HTML image embedding was broken / page truncated - **FIXED (2026-12-15, v1.7.4)**
+
+- **Severity:** HIGH (image embedding in the offline HTML showcase and browser
+  modal layout failed on the portrait board).
+- **Symptom:** `browser sd:/WEB/INDEX.HTML` left the bottom of the portrait
+  screen black and reached the logo image only at the viewport edge, falling
+  back to `[P4 logo]`; the fixed 57-column panel geometry did not fit a
+  48-column grid.
+- **Root causes:** `browser_app.c` hardcoded 23 content rows and a fixed panel
+  rect; the showcase page was wider/taller than the 48x38 portrait page.
+- **Fix:** derive page rows (`tui_get_rows() - 2`) and overlay panel geometry
+  from the live grid, initialize TUI before setting view rows, rewrite
+  `apps/website/INDEX.HTML` as a 46-column layout with the logo image near the
+  top; keep the classic 80x25 measurements unchanged.
+- **Verification:** COM3 and COM6 offline browser captures show the embedded
+  logo image and full-width page; `s20_website` 13/13 COM3 (with the V45
+  capture wait); `docs/assets/apps/browser.png` and `browser-website.png`
+  refreshed; `host_browser_app_gate --check` passes.
+
+### V43. SNAKE layout broken / clipped and stray glyph - **FIXED (2026-12-15, v1.7.4)**
+
+- **Severity:** HIGH (game unplayable on the portrait JC1060; HUD/status text
+  clipped on both boards).
+- **Symptom:** SNAKE drew a thin 44x22 arena in the top of the portrait screen,
+  clipped HUD/status strings at spaces, and left a stray `0` below the status
+  bar.
+- **Root causes:** batch capped `TUIROWS` whenever `rows <= cols` (38 <= 48 on
+  COM3), SNAKE used fixed 80x25 coordinates and fixed x=42/48 status positions,
+  `if`/nested command reconstruction lost quoting, `set /a` echoed results to
+  the transcript, and `draw fullscreen on` did not republish the grown grid.
+- **Fix:** adaptive `SNAKE.BAT` geometry over the live grid (top HUD on narrow,
+  side panel on wide, fixed 3-row bottom status bar), `APPLIB` dynamic status
+  inset and quoted text, physical-aspect `TUIROWS` cap in `batch.c`,
+  `batch_join_command_quoted`, suppressed `set /a` echoes, UTF-8 title star,
+  and `tui_commands.c` republishes `TUICOLS`/`TUIROWS` after fullscreen.
+- **Verification:** clean captures on COM3 600x1024/48x38 and COM6
+  1280x720/80x25; docs/apps/snake.png refreshed; no stray bottom ink.
+
+### V44. DIR wiped the screen and left only ~8 lines - **FIXED (2026-12-15, v1.7.4)**
+
+- **Severity:** HIGH (primary filesystem listing unusable).
+- **Symptom:** `dir` cleared the screen and showed only ~8 lines at the top,
+  with the rest black.
+- **Root cause:** a dense transcript window (`dir` rows carry ~4 colour runs
+  each) exceeded `P4_CONFIG_TRANSCRIPT_MAX_SPANS` (64); the renderer deleted
+  the oldest LVGL spans while keeping the window's original y/height, so rows
+  disappeared and the tail floated at the top.
+- **Fix:** `windows.c` detects span overflow and rebuilds the same rows as one
+  plain default-colour span instead of deleting spans; the heap cap is kept
+  and no text is dropped.
+- **Verification:** COM3 `draw close; cls; dir` shows the full transcript
+  listing (capture checked in the campaign scratch); on-board Unity 864/0/2
+  both boards; `p4minishell_config` comment aligned.
+
+### V45. Showcase capture race + live proof orientation - **FIXED (2026-12-15, v1.7.4)**
+
+- **Severity:** MEDIUM (docs pipeline produced a blank `browser-website.bmp`
+  and a sideways live proof).
+- **Symptom:** `s20_website`'s captured BMP was blank shell chrome because
+  `[M-BROWSER-OPEN]` is echoed before `browser app` renders; `s21_wikipedia`
+  published a raw 1024x600 `/panel` BMP from the portrait JC1060 instead of an
+  upright 600x1024 screen.
+- **Fix:** `s20_website` waits for `browser.open.verdict=` and settles before
+  capture; `s21_wikipedia` uses the streaming BMPX capture path (live display
+  orientation) and emits the staged PNG directly; docs assets republished.
+- **Verification:** `s20_website` 13/13 COM3 with a populated screenshot;
+  `s21_wikipedia` 18/18 live COM3; `publish_proof.py` wrote upright 600x1024
+  proof PNGs; gallery/proof gates pass.
 
 ### V12 addendum (COM3 boot behaviour, 2026-12-10)
 

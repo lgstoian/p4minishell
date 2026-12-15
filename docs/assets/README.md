@@ -16,9 +16,11 @@ ESP32 Wikipedia first-screen proof) so the index can display them.
   Never link docs to `screenshots/...`; link the `docs/assets/` copies.
 - Everything in this folder is committed: keep it small. Store **PNG only**
   (no 1.8 MB BMPs) at a native capture size of the board used (the legacy
-  root set is 1024x600, the refreshed `browser-website.png` and GFXTOOL
-  demos are 1280x720 landscape on the Tab5, and the v1.7.3 app gallery is
-  600x1024 portrait on the JC1060P470C), descriptive kebab-case names.
+  root set is 1024x600, the refreshed `browser-website.png` and the refreshed
+  browser/snake/web app captures are 600x1024 portrait on the JC1060P470C,
+  the GFXTOOL demos are 1280x720 landscape on the Tab5, and the rest of the
+  v1.7.3 app gallery is 600x1024 portrait on the JC1060P470C), descriptive
+  kebab-case names.
 
 ## Live proof
 

@@ -291,6 +291,40 @@ void test_dom_render_main_focus(void)
     TEST_ASSERT_NOT_NULL(strstr(plain, "Article body."));
     TEST_ASSERT_NULL(strstr(plain, "NAV-CHROME"));
 
+    /* Vector/MediaWiki puts its toolbars and dropdown menus inside <main>
+     * around the body container. The reader root must pick the content
+     * container and keep the page title, not the chrome (v1.7.3 live
+     * Wikipedia showed only menus on the first screen). */
+    {
+        dom_tree_t *vt = dom_parse(
+            "<html><body><main>"
+            "<header><nav>TOGGLE-CHROME</nav><h1>ESP32</h1></header>"
+            "<div class='vector-page-toolbar'>PAGE-TOOLS</div>"
+            "<div id='bodyContent'><div id='mw-content-text'>"
+            "<div class='mw-parser-output'><p>Lead paragraph.</p></div>"
+            "</div></div></main></body></html>");
+        static char vansi[2048];
+        static char vplain[2048];
+        ansi_sink_t vsink = { vansi, sizeof(vansi), 0, 0, 0 };
+        dom_render_ops_t vops = {
+            .put_ansi = sink_append_ansi,
+            .ctx = &vsink,
+            .cols = 80,
+            .rows = 25,
+            .tui = false,
+        };
+
+        memset(vansi, 0, sizeof(vansi));
+        TEST_ASSERT_NOT_NULL(vt);
+        dom_render_tree(vt, &vops);
+        dom_free(vt);
+        markdown_strip_ansi(vansi, vplain, sizeof(vplain));
+        TEST_ASSERT_NOT_NULL(strstr(vplain, "ESP32"));
+        TEST_ASSERT_NOT_NULL(strstr(vplain, "Lead paragraph."));
+        TEST_ASSERT_NULL(strstr(vplain, "TOGGLE-CHROME"));
+        TEST_ASSERT_NULL(strstr(vplain, "PAGE-TOOLS"));
+    }
+
     /* Typographic codepoints the cell font lacks get DOS stand-ins at the ONE
      * DOM text sink; the decoded DOM text itself keeps the real codepoints. */
     {

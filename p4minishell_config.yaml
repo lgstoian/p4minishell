@@ -12,9 +12,9 @@
 # boards/<name>/board_config.yaml remains the hardware-pin source of truth.
 # sdkconfig remains the ESP-IDF build-configuration source of truth.
 #
-# Version: 1.7.3
+# Version: 1.7.4
 # Last updated: 2026-11-28 (v1.7.0: IDF 5.5.6, browser and graphics expansion)
-config_version: "1.7.3"
+config_version: "1.7.4"
 
 # ---- Shell Identity ----
 shell_identity:
@@ -34,7 +34,7 @@ shell_identity:
     type: string
     description: "Copyright/license notice surfaced by the `about` command and its license section"
   boot_message:
-    value: "P4MiniShell v1.7.3 ready | <BOARD_CFG_NAME> | type help"
+    value: "P4MiniShell v1.7.4 ready | <BOARD_CFG_NAME> | type help"
     type: string
     description: "Startup banner shown in transcript (assembled from P4_CONFIG_VERSION_STRING and the active board profile's BOARD_CFG_NAME in the C header)"
   shell_prompt:
@@ -87,8 +87,9 @@ buffers:
       covers the visible page (~25 rows, often one span per row) with margin.
       The transcript renders windowed: a PSRAM row table keeps the full scrollback,
       per-row heights are measured incrementally, and only the rows overlapping
-      the viewport become LVGL spans. The oldest spans past this cap are
-      dropped when a rendered window fragments into more spans than the cap.
+      the viewport become LVGL spans. A dense window that fragments into more
+      spans than the cap falls back to one plain span for the same rows, so
+      no text is dropped while the internal-heap budget still holds.
     range: "64..4096"
   transcript_window_rows:
     value: 40
@@ -1282,7 +1283,7 @@ http_client:
     type: bool
     description: "Follow HTTP redirects (1) or treat a 3xx status as an error (0)"
   user_agent:
-    value: "P4MiniShell/v1.7.3 httpget"
+    value: "P4MiniShell/v1.7.4 httpget"
     type: string
     description: "User-Agent string sent by httpget; the C header assembles it from P4_CONFIG_VERSION_STRING so it tracks the firmware version"
   print_body_bytes:
@@ -3387,9 +3388,9 @@ browser:
     description: "Arena block size for parsed DOM nodes (PSRAM); a node costs ~6.2 KB with the v1.7.0 attribute slots"
     range: "16384..2097152"
   dom_arena_limit_bytes:
-    value: 8388608
+    value: 16777216
     type: int
-    description: "Upper bound on arena memory per parsed document (arena bytes + the accounted calloc fallback); 8 MB ~ 1345 nodes so a real article's body past the table of contents still renders"
+    description: "Upper bound on arena memory per parsed document (arena bytes + the accounted calloc fallback); 16 MB ~ 2690 nodes so a live Wikipedia article body past the table of contents still renders"
     range: "65536..33554432"
   dom_ns_max:
     value: 16

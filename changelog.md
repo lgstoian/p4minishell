@@ -12,6 +12,71 @@ release. For the current feature set see [`readme.md`](readme.md), for the
 grouped history and future direction see [`roadmap.md`](roadmap.md), and for
 open bugs see [`bugs.md`](bugs.md).
 
+## [v1.7.4] - 2026-12-15
+
+> **Post-v1.7.3 renderer and layout patch release.** Fixes the four defects
+> reported in the refreshed screenshot/gallery review (V41-V44): live
+> Wikipedia rendering, HTML image embedding, SNAKE layout on portrait and
+> landscape grids, and the `DIR` transcript collapse; also fixes the showcase
+> screenshot race and live-proof orientation (V45) and refreshes the affected
+> docs assets.
+
+### Fixed
+- **V41 - Live Wikipedia showed page chrome instead of the article.**
+  `dom_render` now resolves reader focus inside `<main>` to the primary
+  content container (`#mw-content-text`, `.mw-parser-output`, `<article>`,
+  `.entry-content`, `.post-content`, `.article-body`, `.markdown-body`),
+  keeps the page `<h1>` as the lead heading and skips `mw-editsection` /
+  `mw-empty-elt` nodes. The DOM arena limit rises 8 MB -> 16 MB so a live
+  article body renders past the table of contents, and the browser cell sink
+  resolves untagged default cells (`16`) to concrete DOS white-on-black so
+  unstyled pages are readable. `test_html` covers the Vector/MediaWiki main
+  wrapper and `s21_wikipedia` rejects page chrome in the live dump.
+- **V42 - HTML image embedding was broken/truncated.** The browser modal now
+  derives its page row count and overlay panel geometry from the live
+  `TUICOLS`/`TUIROWS` grid (classic 80x25 still yields 23 rows and the same
+  panel rect), initializes the TUI before setting the view rows, and the
+  offline `WEB/INDEX.HTML` showcase is a 46-column layout with the logo image
+  near the top so the image fits both the 48-column portrait and 80-column
+  landscape pages. `docs/assets/apps/browser.png`, `browser-website.png` and
+  the app gallery capture were refreshed.
+- **V43 - SNAKE layout was broken on both grids.** `SNAKE.BAT` builds a
+  full-width/full-height arena from the live `TUICOLS`/`TUIROWS` (narrow
+  portrait grids use top HUD rows, wide grids keep the right side panel),
+  always draws a fixed 3-row bottom status bar, suppresses `set /a` echoes,
+  and uses the UTF-8 title star. `APPLIB.BAT` computes the status-bar right
+  inset from `TUICOLS` and quotes its status text; `batch.c` caps `TUIROWS`
+  using physical landscape aspect instead of `rows <= cols` and preserves
+  quoting when reconstructing nested `if`/`for`/`while`/`until` commands;
+  `draw fullscreen on` republishes the live grid env so the bottom rows are
+  painted (no stray transcript glyph).
+- **V44 - `DIR` wiped the screen and showed only ~8 lines.** When a dense
+  transcript window exceeded `P4_CONFIG_TRANSCRIPT_MAX_SPANS` (64), the
+  renderer deleted the oldest LVGL spans but kept the original window
+  position/height, so leading rows vanished and the tail floated at the top
+  over a black screen (a `dir` row has ~4 colour runs). The transcript now
+  rebuilds the same rows as one plain default-colour span when over budget,
+  keeping every line visible while the internal-heap cap still holds.
+- **V45 - Showcase screenshot race and live-proof orientation.** `s20_website`
+  now waits for `browser.open.verdict=` and a short settle before capturing
+  (previously it photographed the blank pre-render surface right after the
+  marker echo); `s21_wikipedia` captures the live proof with the streaming
+  BMPX path so the image matches the live display orientation instead of the
+  raw `/panel` framebuffer rotation. The live Wikipedia proof and
+  `browser-website.png` were republished.
+
+### Changed
+- On-board Unity suite: **864 tests, 0 failures, 2 ignored** on COM3 and COM6;
+  host lane manifest **394 cases**; host pre-gates **98 gates / 46 canaries**.
+- Targeted verification: `s20_website` 13/13 on COM3, `s21_wikipedia` 18/18
+  including the live HTTPS leg and the new no-chrome check on COM3; live
+  Wikipedia proof rendered the ESP32 title/lead/features/infobox in 14 s.
+  SNAKE verified clean on COM3 (600x1024, 48x38) and COM6 (1280x720, 80x25);
+  `browser` offline capture verified on both boards; `dir` verified on COM3.
+- Dependencies lock refreshed for the current manifest (stale BSP components
+  removed) and path-normalized/portable; `gallery_audit`,
+  `gallery_audit_selftest`, `visual_proof_gate`, `check_assets` all green.
+
 ## [v1.7.3] - 2026-12-15
 
 > **Diagnostics and renderer-integrity release.** Adds the deep board

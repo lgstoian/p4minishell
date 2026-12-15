@@ -25,28 +25,45 @@ if errorlevel 1 goto nogfx
 rem Full screen: reclaim the header and on-screen keyboard rows so the whole
 rem 44x22 playfield and the score panel are visible (TCMD does the same).
 draw fullscreen on
-rem Layout: the shell publishes the grid (80x25 landscape, 80x97 portrait).
-rem The frame spans the grid AND the playfield grows into the extra rows:
-rem x 3..42, y 4..(TUIROWS-4). The packed coordinate stride and the food range
-rem are derived from the live grid, so the board is not a small strip at the
-rem top of a tall portrait panel (the v1.4.3 gallery bug).
+rem Layout: the shell publishes the live grid (80x25 landscape, 48x38 on the
+rem 600x1024 portrait JC1060, 80x97 on 720x1280). The arena fills the frame
+rem above a fixed 3-row status bar. Wide grids keep the classic score panel
+rem on the right; narrow grids (48 columns) use the two top interior rows for
+rem the HUD so nothing is clipped off the right edge.
 if "%TUICOLS%"=="" set TUICOLS=80
 if "%TUIROWS%"=="" set TUIROWS=25
-set /a SH=%TUIROWS%-3 > NUL
-if %SH% LSS 22 set SH=22
-set /a YMAX=%TUIROWS%-4 > NUL
-set /a YSPAN=%TUIROWS%-9 > NUL
-if %YSPAN% LSS 18 set YSPAN=18 > NUL
-set /a MID=%TUIROWS%/2 > NUL
+set /a SBY=%TUIROWS%-2 > NUL
+set /a SH=%SBY%-1 > NUL
+if %SH% LSS 10 set SH=10 > NUL
+set /a YMAX=%SBY%-2 > NUL
+if %YMAX% LSS 8 set YMAX=8 > NUL
+set /a FYSPAN=%YMAX%-3 > NUL
+if %FYSPAN% LSS 4 set FYSPAN=4 > NUL
+set /a YBASE=%YMAX%+4 > NUL
+set /a MID=%YBASE%/2 > NUL
 set /a MID2=%MID%+2 > NUL
-set /a FOOT=%TUIROWS%-6 > NUL
-set /a FOOT2=%FOOT%+2 > NUL
-draw box 1 2 %TUICOLS% %SH% double "SNAKE ★"
+set /a FH1=%YMAX%-2 > NUL
+set /a FH2=%YMAX% > NUL
+set WIDE=0
+if %TUICOLS% GEQ 70 set WIDE=1
+set /a XMIN=3 > NUL
+if %WIDE% EQU 1 set /a XMAX=42 > NUL
+if %WIDE% EQU 1 set HUDX=48 > NUL
+if %WIDE% EQU 0 set /a XMAX=%TUICOLS%-2 > NUL
+if %WIDE% EQU 0 set /a HUDX=3 > NUL
+set /a XMIN8=%XMIN%+8 > NUL
+if %XMAX% LSS %XMIN8% set /a XMAX=%XMIN8% > NUL
+set /a FXSPAN=%XMAX%-2 > NUL
+if %FXSPAN% LSS 4 set FXSPAN=4 > NUL
+set /a XSUM=%XMIN%+%XMAX% > NUL
+set /a HX=%XSUM%/2 > NUL
+set /a MOX=%HX%-4 > NUL
+set /a SOX=%HX%-5 > NUL
+draw box 1 1 %TUICOLS% %SH% double "SNAKE ★"
 set DOS_THEME=green
 echo [M-DOS-SNAKE] screen=SNAKE-ARENA panels=2 head="SNAKE" theme=green bars=0 table=N spark=0 status=Y
 rem ---- opt-in VGA accent panel via APPLIB (P4_VGA=1).
 if "%P4_VGA%"=="1" gosub %APPROOT%/APPLIB.BAT::vga-panel SNAKE
-gosub %APPROOT%/APPLIB.BAT::statusbar 23 "score=%score%  len=%len%" "wasd move  p snap  q quit"
 set dir=1
 set dc=d
 set len=3
@@ -55,7 +72,7 @@ rem Seed all twelve slots with the guaranteed-miss sentinel, then lay the
 rem 3-cell start: `for /L` precomputes the index (%%i -> n) so set S[n]=
 rem writes plain numbered slots.
 for /L %%i in (0,1,11) do set S[%%i]=20000
-set /a hh=%MID%*128+20 > NUL
+set /a hh=%MID%*128+%HX% > NUL
 set S[0]=%hh%
 set /a S[1]=%hh%-1 > NUL
 set /a S[2]=%hh%-2 > NUL
@@ -70,9 +87,9 @@ gosub %APPROOT%/APPLIB.BAT::rich SNAKE
 return
 
 :newfood
-set /a fx=%RANDOM% / 820 + 3
-set /a fy=%RANDOM% %% %YSPAN% + 4
-set /a nh=%fy% * 128 + %fx%
+set /a fx=%RANDOM% %% %FXSPAN% + %XMIN% > NUL
+set /a fy=%RANDOM% %% %FYSPAN% + 4 > NUL
+set /a nh=%fy% * 128 + %fx% > NUL
 set col=0
 rem Body check: for /A hands the live segment value to %%l, so no dynamic
 rem name lookups are needed. Every slot is either a segment or the 20000
@@ -83,23 +100,21 @@ goto frame
 
 :frame
 draw clear
-draw box 1 2 %TUICOLS% %SH% double "SNAKE ★"
-draw text 48 4 "Score %score%"
-rem Row 2 is the box title row: never draw a marker or version there.
-draw run 48 3 "v1.6" /fg 11 /bg 0
-draw text 48 6 "Length %len%"
-draw text 48 8 "wasd move"
-draw text 48 9 "Enter on serial"
-draw text 48 %FOOT% "p snap  q quit"
-draw text 48 %FOOT2% "1s per step"
+draw box 1 1 %TUICOLS% %SH% double "SNAKE ★"
+if %WIDE% EQU 1 draw text %HUDX% 4 "Score %score%"
+if %WIDE% EQU 1 draw run %HUDX% 3 "v1.6" /fg 11 /bg 0
+if %WIDE% EQU 1 draw text %HUDX% 6 "Length %len%"
+if %WIDE% EQU 1 draw text %HUDX% 8 "wasd move"
+if %WIDE% EQU 1 draw text %HUDX% 9 "Enter on serial"
+if %WIDE% EQU 1 draw text %HUDX% %FH1% "p snap  q quit"
+if %WIDE% EQU 1 draw text %HUDX% %FH2% "1s per step"
+if %WIDE% EQU 0 draw text %HUDX% 2 "Score %score%  Length %len%  v1.6"
+if %WIDE% EQU 0 draw text %HUDX% 3 "wasd/enter move  p snap  q quit"
 draw text %fx% %fy% *
 rem Draw the body once per frame: head gets the @, the rest get O.
 for /A %%k in (S) do if %%k LSS %len% call :drawseg %%k %%l
+gosub %APPROOT%/APPLIB.BAT::statusbar %SBY% "score=%score% len=%len%" "wasd  p snap  q quit"
 draw refresh
-if %dir% EQU 0 set dc=w
-if %dir% EQU 1 set dc=d
-if %dir% EQU 2 set dc=s
-if %dir% EQU 3 set dc=a
 choice /C:wasdqp /N /T:%dc%,1 Move?
 if errorlevel 6 goto snap
 if errorlevel 5 goto quit
@@ -125,20 +140,20 @@ set dir=0
 goto move
 
 :move
-if %dir% EQU 0 set /a nh=%hh% - 128
-if %dir% EQU 1 set /a nh=%hh% + 1
-if %dir% EQU 2 set /a nh=%hh% + 128
-if %dir% EQU 3 set /a nh=%hh% - 1
-set /a q=%nh% / 128
-set /a t=%nh% - %q% * 128
+if %dir% EQU 0 set /a nh=%hh% - 128 > NUL
+if %dir% EQU 1 set /a nh=%hh% + 1 > NUL
+if %dir% EQU 2 set /a nh=%hh% + 128 > NUL
+if %dir% EQU 3 set /a nh=%hh% - 1 > NUL
+set /a q=%nh% / 128 > NUL
+set /a t=%nh% - %q% * 128 > NUL
 if %q% LSS 4 goto dead
 if %q% GTR %YMAX% goto dead
-if %t% LSS 3 goto dead
-if %t% GTR 42 goto dead
+if %t% LSS %XMIN% goto dead
+if %t% GTR %XMAX% goto dead
 set col=0
 for /A %%k in (S) do if %nh%==%%l set col=1
 if %col%==1 goto dead
-set /a q=%fy% * 128 + %fx%
+set /a q=%fy% * 128 + %fx% > NUL
 if %q%==%nh% goto eat
 rem Shift the body down one slot (S[k]=S[k-1]) so the new head lands in
 rem S[0]. `for /A` visits slots ascending and the previous slot's OLD value
@@ -159,8 +174,8 @@ set prev=%2
 return
 
 :eat
-set /a score+=10
-set /a len+=1
+set /a score+=10 > NUL
+set /a len+=1 > NUL
 echo [M-SNAKE-EAT] %score%
 if %len% GEQ 12 goto win
 tone 880 80
@@ -168,8 +183,8 @@ goto newfood
 
 :drawseg
 rem %1 = index, %2 = packed segment value (y*128+x)
-set /a q=%2 / 128
-set /a t=%2 - %q% * 128
+set /a q=%2 / 128 > NUL
+set /a t=%2 - %q% * 128 > NUL
 if %1 EQU 0 draw text %t% %q% @
 if not %1 EQU 0 draw text %t% %q% O
 return
@@ -181,24 +196,24 @@ echo [M-SNAKE-SNAP]
 goto frame
 
 :dead
-draw text 48 %MID% GAME OVER
-draw text 48 %MID2% Score %score%
+draw text %MOX% %MID% GAME OVER
+draw text %SOX% %MID2% Score %score%
 draw refresh
 screenshot %APPDRIVE%/SNAKE.BMP
 echo [M-SNAKE-DONE] score=%score% len=%len%
 goto end
 
 :win
-draw text 48 %MID% YOU WIN
-draw text 48 %MID2% Score %score%
+draw text %MOX% %MID% YOU WIN
+draw text %SOX% %MID2% Score %score%
 draw refresh
 screenshot %APPDRIVE%/SNAKE.BMP
 echo [M-SNAKE-DONE] score=%score% len=%len% WIN
 goto end
 
 :quit
-draw text 48 %MID% QUIT
-draw text 48 %MID2% Score %score%
+draw text %MOX% %MID% QUIT
+draw text %SOX% %MID2% Score %score%
 draw refresh
 echo [M-SNAKE-DONE] score=%score% len=%len% QUIT
 goto end

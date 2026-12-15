@@ -2633,6 +2633,41 @@ bool shell_shift_parse_start(const char *arg, int frame_argc, int *start_out)
     return true;
 }
 
+/** Rebuild a command line from tokenizer args for re-parsing (if/for/while
+ *  bodies). Args whose original quoting was stripped must be re-quoted, or a
+ *  nested `draw text ... "Score 0  Length 3"` / `dialog "Title" "text"` is
+ *  split at its spaces (v1.7.3 SNAKE clipped every HUD string to its first
+ *  word under an `if`). */
+static void batch_join_command_quoted(char **argv, int start, int argc,
+                                      char *out, size_t out_size)
+{
+    size_t pos = 0;
+
+    if (out == NULL || out_size == 0) return;
+    out[0] = '\0';
+    for (int i = start; i < argc && pos + 1 < out_size; i++) {
+        const char *arg = argv[i] != NULL ? argv[i] : "";
+        bool quote = (arg[0] == '\0');
+
+        for (const char *p = arg; *p != '\0'; p++) {
+            if (*p == ' ' || *p == '\t' || *p == '"') {
+                quote = true;
+                break;
+            }
+        }
+        if (i > start && pos + 1 < out_size) out[pos++] = ' ';
+        if (quote && pos + 1 < out_size) out[pos++] = '"';
+        for (const char *p = arg; *p != '\0' && pos + 1 < out_size; p++) {
+            if (*p == '"' && pos + 2 < out_size) {
+                out[pos++] = '\\';
+            }
+            out[pos++] = *p;
+        }
+        if (quote && pos + 1 < out_size) out[pos++] = '"';
+    }
+    out[pos] = '\0';
+}
+
 void shell_command_if(int argc, char **argv)
 {
     /* Supports: if errorlevel N command, if exist file command, if NOT ...,
@@ -2797,7 +2832,7 @@ void shell_command_if(int argc, char **argv)
             shell_transcript_append_text("if: out of memory\n");
             return;
         }
-        shell_join_args(argv, arg_idx, argc, cmd, SHELL_COMMAND_BYTES);
+        batch_join_command_quoted(argv, arg_idx, argc, cmd, SHELL_COMMAND_BYTES);
 
         {
             char *p = cmd;
@@ -4502,12 +4537,25 @@ static esp_err_t shell_batch_run_internal(const char *path, const char *start_la
         {
             int cols = 0;
             int rows = 0;
+            int cell_w = 0;
+            int cell_h = 0;
             char cols_text[8];
             char rows_text[8];
 
-            tui_app_grid(&cols, &rows, NULL, NULL);
-            if (rows <= cols && rows > P4_CONFIG_TUI_ROWS) {
-                rows = P4_CONFIG_TUI_ROWS;
+            tui_app_grid(&cols, &rows, &cell_w, &cell_h);
+            /* Landscape-shaped means physically wider than tall, not just
+             * cols >= rows: the 600x1024 JC1060 portrait resolves to 48x38
+             * with 12x24 cells (576x912 px, portrait), so its apps must keep
+             * all 38 rows; capping it to 25 left SNAKE and every TUIROWS app
+             * in a thin strip at the top of the screen. */
+            {
+                bool landscape = (cell_w > 0 && cell_h > 0)
+                                     ? (cols * cell_w) > (rows * cell_h)
+                                     : (cols > rows * 2);
+
+                if (landscape && rows > P4_CONFIG_TUI_ROWS) {
+                    rows = P4_CONFIG_TUI_ROWS;
+                }
             }
             snprintf(cols_text, sizeof(cols_text), "%d", cols);
             snprintf(rows_text, sizeof(rows_text), "%d", rows);
@@ -6241,7 +6289,7 @@ void shell_command_for(int argc, char **argv)
         shell_transcript_append_text("for: out of memory\n");
         return;
     }
-    shell_join_args(argv, 0, argc, command_line, SHELL_COMMAND_BYTES);
+    batch_join_command_quoted(argv, 0, argc, command_line, SHELL_COMMAND_BYTES);
     shell_execute_for_loop(NULL, command_line);
     free(command_line);
 }
@@ -6472,7 +6520,7 @@ void shell_command_while(int argc, char **argv)
         batch_set_errorlevel(1);
         return;
     }
-    shell_join_args(argv, 0, argc, command_line, SHELL_COMMAND_BYTES);
+    batch_join_command_quoted(argv, 0, argc, command_line, SHELL_COMMAND_BYTES);
     rest = strstr(command_line, "while ");
     if (rest == NULL) {
         shell_print_usage("Usage: while <expr> do <command>");
@@ -6664,7 +6712,7 @@ void shell_command_until(int argc, char **argv)
         return;
     }
     /* Build "while !(cond) do body" from "until cond do body" */
-    shell_join_args(argv, 0, argc, cmd_line, SHELL_COMMAND_BYTES);
+    batch_join_command_quoted(argv, 0, argc, cmd_line, SHELL_COMMAND_BYTES);
     /* Replace "until " at the start with "while 1 - (" and append ")" before " do" */
     char *until_pos = strstr(cmd_line, "until ");
     if (until_pos != NULL && (until_pos == cmd_line || isspace((unsigned char)until_pos[-1]))) {

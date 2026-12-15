@@ -68,6 +68,7 @@ typedef struct {
     bool row_has_content;   /* a cell/link/background touched the current row */
     int blank_run;          /* consecutive newline()s on a row nothing touched */
     uint32_t blank_collapsed; /* rows folded away by the blank collapse */
+    dom_node_t *reader_heading; /* <main> H1 kept outside the content container */
 } render_ctx_t;
 
 /** Deepest block nesting the renderer follows before flattening the rest to
@@ -359,6 +360,21 @@ static bool is_skip_tag(const char *tag)
            strcmp(tag, "noscript") == 0;
 }
 
+/** MediaWiki edit links / empty-element placeholders add no article content. */
+static bool render_skip_node(const dom_node_t *node)
+{
+    if (node == NULL) return true;
+    if (node->type == DOM_NODE_ELEMENT && node->display == DOM_DISPLAY_NONE) {
+        return true;
+    }
+    if (node->type == DOM_NODE_ELEMENT && is_skip_tag(node->tag)) {
+        return true;
+    }
+    return node->type == DOM_NODE_ELEMENT &&
+           (dom_node_has_class(node, "mw-editsection") ||
+            dom_node_has_class(node, "mw-empty-elt"));
+}
+
 static bool is_block_tag(const char *tag)
 {
     static const char *tags[] = {
@@ -612,7 +628,7 @@ static void node_plain_text_append(const dom_node_t *node, char *out, size_t out
             *pos += len;
             out[*pos] = '\0';
             *wrote = true;
-        } else if (!is_skip_tag(ch->tag)) {
+        } else if (!render_skip_node(ch)) {
             /* Same buffer, no per-level 1 KB temporary: a deeply nested page
              * pushed this helper over the shell worker's stack. */
             node_plain_text_append(ch, out, out_size, pos, wrote, depth + 1);
@@ -654,7 +670,7 @@ static void node_plain_text_measure(const dom_node_t *node, text_len_t *acc, int
             acc->len += len;
             acc->last = ch->text[len - 1];
             acc->wrote = true;
-        } else if (!is_skip_tag(ch->tag)) {
+        } else if (!render_skip_node(ch)) {
             node_plain_text_measure(ch, acc, depth + 1);
         }
     }
@@ -862,7 +878,7 @@ static void render_inline_node(render_ctx_t *c, dom_node_t *node, style_t st,
         emit_text(c, node->text, &st);
         return;
     }
-    if (node->display == DOM_DISPLAY_NONE || is_skip_tag(node->tag)) return;
+    if (render_skip_node(node)) return;
     st = style_merge(node, &st);
     if (strcmp(node->tag, "br") == 0) {
         newline(c);
@@ -981,7 +997,7 @@ static void render_flat_text(render_ctx_t *c, dom_node_t *node, style_t st, int 
         emit_text(c, node->text, &st);
         return;
     }
-    if (node->display == DOM_DISPLAY_NONE || is_skip_tag(node->tag)) {
+    if (render_skip_node(node)) {
         return;
     }
     for (dom_node_t *ch = node->first_child; ch != NULL && !c->done;
@@ -997,7 +1013,7 @@ static void render_children(render_ctx_t *c, dom_node_t *node, style_t st, int i
             emit_text(c, ch->text, &st);
             continue;
         }
-        if (ch->display == DOM_DISPLAY_NONE || is_skip_tag(ch->tag)) continue;
+        if (render_skip_node(ch)) continue;
         if (is_block_tag(ch->tag)) {
             if (c->depth >= DOM_RENDER_MAX_DEPTH) {
                 /* Documented degradation: beyond the cap the subtree's text is
@@ -1388,8 +1404,7 @@ static void render_grid(render_ctx_t *c, dom_node_t *node, style_t st,
     newline(c);
     for (dom_node_t *ch = node->first_child; ch != NULL && !c->done;
          ch = ch->next_sibling) {
-        if (ch->type != DOM_NODE_ELEMENT || ch->display == DOM_DISPLAY_NONE ||
-            is_skip_tag(ch->tag)) {
+        if (ch->type != DOM_NODE_ELEMENT || render_skip_node(ch)) {
             continue;
         }
         if (!flex) {
@@ -1487,7 +1502,7 @@ static void render_textarea(render_ctx_t *c, dom_node_t *node, style_t st,
 static void render_block(render_ctx_t *c, dom_node_t *node, style_t st, int indent)
 {
     if (node == NULL || c->done) return;
-    if (node->display == DOM_DISPLAY_NONE || is_skip_tag(node->tag)) return;
+    if (render_skip_node(node)) return;
     st = style_merge(node, &st);
 
     if (node->tag[0] == 'h' && node->tag[1] >= '1' && node->tag[1] <= '6' &&
@@ -1656,6 +1671,74 @@ static dom_node_t *dom_find_main(dom_node_t *node, int depth)
     return NULL;
 }
 
+/** True when @p node is a recognised primary-content container inside
+ *  <main>. MediaWiki wraps the article in #mw-content-text / .mw-parser-output,
+ *  while most CMS themes use <article>, .entry-content, .post-content or
+ *  .article-body. Focusing on that container keeps the page toolbar, language
+ *  dropdowns and sidebar menus out of the small DOS viewport (v1.7.3 live
+ *  Wikipedia showed only the Vector chrome on the first screen). */
+static bool dom_is_reader_content(const dom_node_t *node)
+{
+    if (node == NULL || node->type != DOM_NODE_ELEMENT) {
+        return false;
+    }
+    if (strcmp(node->tag, "article") == 0 ||
+        strcmp(node->id, "mw-content-text") == 0) {
+        return true;
+    }
+    return dom_node_has_class(node, "mw-parser-output") ||
+           dom_node_has_class(node, "entry-content") ||
+           dom_node_has_class(node, "post-content") ||
+           dom_node_has_class(node, "article-body") ||
+           dom_node_has_class(node, "markdown-body");
+}
+
+static dom_node_t *dom_find_reader_content(dom_node_t *node, int depth)
+{
+    if (node == NULL || depth > 64) {
+        return NULL;
+    }
+    if (node->type == DOM_NODE_ELEMENT && dom_is_reader_content(node)) {
+        return node;
+    }
+    for (dom_node_t *ch = node->first_child; ch != NULL; ch = ch->next_sibling) {
+        dom_node_t *found = dom_find_reader_content(ch, depth + 1);
+
+        if (found != NULL) {
+            return found;
+        }
+    }
+    return NULL;
+}
+
+static dom_node_t *dom_find_h1(dom_node_t *node, int depth)
+{
+    if (node == NULL || depth > 64) {
+        return NULL;
+    }
+    if (node->type == DOM_NODE_ELEMENT && strcmp(node->tag, "h1") == 0) {
+        return node;
+    }
+    for (dom_node_t *ch = node->first_child; ch != NULL; ch = ch->next_sibling) {
+        dom_node_t *found = dom_find_h1(ch, depth + 1);
+
+        if (found != NULL) {
+            return found;
+        }
+    }
+    return NULL;
+}
+
+static bool dom_node_contains(const dom_node_t *root, const dom_node_t *node)
+{
+    for (const dom_node_t *p = node; p != NULL; p = p->parent) {
+        if (p == root) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void dom_render_tree(dom_tree_t *tree, const dom_render_ops_t *ops)
 {
     render_ctx_t ctx;
@@ -1684,6 +1767,21 @@ void dom_render_tree(dom_tree_t *tree, const dom_render_ops_t *ops)
 
         if (main_node != NULL && main_node->first_child != NULL) {
             root = main_node;
+            {
+                dom_node_t *content = dom_find_reader_content(main_node, 0);
+
+                if (content != NULL && content != main_node &&
+                    content->first_child != NULL) {
+                    dom_node_t *heading = dom_find_h1(main_node, 0);
+
+                    root = content;
+                    if (heading != NULL && !dom_node_contains(content, heading)) {
+                        /* The article title sits in the page header outside the
+                         * body container; keep it as the lead H1. */
+                        ctx.reader_heading = heading;
+                    }
+                }
+            }
         }
     }
     /* Warm image caches FLAT, before the recursive layout walk. Wikipedia's
@@ -1803,6 +1901,9 @@ void dom_render_tree(dom_tree_t *tree, const dom_render_ops_t *ops)
                                  &bg, 0, 0, NULL);
             }
         }
+    }
+    if (ctx.reader_heading != NULL) {
+        render_block(&ctx, ctx.reader_heading, st, 0);
     }
     render_children(&ctx, root, st, 0);
     /* Paint the body background after the content so blank cells (including

@@ -915,6 +915,13 @@ static void browser_put_cell(void *ctx, int col, int row, const char *utf8,
     (void)bg;
     (void)attr;
     if (s_renderable_cells < INT32_MAX) s_renderable_cells++;
+    /* The TUI page is an opaque cell surface: its untagged cells (16) inherit
+     * the LVGL label's dark default theme colour (#212121) instead of the DOS
+     * default, which made unstyled live pages (Wikipedia without the external
+     * Vector CSS) nearly unreadable on the dark panel. Resolve defaults to a
+     * concrete DOS foreground/background once, at the browser cell sink. */
+    if (fg == 16) fg = 7;
+    if (bg == 16) bg = 0;
     tui_page_set_cell(col, row, utf8, fg, bg, attr);
 }
 

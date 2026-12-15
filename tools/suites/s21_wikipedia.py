@@ -244,15 +244,13 @@ def _live(dev, c, ctx):
         dev.run("browser cache clear", timeout=20)
 
     # Proof capture FIRST: `tui dump` appends to the transcript and can repaint
-    # the shell over the page. This is the screenshot v1.4.3 failed to ship.
-    shot = None
+    # the shell over the page. Use the streaming BMPX capture: unlike the raw
+    # `/panel` file it returns the panel in the live display orientation (the
+    # portrait JC1060 `/panel` BMP is the unrotated 1024x600 framebuffer) and
+    # it works while the rendered page holds the TUI.
+    live_img = None
     try:
-        # The in-memory BMP path needs ~1.8 MB contiguous PSRAM, which the
-        # rendered Wikipedia page has already consumed. The panel capture
-        # streams the framebuffer in 256 KB chunks and works in this state.
-        dev.run("screenshot /panel WIKI/PROOF.BMP", timeout=120)
-        shot = dev.pull_file("WIKI/PROOF.BMP")
-        dev.run("del /f WIKI/PROOF.BMP", timeout=30)
+        live_img = dev.screenshot(unwind=False).to_image()
     except Exception as exc:  # noqa: BLE001
         c.check("live Wikipedia proof screenshot", False, str(exc))
     dump = _dump(dev)
@@ -264,6 +262,13 @@ def _live(dev, c, ctx):
     if rendered:
         c.expect("live render shows the infobox", "Espressif Systems", dump)
         c.expect("live render shows the article title", "ESP32", dump)
+        # Reader focus: Vector puts its toolbars/dropdowns inside <main>; the
+        # first screen must be article content, not the chrome. The old proof
+        # shipped only table-of-contents/language menus.
+        c.check("live render focuses the article body (no page chrome)",
+                "Toggle the table of contents" not in dump and
+                "Get shortened URL" not in dump,
+                "dump head=%r" % (dump[:300],))
     else:
         # The transport rejects a page above P4_CONFIG_HTTP_MAX_BODY_BYTES
         # instead of exhausting PSRAM. Keep asserting that safety contract:
@@ -275,11 +280,10 @@ def _live(dev, c, ctx):
         c.check("live degradation did not crash the board",
                 "Guru Meditation" not in out + dump, out[-300:])
 
-    if shot is not None:
+    if live_img is not None:
         try:
             os.makedirs(PROOF, exist_ok=True)
-            from p4test.screenshot import parse_bmp
-            img = parse_bmp(shot).to_image()
+            img = live_img
             img.save(os.path.join(PROOF, "wikipedia_live.png"), "PNG")
             # The same live app screenshot is the documented `web` app proof.
             img.save(os.path.join(PROOF, "web.png"), "PNG")

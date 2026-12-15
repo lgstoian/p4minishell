@@ -17,7 +17,7 @@ in their owning docs and are linked, not repeated:
 | P4Sync host CLI/bridge + Windows GUI | [`tools/p4sync/README.md`](tools/p4sync/README.md), [`apps/p4sync_gui/README.md`](apps/p4sync_gui/README.md) |
 | Open defects | [`bugs.md`](bugs.md) |
 
-Current target version: **v1.7.3** (`P4_CONFIG_VERSION_*` in
+Current target version: **v1.7.4** (`P4_CONFIG_VERSION_*` in
 `p4minishell_config.h`). Hardware verification is complete on both boards:
 unit 864/0/2, three consecutive clean full sweeps (F27 closed 2026-12-13),
 dogfood and boot soaks, screenshot determinism rebaselined + two passes,

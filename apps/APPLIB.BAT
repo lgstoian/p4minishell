@@ -273,9 +273,11 @@ rem stay legible on every theme while the left text carries live data.
 if "%TUICOLS%"=="" set TUICOLS=80
 call :palette
 set /a SBROW=%1+1 > NUL
+set /a SBRX=%TUICOLS% * 42 / 80 > NUL
+if %SBRX% LSS 3 set SBRX=3 > NUL
 draw box 1 %1 %TUICOLS% 3 single %PFG% %PBG%
-draw run 3 %SBROW% %2 /fg %PACC% /bg %PBG%
-if not "%3"=="" draw run 42 %SBROW% %3 /fg %PACC% /bg %PBG%
+draw run 3 %SBROW% "%2" /fg %PACC% /bg %PBG%
+if not "%3"=="" draw run %SBRX% %SBROW% "%3" /fg %PACC% /bg %PBG%
 goto :eof
 
 rem Data bar (the panel-embedded meter, distinct from the legacy :bar frame).

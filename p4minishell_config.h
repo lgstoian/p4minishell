@@ -56,7 +56,7 @@
  */
 #define P4_CONFIG_VERSION_MAJOR             1
 #define P4_CONFIG_VERSION_MINOR             7
-#define P4_CONFIG_VERSION_PATCH             3
+#define P4_CONFIG_VERSION_PATCH             4
 
 /** Full version string assembled from the components above. */
 #define P4_CONFIG_VERSION_STRING             "v" STR(P4_CONFIG_VERSION_MAJOR) "." STR(P4_CONFIG_VERSION_MINOR) "." STR(P4_CONFIG_VERSION_PATCH)
@@ -144,8 +144,9 @@
  * materialized as LVGL spans. Rows are re-measured incrementally as they
  * arrive (`lv_spangroup_get_expand_height` per row, never a re-wrap of the
  * whole scrollback), so the apply cost is O(new bytes) and the draw cost is
- * O(viewport), not O(all history). The oldest spans past this cap are dropped
- * when a rendered window fragments into more spans than the cap.
+ * O(viewport), not O(all history). A dense window that fragments into more
+ * spans than the cap falls back to one plain span for the same rows, so the
+ * internal-heap budget holds without dropping any text.
  */
 #define P4_CONFIG_TRANSCRIPT_MAX_SPANS      64
 
@@ -659,7 +660,7 @@
  *  at ~737/~978 nodes (measured 2026-12-12); at the previous 4 MB the budget
  *  held only 673 nodes and every real-world article body past the table of
  *  contents was dropped, which is what broke the s21 live leg. */
-#define P4_CONFIG_DOM_ARENA_LIMIT_BYTES         (8 * 1024 * 1024)
+#define P4_CONFIG_DOM_ARENA_LIMIT_BYTES         (16 * 1024 * 1024)
 
 /** Bounded namespace table per parsed XML/XHTML document. */
 #define P4_CONFIG_DOM_NS_MAX                    16
