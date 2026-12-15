@@ -3,7 +3,7 @@
 Committed, curated screenshots for the public docs. This folder is the
 **only** screenshot location that ships with the repository.
 
-`proof-index.html` is the checked, board-free proof set for v1.7.0: it shows
+`proof-index.html` is the checked proof index for v1.7.3: it shows
 only captures verified by visual inspection and the identity/colour gates, with
 host-generated proofs labelled as such. It is not hardware sign-off. The
 `web/` subfolder holds byte-identical copies of the **12** committed
@@ -15,7 +15,10 @@ ESP32 Wikipedia first-screen proof) so the index can display them.
   `screenshots/apps/*.png` (14 gallery captures) are tracked, plus `.gitkeep`.
   Never link docs to `screenshots/...`; link the `docs/assets/` copies.
 - Everything in this folder is committed: keep it small. Store **PNG only**
-  (no 1.8 MB BMPs), 1024x600 native panel size, descriptive kebab-case names.
+  (no 1.8 MB BMPs) at a native capture size of the board used (the legacy
+  root set is 1024x600, the refreshed `browser-website.png` and GFXTOOL
+  demos are 1280x720 landscape on the Tab5, and the v1.7.3 app gallery is
+  600x1024 portrait on the JC1060P470C), descriptive kebab-case names.
 
 ## Live proof
 
@@ -49,26 +52,35 @@ distinction and how to reproduce both.
 | `wiki-live.png` | Live `en.wikipedia.org/wiki/ESP32` (render action) fetched and rendered whole |
 | `web-features.png` | host proof of the HTML5/CSS/canvas feature fixture |
 | `webapp-forms.png` | host-proof detail crop of the same `features.html` render |
-| `apps/<app>.png` | One main-screen capture per reference app (`s25_apps_gallery`); indexed in [`../apps.md`](../apps.md) |
+| `apps/<app>.png` | One main-screen capture per visual launch app (`p4diag apps` sweep, published through `publish_gallery.py`); indexed in [`../apps.md`](../apps.md) |
+| `demos/gfxtool-<leg>.png` | Live device captures of the three GFXTOOL workbench demos (`bounce`, `plot`, `rich`) produced by `tools/capture_demos.py` |
 
 The committed root set is those 15 PNGs plus the per-app gallery under
-`apps/`; `web/` mirrors the twelve browser proofs, `apps-proof/` holds the 14
+`apps/` (24 v1.7.3 device captures + the proof-owned `gfxtool.png` host proof
++ the live `web.png`); `demos/` holds the three GFXTOOL device demo captures,
+`web/` mirrors the twelve browser proofs, `apps-proof/` holds the 14
 headless DOS dashboards, `p4sync/` the eleven GUI captures, `indexed/` the two
 Mode-13h proofs and `proof/` the live Wikipedia capture.
 
 `docs/assets/p4sync/` holds the eleven P4Sync desktop GUI captures
 (`p4sync-<page>.png`, real WPF window screenshots in `--mock` mode, no board).
-They are reproduced by
+The `diagnostics` and `tasks` captures show the v1.7.3 Diagnostics workbench
+and Tasks & Today views with live mock data. They are reproduced by
 `powershell -ExecutionPolicy Bypass -File tools/p4sync/capture_gui_shots.ps1`
 and indexed in the [P4Sync guide](../../p4sync.md). A mock capture is a host
 demonstration, never hardware sign-off.
 
-`docs/assets/apps/` holds the per-app gallery captures (15 PNGs, 1024x600,
-`<app>.png`). They are produced by
-`python tools/p4test_run.py <COMx> --only s25_apps_gallery` stages into `screenshots/gallery/`; `python tools/publish_gallery.py --yes` is the only publish path, and
-`python tools/gen_apps_gallery.py` writes [`../apps.md`](../apps.md) from them. The browser shot is
-reproduced by `python tools/p4test_run.py <COMx> --only s20_website`, which
-renders `apps/website/INDEX.HTML` offline and leaves the BMP in
+`docs/assets/apps/` holds the v1.7.3 live device gallery captures (24 visual
+launch apps + the 8 COMPANION/PIM modules, 600x1024 portrait, `<app>.png`),
+plus the proof-owned `gfxtool.png` (host proof) and live `web.png`. The
+captures are staged from the `p4diag apps` sweep (or
+`python tools/p4test_run.py <COMx> --only s25_apps_gallery`) into
+`screenshots/gallery/`; `python tools/publish_gallery.py --yes` is the only
+publish path and runs `tools/gallery_audit.py` first. `tools/capture_demos.py
+<COMx>` captures the GFXTOOL bounce/plot/rich demo frames into
+`docs/assets/demos/`. The browser shot is reproduced by
+`python tools/p4test_run.py <COMx> --only s20_website`, which renders
+`apps/website/INDEX.HTML` offline and leaves the BMP in
 `screenshots/regression/browser-website.bmp`; convert it to
 `docs/assets/browser-website.png` (PNG only).
 

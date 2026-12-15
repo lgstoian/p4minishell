@@ -25,8 +25,14 @@
             <DataTemplate DataType="{x:Type vm:PimViewModel}">
                 <views:PimView />
             </DataTemplate>
+            <DataTemplate DataType="{x:Type vm:TasksViewModel}">
+                <views:TasksView />
+            </DataTemplate>
             <DataTemplate DataType="{x:Type vm:AppsViewModel}">
                 <views:AppsView />
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type vm:DiagnosticsViewModel}">
+                <views:DiagnosticsView />
             </DataTemplate>
             <DataTemplate DataType="{x:Type vm:ShellViewModel}">
                 <views:ShellView />

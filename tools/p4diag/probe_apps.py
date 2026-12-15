@@ -430,6 +430,10 @@ def _prepare_shell(device) -> None:
     safe_run(device, "draw close", timeout=15)
     safe_run(device, "draw fullscreen off", timeout=15)
     safe_run(device, "keyboard hide", timeout=15)
+    # Keep the app sweep in its baseline (non-VGA-panel) mode: a prior shell
+    # session may have left P4_VGA=1, which routes draw apps through the VGA
+    # panel path and makes their TUI grid legitimately inactive.
+    safe_run(device, "set P4_VGA=0", timeout=15)
     safe_run(device, "cls", timeout=15)
 
 

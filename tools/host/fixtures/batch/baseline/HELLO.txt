@@ -1,5 +1,4 @@
 # batch-baseline-v1 fixture=HELLO
-NAME=p4
 N=3
 HOST NAME OK
 in sub NAME=p4

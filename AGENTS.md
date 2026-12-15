@@ -95,7 +95,7 @@ The runner also treats a zero-assertion `Checklist`/`SuiteResult` as a failure
 at run time, so a vacuous suite can never report green. Run the guard before
 committing test changes; `release.md` gates on it.
 
-For v1.7.0, the hardware-free pre-gate set also includes the real-code host
+For v1.7.3, the hardware-free pre-gate set also includes the real-code host
 gates — `tools/config_yaml_gate.py --check/--self-test`,
 `tools/host_batch_run.py --check`, `tools/host_webapp_gate.py --check`,
 `tools/host_browser_gate.py --check` (real renderer, 18 fixtures),
@@ -109,14 +109,20 @@ gates — `tools/config_yaml_gate.py --check/--self-test`,
 `tools/host_power_ext_gate.py --check`, `tools/host_usb_gate.py --check`,
 `tools/host_pim_gate.py --check`, `tools/host_spreadsheet_gate.py --check`
 and `tools/host_stubs_gate.py --check`
-(21 apps, 680 host assertions, 47 honest hardware SKIPs, 35 app-gate canaries).
+(21 apps, 659 host assertions, 47 honest hardware SKIPs, 35 app-gate canaries),
+plus the v1.7.3 diagnostics gates — `tools/p4diag.py --self-test` (47 canaries),
+`tools/host_diag_gate.py --check/--self-test`, and
+`tools/coverage_gate.py --check/--self-test` (component coverage registry) —
+and the board diagnostic suites `s31_panel_truth`..`s34_shell_display` plus the
+`p4diag` `apps` probe (see [`harness.md`](harness.md)).
 The visual proof gates — `tools/make_web_screenshots.py --check` and
 `tools/visual_proof_gate.py --check` / `--self-test` — check the DOS-presentation
 proof PNGs (box borders, palette, ink bands, distinct signatures, red canaries).
 They compile or drive shipped code, never a fake backend, and a pass is never
-hardware sign-off (`harness.md` §0/§2.2). The v1.6 `[M-RICH-*]` transcript lines
-change app output, so `tools/appdiff/baseline/*.transcript.txt` must be
-rebaselined on a board before hardware parity is green.
+hardware sign-off (`harness.md` §0/§2.2). The app transcript baselines
+(`tools/appdiff/baseline/*.transcript.txt`) were re-baselined on board in
+v1.7.3 (20/20 apps, 0 diffs); re-run `tools/appdiff.py` after any change to
+the `[M-RICH-*]` output.
 
 **P4Sync is hard-tied to the firmware contract.** Every new firmware `sync.*`
 capability key or `sync.features` entry must be added to

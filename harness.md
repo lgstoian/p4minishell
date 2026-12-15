@@ -9,7 +9,7 @@
 > rules live in [`ai-context.md`](ai-context.md); open bugs in
 > [`bugs.md`](bugs.md).
 
-- **Version:** v1.7.2 · **Targets:** ESP32-P4 + ESP32-C6
+- **Version:** v1.7.3 · **Targets:** ESP32-P4 + ESP32-C6
 - **Boards:** `jc1060p470c` (reference, e.g. COM3) and `m5stack_tab5` (COM6)
 
 ---
@@ -99,13 +99,18 @@ python tools/host_batch_run.py --check     # v1.7: real .bat fixtures
 python tools/host_webapp_gate.py --check   # v1.7: shared DOM/CSS render path
 python tools/host_browser_gate.py --check  # real renderer: 18 fixtures / 1003 assertions / 27 static wiring
 python tools/host_browser_app_gate.py --check # browser app scene + 15 wiring checks
-python tools/host_apps_gate.py --check     # 21 apps, 680 host assertions, 47 honest SKIPs
+python tools/host_apps_gate.py --check     # 21 apps, 659 host assertions, 47 honest SKIPs
 python tools/host_app_coverage_gate.py --check # 29 launch apps + APPLIB / 14 rendered proofs / 16 documented non-headless
 python tools/make_web_screenshots.py --check  # DOS web proof PNGs (host render)
 python tools/visual_proof_gate.py --check     # palette, box borders, ink bands, signatures
 python tools/visual_proof_gate.py --self-test # red canaries (no board)
-python tools/p4sync_gate.py --check           # P4Sync CLI/bridge: 51 checks, no serial port
-python tools/p4sync_gate.py --self-test       # 22 P4Sync red canaries
+python tools/p4sync_gate.py --check           # P4Sync CLI/bridge: 64 checks, no serial port
+python tools/p4sync_gate.py --self-test       # 25 P4Sync red canaries
+python tools/p4diag.py --self-test            # v1.7.3 board diagnostics: 47 pure canaries
+python tools/host_diag_gate.py --check        # v1.7.3 diagnostics package + CLI gate
+python tools/host_diag_gate.py --self-test    # diagnostics gate red canaries
+python tools/coverage_gate.py --check         # v1.7.3 component coverage registry (4 gaps)
+python tools/coverage_gate.py --self-test     # coverage gate red canaries
 python tools/host_os_gate.py --check          # v1.6: os facade, 14 cases / 144 checks
 python tools/host_os_gate.py --self-test      # os facade red canaries (no board)
 python tools/host_power_gate.py --check       # v1.6: power/sleep, 300 checks, 4 board profiles
@@ -135,10 +140,11 @@ fixtures (the ESP32 wiki proof, four DOS pages and ten common-webpage pages): 10
 exact baselines captured from that renderer, plus 27 labelled STATIC wiring
 checks; `--self-test` runs 111 red canaries. It proves no device behaviour:
 live HTTPS, the full 2000-row page, real LVGL input and glass taps remain
-DEVICE-ONLY. `host_all_gates.py` now runs **94 gates / 44 canaries** (the new gate ids are
-`os`, `power`, `audio`, `video` and `engine3d` plus their `*_canary` ids,
-alongside `batch`, `browser`, `visual` and `p4sync`/`p4sync_canary`). A pass is
-a board-free pre-gate only, never hardware sign-off (§0).
+DEVICE-ONLY. `host_all_gates.py` now runs **98 gates / 46 canaries** (the gate
+ids include `os`, `power`, `audio`, `video`, `engine3d`, `diag`/`diag_canary`,
+`coverage`/`coverage_canary`, alongside `batch`, `browser`, `visual` and
+`p4sync`/`p4sync_canary`). A pass is a board-free pre-gate only, never
+hardware sign-off (§0).
 Each has a red canary or exact baseline; none opens a serial port.
 
 **Visual proof (board-free, never sign-off).** `tools/visual_proof_gate.py
@@ -210,7 +216,7 @@ python tools/host_webapp_gate.py --check  # webapp render pre-gate (separate; no
 python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate; no board)
 ```
 
-- **Coverage today: 393 generated cases** (manifest count for v1.7; refresh
+- **Coverage today: 394 generated cases** (manifest count for v1.7; refresh
   the last-run count with `tools/host_unit_run.py --build`) - the leaf components with no board
   dependency (`ansi`, `json`, `markdown`/`html`, `gfx`, `filetype`, plus the
   `strutil`/`p4heap` helpers they use), the hardware-free halves of the shell
@@ -292,9 +298,9 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   root is an honest failure, not a simulated card. `--fixture`, `--check`
   (default), `--update` and `--self-test` (11 canaries) are supported; the ELF is
   discovered under the repo build dirs and POSIX ELFs run through WSL on Windows.
-  Verified: now **3 fixtures / 42 assertions** (the added `REGISTRY.BAT`
+  Verified: now **3 fixtures / 40 assertions** (the added `REGISTRY.BAT`
   fixture covers `reg`/`lib`/`try`/`finally`) plus 11 red canaries; the Unity
-  host lane is 393/0/0. This is a pre-gate only — never hardware sign-off; the
+  host lane is 394/0/0. This is a pre-gate only — never hardware sign-off; the
   on-device suites remain authoritative (§0).
 - **TUI render pre-gate (v1.6):** `tools/host_tui_gate.py` compiles the **one**
   cell renderer (`components/tui/tui_frame.h`), the one DOS palette and the one
@@ -317,7 +323,7 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   drives every consolidated `.bat` app through the same real interpreter ELF used
   by `host_batch_run.py` (fixtures under `tools/host/fixtures/apps/`, baselines
   under `baseline/`). Current result: **21 apps,
-  680 host assertions PASS, 47 hardware surfaces SKIP (gfx/TUI/modal/webapp/
+  659 host assertions PASS, 47 hardware surfaces SKIP (gfx/TUI/modal/webapp/
   native, each with a named reason) and 35 red-canary checks**. A SKIP is honest — the fixture contains no
   unsupported verb and the gate rejects the host-lane "unsupported command"
   string. `--update` rebaselines only after an intentional transcript change;
@@ -334,7 +340,7 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   never installed on a board (`SECURITY.md`).
 - **App proofs:** `tools/host_apps_gate.py` drives all **21 reference apps** (the
   consolidated suite, 40 → 21 with the deprecated apps migrated) through the real
-  interpreter (680 host assertions PASS, 47 hardware-dependent surfaces honestly
+  interpreter (659 host assertions PASS, 47 hardware-dependent surfaces honestly
   SKIP with a named reason, 35 self-test canaries); hardware surfaces are never
   faked. `tools/host_app_coverage_gate.py --check` is the coverage gate: for
   every gated app it asserts a `tools/suites/*.py` driver, a dynamic dogfood
@@ -352,9 +358,10 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   `p4test.screenshot`); they add no serial implementation, no second framing
   or merge engine and no firmware change. `python tools/p4sync_gate.py
   --check` exercises the shipped CLI composition and the bridge as a real
-  subprocess in `--mock` mode (51 checks: handshake/capability refusal,
+  subprocess in `--mock` mode (64 checks: handshake/capability refusal,
   marker and CRC contracts, push/pull/plan/screenshot/full-image, stale
-  manifest recovery), `--self-test` runs 22 red canaries and `--parity` runs 65
+  manifest recovery, the typed `diag` command and `BoardSession` health),
+  `--self-test` runs 25 red canaries and `--parity` runs 78
   firmware/host parity checks. Both are wired
   into `host_all_gates.py` (`p4sync`/`p4sync_canary`) and into the `host-unit`
   CI job; neither opens a port or needs a board. The Windows WPF GUI in
@@ -403,7 +410,7 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
 ## 3. Layer 1 — on-target unit tests (Unity)
 
 Pure/headless logic runs on the P4 in `test/` (Unity; the static case count is
-**863** in the current tree - the v1.4.3 browser-cache, grid-resolve and
+**864** in the current tree - the v1.4.3 browser-cache, grid-resolve and
 interactive-`for` cases, the `trap` cases in `test/main/test_trap.c`, the
 v1.6 native-payload/loader, gfx toolkit, TUI frame/widget, modal, HTML/CSS/JS
 and batch-expression cases, and the v1.7.0 PIM db-key sanitizer case in
@@ -477,6 +484,43 @@ Suites (`tools/suites/sNN_*.py`) and what they cover:
 | `s25_apps_gallery` | the docs gallery: drives every reference app to its main screen, asserts each capture's identity, ink and theme, and stages PNGs for `tools/publish_gallery.py`; the committed captures are re-checked by `tools/gallery_audit.py` with `tools/gallery_audit_selftest.py` as its red canary |
 | `s26_portrait` | portrait geometry and runtime rotation on the Tab5: grid resolve (80 columns, extra rows), surface/modal fill, reflow through `rotate 90`/`rotate 0`, touch after rotation, and PSRAM stability over five rotate cycles |
 | `s27_apps_layout` | pins app layout to the live grid: no hard-coded 80x25 draw geometry, ≥60 % panel fill in portrait, and the classic 80-column frame preserved in landscape |
+| `s28_v16_features` | the v1.6 language/batch feature tour (str/map/func/trap/for /K, ELITE+APPLIB rich markers, modal and webapp legs) |
+| `s29_gfx_web_rich` | GFXTOOL workbench markers + the rich-gfx and bounce/dither/atlas demos + webapp interaction |
+| `s30_debug` | `debug` verb surface: log/mem/peek/poke/disk/tasks/snapshot/trace guards, refusal paths and audit lines |
+| `s31_panel_truth` | the p4diag panel probe: same-state LVGL-tree vs MIPI-DSI framebuffer truth (native orientation, rotation-aware, masked transient chrome) |
+| `s32_tui_render` | the p4diag TUI probe: draw verbs, DOS cell colours, UTF-8 glyphs + `tui dump /a` runs on a real page, and the serial-mirror cell-grid alignment leg (box corners, nested sub-window, table, bar/line) |
+| `s33_gfx_conformance` | the p4diag gfx probe: deterministic scripted canvas (all primitives, blend/Q10, gradient, tile, layer, dither), pixel expectations, two-run determinism, frame-pacing stats and the ghost-free present leg |
+| `s34_shell_display` | the p4diag display + layout probes: display/rotation/native geometry, rect invariants, OSK state, modal + TUI-list states, and panel truth in each worker-served state |
+
+### Deep diagnostics — `tools/p4diag/` (the "eyes")
+
+`python tools/p4diag.py --port COM3 --profile full` runs the board diagnostic
+probes and writes `report.json`, `report.md` and image artifacts under
+`screenshots/diag/<port>-<timestamp>/`. Probes: `panel` (same-state tree vs
+panel framebuffer truth; captures both in one `@echo off` batch with a settle
+delay; masks header/input/OSK from `windows info`; rotation-aware), `display`
+(geometry/rotation/driver), `tui` (draw verbs, DOS palette cell sampling,
+`tui dump /a` runs, and the serial-mirror cell-grid alignment/overlap leg),
+`gfx` (scripted canvas conformance + determinism + ghost-free present),
+`layout` (rect invariants from `ui state`/`windows info`/`header status`,
+modal + TUI-list states), `soak` (theme/modal/idle transitions with panel
+truth), `apps` (launches every shipped `.bat` app — 29 launchables — and
+checks start marker, a real rendered screen diff vs idle, TUI-active state,
+the browser verdict for HTML apps, and a clean exit to a working shell, with
+bounded soft recovery + one hard reset per failed app). Profiles: `quick`
+(panel, display, layout) and `full` (all probes). Every probe returns typed
+`checks[]` and writes artifacts; a check-less probe result is a failure.
+
+- `--self-test` runs 47 board-free canaries (comparators, parsers, rotation,
+  screen-change classifier, recovery state machine).
+- `tools/host_diag_gate.py --check` / `--self-test` (6 checks / 8 canaries)
+  gates the package and CLI board-free; `coverage_gate.py` enforces the
+  component→test registry (4 documented gaps); `tools/setup_board.py`
+  provisions per-board `CONFIG.SYS` (COM3 `jc1060p470c` portrait ROTATE=90,
+  COM6 `m5stack_tab5` landscape ROTATE=90).
+- P4Sync exposes the same probes: `python tools/p4sync --port COM3 diag
+  --action probes|run|report [--probe NAME] [--profile full] [--out DIR]`
+  (bridge command `diag`, typed JSON reply, GUI Diagnostics page).
 
 The framework (`tools/p4test/`): `session.py` (DTR-safe open, marker-synced
 `run()`, panic detection, byte-exact `BMPX`/`SDFX` framing, ANSI+OSC 8 strip
@@ -744,10 +788,9 @@ it automatically.
 2. **Behaviour on hardware** → extend the matching `tools/suites/sNN_*.py`; add
    a focused driver only if it needs a bespoke loop.
 3. **Cross-app behaviour** → the `s14_apps` markers and, if a reference app's
-   transcript changes, re-baseline `tools/appdiff.py --update`. **Open for
-   v1.7.0:** the 21 apps now emit `[M-RICH-*]` lines, so every
-   `tools/appdiff/baseline/*.transcript.txt` golden needs a board rebaseline;
-   do not report hardware transcript parity as green until that is done.
+   transcript changes, re-baseline `tools/appdiff.py --update`. The 21 apps'
+   `[M-RICH-*]` lines were re-baselined on board in v1.7.3: `tools/appdiff.py`
+   reports 20/20 apps with 0 diffs (V3 closed).
 4. **Boot/serial/visual concerns** → `boot_regression.py`,
    `tx_stress_test.py`, or the webcam watchers.
 

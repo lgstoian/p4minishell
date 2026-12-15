@@ -109,6 +109,8 @@ def run_probe(port: Optional[str] = None, name: Optional[str] = None,
         if owns:
             from p4test.device import Device
             dev = Device(port, boot=True)
+            if hasattr(dev, "reboot"):
+                dev.reboot()
         return probes[name](dev, out_dir, opts)
     except PanicError:
         raise
@@ -196,6 +198,8 @@ def run_profile(port: Optional[str] = None, profile: str = "full",
         if owns:
             from p4test.device import Device
             dev = Device(port, boot=True)
+            if hasattr(dev, "reboot"):
+                dev.reboot()
         port_name = (getattr(getattr(dev, "session", None), "port", None)
                      or port_name)
         try:

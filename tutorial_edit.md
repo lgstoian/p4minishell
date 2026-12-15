@@ -5,9 +5,8 @@ SD card. It is modelled on the classic MS-DOS `EDIT` program and adds modern
 extras: undo/redo, a line-number gutter, a current-line highlight, syntax
 highlighting for batch files, and touch support.
 
-> **Current source build (v1.7.0):** board-free release candidate, no hardware
-> sign-off for this version. The editor was last hardware-verified on COM3 in
-> v1.4.3 (ESP-IDF v5.5.6). The editor is one of 13 modal surfaces on the shared runtime (the 12
+> **Current source build (v1.7.3):** verified on both boards (unit 864/0/2;
+> editor and modal surfaces exercised by the on-board suites and `p4diag`). The editor is one of 13 modal surfaces on the shared runtime (the 12
 > ready-made `dialog`, `list`, `ask`, `browse`, `view`, `hexview`, `image`, `form`, `form-ex`,
 > `picker`, `progress` and browser `html` surfaces, plus the editor) and shares the 80x25 transcript region;
 > the TUI cell buffer (`components/tui/`), the `draw` verbs, and the `gfx`

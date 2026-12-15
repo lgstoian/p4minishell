@@ -195,7 +195,7 @@ CONTROL_COMMANDS: Tuple[str, ...] = ("cancel",)
 
 # Host-side expected firmware release. `tools/p4sync_gate.py --parity` asserts
 # this matches `p4minishell_config.h`; a drift is a release-blocking defect.
-HOST_FIRMWARE_VERSION = "v1.7.2"
+HOST_FIRMWARE_VERSION = "v1.7.3"
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _CONFIG_HEADER = os.path.join(_REPO_ROOT, "p4minishell_config.h")

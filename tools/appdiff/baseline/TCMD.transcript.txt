@@ -20,6 +20,6 @@ gfx vga scale: usage: gfx vga scale
 gfx vga: mode=indexed w=N h=N vram_bytes=N palette=N scale=N
 [M-VGA-TCMD-SCENE] frame+fill+pixel+image+present+scale+stats
 [M-VGA-TCMD-DONE]
-┌───────────────── / ─────────────────┐ │>ALARMS │ │ APALARMS │ │>ADVENT.APPINFO │ │ APPS │ │ ADVENT.ASSETS │ │ BOOKS │ │ AGENDA.APPINFO │ │ CERTS │ │ AGENDA.ASSETS │ │ DBS │ │ APPLIB.ASSETS │ │ DICTS │ │ BOUNCE.APPINFO │ │ DOCS │ │ BOUNCE.ASSETS │ │ EMOJI │ │ BROWSER.APPINFO │ │ FONTS │ │ CALC.APPINFO │ │ MEDIA │ │ canvas.ASSETS │ │ NATIVE │ │ CHAT.APPINFO │ │ NOTES │ │ CHAT.ASSETS │ │ PNSAVE │ │ COMPANION.APPINFO │ │ PNSYNC │ │ COMPANION.ASSETS │ │ PKGS │ │ CONTACTS.APPINFO │ └─────────────────────────────────────┘ └─────────────────────────────────────┘ [M-TCMD-R]
+┌───────────────── / ─────────────────┐ │>ALARMS │ │ APALARMS │ │>ADVENT.APPINFO │ │ APPS │ │ ADVENT.ASSETS │ │ CERTS │ │ AGENDA.APPINFO │ │ DBS │ │ BOUNCE.APPINFO │ │ DICTS │ │ BOUNCE.ASSETS │ │ DOCS │ │ BROWSER.APPINFO │ │ EMOJI │ │ CALC.APPINFO │ │ FONTS │ │ CHAT.APPINFO │ │ MEDIA │ │ COMPANION.APPINFO │ │ NATIVE │ │ COMPANION.ASSETS │ │ NOTES │ │ CONTACTS.APPINFO │ │ PNSAVE │ │ CONTROL.APPINFO │ │ PNSYNC │ │ CONTROL.ASSETS │ │ PNTRASHTEST │ │ DIAG.APPINFO │ │ PKGS │ │ DIAG.ASSETS │ └─────────────────────────────────────┘ └─────────────────────────────────────┘ [M-TCMD-R]
 key? q
 [M-TCMD-DONE]

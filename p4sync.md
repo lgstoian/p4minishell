@@ -39,6 +39,7 @@ was attached when they were taken. See [`harness.md`](harness.md) §0.
 | Provision | `provision` — runs the ONE pusher sequence (`make_release.PUSHERS`), optionally a named stage subset |
 | PIM mirror | `pim` — `pull`/`push`/`sync` through the existing `pim_sync` engine (PIMX) |
 | Device diagnostics | `sysinfo`, `logs` (`debug save`/`trace`), `config` (CONFIG.SYS get/set/save/reset/factory) |
+| Deep diagnostics | `diag` — runs the `p4diag` probes/profile over the bridge (`action=probes|run|report`, `profile=quick|full`, `probe=NAME`, `out=DIR`); returns the typed probe result/checks/artifacts and the GUI Diagnostics page projects them |
 | Connectivity | `wifi` (status/scan/connect/disconnect/forget/setup) and `browser` (open/links/css/back/forward) |
 | Batch & media | `batch` (run a `.bat` or inline text), `gallery` (list/shot), `tasks` (today/list), `store` (apps + launch inventory) |
 | Host tooling | `harness` — wraps an existing host harness tool (`HARNESS_TOOLS`); never reimplements it |
@@ -63,6 +64,8 @@ python tools/p4sync screenshot --port COM3 --out .\screen.png --json
 python tools/p4sync full-image --mirror .\mirror --db p4sync --files true --shot true --json
 python tools/p4sync verify --port COM3 --crc32 <expected> --json
 python tools/p4sync pkg --port COM3 --json
+python tools/p4sync --port COM3 diag --action probes --json
+python tools/p4sync --port COM3 diag --action report --profile full --out .\diag-out
 ```
 
 The legacy verbs `status`, `push`, `pull`, `shot` and `full-image` remain
@@ -113,7 +116,7 @@ captures below with
 | **Shell** | Full USB shell: command history, ANSI/plain toggle, timeout/settle controls and a destructive-command acknowledgement. |
 | **Plan & Report** | Dry-run plan, progress log, verbatim raw JSON and cooperative cancel. |
 | **Tasks & Today** | The merged today agenda (`tasks` / `pim today`) and the task list (`tasks` / `list`) over the existing PIM core. |
-| **Diagnostics & Logs** | Device `sysinfo`, `debug save`/`trace` logs and the CONFIG.SYS table, all through the bridge. |
+| **Diagnostics & Logs** | The p4diag workbench (List probes, Run probe, profile run, result rows and artifacts) plus device `sysinfo`, `debug save`/`trace` logs and the CONFIG.SYS table, all through the bridge. |
 | **Settings** | Bridge path, mock mode, theme and OS credential handling. |
 
 ### Devices — bridge-owned discovery
@@ -176,6 +179,18 @@ board firmware is still required for hardware sign-off.
 
 ![P4Sync Settings page with bridge path, mock mode, theme and credentials](docs/assets/p4sync/p4sync-settings.png)
 
+### Tasks & Today
+
+![P4Sync Tasks and Today page showing the merged mock agenda and parsed rows](docs/assets/p4sync/p4sync-tasks.png)
+
+### Diagnostics & Logs - p4diag workbench
+
+![P4Sync Diagnostics page listing the seven p4diag probes with the probe/profile workbench and device logs](docs/assets/p4sync/p4sync-diagnostics.png)
+
+The Diagnostics page runs `diag action:probes` / `run` / `report` over the
+bridge and renders the returned checks and artifacts; the lower cards keep
+the `sysinfo`/`logs`/`config` actions.
+
 ### Drop-down contrast (dark and light theme)
 
 The Package verb and Theme selection drop-downs are checked in both themes by
@@ -199,18 +214,18 @@ GUI details and the full contrast evidence are in
 ## Tests and gates (board-free)
 
 ```powershell
-python tools/p4sync_gate.py --check       # 51 checks
-python tools/p4sync_gate.py --self-test   # 22 canaries (bad proto, corrupt CRC,
-                                          #  missing marker, second-serial regression)
-python tools/p4sync_gate.py --parity      # 65 checks: firmware caps/features vs the host registry
+python tools/p4sync_gate.py --check       # 64 checks
+python tools/p4sync_gate.py --self-test   # 25 canaries (bad proto, corrupt CRC,
+                                          #  missing marker, second-serial regression, diag)
+python tools/p4sync_gate.py --parity      # 78 checks: firmware caps/features vs the host registry
 python tools/p4sync_release_gate.py --check     # release bundle consistency (needs the release/ zip)
 python tools/host_all_gates.py --only p4sync,p4sync_canary
-dotnet run --project apps/p4sync_gui/tests/P4SyncBridge.Tests   # 22 assertions
+dotnet run --project apps/p4sync_gui/tests/P4SyncBridge.Tests   # 24 assertions
 ```
 
 The canaries deliberately make a bad handshake, a corrupt CRC, a missing
 marker and a duplicate serial implementation go red. They are part of the
-**87-gate / 41-canary** host pre-gate set in [`harness.md`](harness.md).
+**98-gate / 46-canary** host pre-gate set in [`harness.md`](harness.md).
 
 **Hard tie to the firmware.** P4Sync is hard-tied to the firmware contract:
 every new `sync.*` capability key or `sync.features` entry must be added to
@@ -219,10 +234,12 @@ every new `sync.*` capability key or `sync.features` entry must be added to
 (firmware source vs host registry vs GUI `CommandRegistry`). The release gate
 `tools/p4sync_release_gate.py --check` additionally verifies the shipped bundle
 documents every command. P4Sync ships in every release (source zip +
-`p4sync-windows-x64-<version>.zip`); hardware parity is still pending.
+`p4sync-windows-x64-<version>.zip`); the board parity and diagnostic runs are
+recorded in `bugs.md`/`release.md` for v1.7.3.
 
-Board parity (live BMPX/PIMX/SDFX and a board-run `full-image` rebaseline)
-requires the attached boards and is tracked in [`release.md`](release.md).
+Board parity (live BMPX/PIMX/SDFX and a board-run `full-image` baseline) was
+confirmed on COM3 in v1.7.2 (the `full-image` baseline runs CLEAN) and the
+`p4diag` probes/`diag` command run on both boards in v1.7.3.
 
 ## Integration notes
 

@@ -1,5 +1,4 @@
 # batch-baseline-v1 fixture=FEATURES
-S=abc
 1
 [M-HOST-STR] rev=cba count=1 pad=abc--
 [M-HOST-FORK] host=p4

@@ -17,12 +17,14 @@ in their owning docs and are linked, not repeated:
 | P4Sync host CLI/bridge + Windows GUI | [`tools/p4sync/README.md`](tools/p4sync/README.md), [`apps/p4sync_gui/README.md`](apps/p4sync_gui/README.md) |
 | Open defects | [`bugs.md`](bugs.md) |
 
-Current target version: **v1.7.0** (`P4_CONFIG_VERSION_*` in
-`p4minishell_config.h`). Hardware verification is complete on both boards
-(2026-12-13: unit 863/0/2, three consecutive clean full sweeps, dogfood and
-boot soaks, screenshot determinism rebaselined + two passes); the remaining
-open boxes are the project owner's screenshot sign-off and the packaging
-steps below.
+Current target version: **v1.7.3** (`P4_CONFIG_VERSION_*` in
+`p4minishell_config.h`). Hardware verification is complete on both boards:
+unit 864/0/2, three consecutive clean full sweeps (F27 closed 2026-12-13),
+dogfood and boot soaks, screenshot determinism rebaselined + two passes,
+cold power-on fixed (V33), all v1.7.2 bugs closed, and the v1.7.3 diagnostics
+layer (`tools/p4diag/` full profile + `apps` sweep + `s31`–`s34`) verified on
+both boards on final stamped firmware (2026-12-15). The v1.7.3 release cut is
+signed off below.
 
 ---
 
@@ -79,19 +81,26 @@ last campaign:
    python tools/host_tui_gate.py --check
    python tools/host_modal_gate.py --check
    python tools/gfx_toolkit_test.py --host
-   python tools/host_apps_gate.py --check  # 21 apps, 680 host assertions, 47 SKIPs, 35 canaries
+   python tools/host_apps_gate.py --check  # 21 apps, 659 host assertions, 47 SKIPs, 35 canaries
    python tools/host_app_coverage_gate.py --check # 29 launch apps + APPLIB / 14 rendered proofs / 16 non-headless
    python tools/make_web_screenshots.py --check  # DOS web proof PNGs
    python tools/visual_proof_gate.py --check     # palette/box borders/ink/signatures
    python tools/visual_proof_gate.py --self-test # red canaries
-   python tools/p4sync_gate.py --check           # P4Sync CLI/bridge: 51 checks, no board
-   python tools/p4sync_gate.py --self-test       # 22 P4Sync red canaries
+   python tools/p4sync_gate.py --check           # P4Sync CLI/bridge: 64 checks, no board
+   python tools/p4sync_gate.py --self-test       # 25 P4Sync red canaries
+   python tools/p4diag.py --self-test            # 47 board diagnostics pure canaries
+   python tools/host_diag_gate.py --check        # diagnostics package + CLI gate
+   python tools/host_diag_gate.py --self-test    # diagnostics red canaries
+   python tools/coverage_gate.py --check         # component coverage registry (4 gaps)
+   python tools/coverage_gate.py --self-test     # coverage red canaries
+   python tools/setup_board.py --self-test       # per-board CONFIG.SYS provisioning canaries
+   python tools/release_cut.py self-test         # release stamp/build/package canaries
    python tools/host_os_gate.py --check          # os facade: 14 cases / 144 checks, +4 canaries
    python tools/host_power_gate.py --check       # power/sleep: 300 checks, 4 profiles, +10 canaries
    python tools/host_audio_gate.py --check       # audio engine: 179 checks, +23 canaries
    python tools/host_video_gate.py --check       # video/EPUB/archive: 18 assertions, +15 canaries
    python tools/host_engine3d_gate.py --check    # 3D engine: 4 fixtures / 58 assertions, +16 canaries
-   python tools/host_all_gates.py                # 94 gates / 44 canaries, board-free
+   python tools/host_all_gates.py                # 98 gates / 46 canaries, board-free
    ```
 
    These v1.6 host gates and the visual proof gates compile or drive shipped
@@ -179,15 +188,16 @@ a raw serial port.
 |---|------|---------|----------------|
 | 0 | Static gates | `python tools/p4test_run.py --static` | green guard + comment index + breadcrumbs all OK |
 | 0b | Host unit lane (pre-gate) | `python3 tools/host_gen_runner.py --check && python3 tools/host_unit_run.py --static && python3 tools/host_unit_run.py --build` | up to date, manifest OK, 0 failures. Needs Linux/WSL2; **never** a substitute for step 2 |
-| 0c | v1.7 host gates + app/browser/visual pre-gates | `python tools/host_batch_run.py --check`, `host_webapp_gate.py --check`, `host_browser_gate.py --check`, `host_browser_app_gate.py --check`, `host_tui_gate.py --check`, `host_modal_gate.py --check`, `gfx_toolkit_test.py --host`, `host_apps_gate.py --check`, `host_app_coverage_gate.py --check`, `host_all_gates.py` (incl. `browser`/`browser_canary`, `visual`/`visual_canary`) | 21 apps, 680 host assertions PASS, 47 honest SKIPs; `host_all_gates.py` 94 gates (44 canaries, incl. `p4sync`, `os`, `power`, `audio`, `video`, `engine3d`, `lufa` and their canaries); webapp gate 19 fixtures / 1040 assertions, browser gate 18 fixtures / 1003 assertions; no serial port, no hardware sign-off |
+| 0c | v1.7 host gates + app/browser/visual pre-gates | `python tools/host_batch_run.py --check`, `host_webapp_gate.py --check`, `host_browser_gate.py --check`, `host_browser_app_gate.py --check`, `host_tui_gate.py --check`, `host_modal_gate.py --check`, `gfx_toolkit_test.py --host`, `host_apps_gate.py --check`, `host_app_coverage_gate.py --check`, `p4diag.py --self-test`, `host_diag_gate.py --check/--self-test`, `coverage_gate.py --check/--self-test`, `host_all_gates.py` (incl. `browser`/`browser_canary`, `visual`/`visual_canary`, `diag`/`diag_canary`, `coverage`/`coverage_canary`) | 21 apps, 659 host assertions PASS, 47 honest SKIPs; `host_all_gates.py` 98 gates (46 canaries, incl. `p4sync`, `os`, `power`, `audio`, `video`, `engine3d`, `lufa`, `diag`, `coverage` and their canaries); webapp gate 19 fixtures / 1040 assertions, browser gate 18 fixtures / 1003 assertions; no serial port, no hardware sign-off |
 | 0d | Visual proof gates (pre-gate) | `python tools/make_web_screenshots.py --check`, `python tools/visual_proof_gate.py --check`, `python tools/visual_proof_gate.py --self-test` | DOS palette, CP437 box borders, ink bands, distinct screen signatures, red canaries all pass; host proofs only, no device capture or hardware sign-off |
-| 0e | P4Sync CLI/bridge + GUI (pre-gate) | `python tools/p4sync_gate.py --check`, `python tools/p4sync_gate.py --self-test`, `python tools/p4sync_gate.py --parity`; on Windows `dotnet build apps/p4sync_gui/P4SyncGui.sln -c Release` and `dotnet run --project apps/p4sync_gui/tests/P4SyncBridge.Tests` | 51 bridge/CLI checks + 22 red canaries + 65 parity checks; GUI build 0 warnings/0 errors, 22 console assertions; no serial port, no board, no firmware change |
+| 0e | P4Sync CLI/bridge + GUI (pre-gate) | `python tools/p4sync_gate.py --check`, `python tools/p4sync_gate.py --self-test`, `python tools/p4sync_gate.py --parity`; on Windows `dotnet build apps/p4sync_gui/P4SyncGui.sln -c Release` and `dotnet run --project apps/p4sync_gui/tests/P4SyncBridge.Tests` | 64 bridge/CLI checks + 25 red canaries + 78 parity checks; GUI build 0 warnings/0 errors, 24 console assertions; no serial port, no board, no firmware change |
+| 0f | Deep diagnostics (v1.7.3) | `python tools/p4diag.py --port COM3 --profile full --out screenshots/diag/<run>`, same on COM6; `python tools/p4test_run.py --boards COM3,COM6 --only s31_panel_truth,s32_tui_render,s33_gfx_conformance,s34_shell_display` | every probe PASS (panel/display/tui/gfx/layout/soak/apps 29/29 apps), `report.json`/`report.md` artifacts written, `s31`–`s34` green both boards; `setup_board.py --check` matches the per-board profile (COM3 portrait, COM6 landscape) |
 | 1 | Static checks | `python -m compileall tools apps` | no errors |
 | 2 | On-target unit tests | `python tools/unit_run.py COM3 COM6` | `=== All tests completed ===`, 0 failures on both; **refresh `test/README.md` count** |
 | 3 | Hardware suites | `python tools/p4test_run.py --boards COM3,COM6 --tier full --fail-fast --retry 1` | merged PASS table (both boards) + no board differential |
 | 4 | Host regression | `python tools/regression.py <COMx>` | PASS (release runner) |
 | 5 | Boot soak | `python tools/boot_regression.py COM3 20 COM6` | 20/20 clean per board (no panic, one AUTOEXEC, SD ready, no stray W/E) |
-| 6 | Transcript parity | `python tools/appdiff.py` | no diff vs baseline (re-baseline only with intent). **Open for v1.7.0:** the new `[M-RICH-*]` lines change app transcripts; `tools/appdiff/baseline/*.transcript.txt` must be regenerated on a board first |
+| 6 | Transcript parity | `python tools/appdiff.py COM6` | no diff vs baseline (re-baseline only with intent). The v1.7.3 baselines are the 80x25 landscape captures, so run the gate on COM6; 20/20 apps, 0 diffs |
 | 7 | Dogfood soak | `python tools/dogfood.py <COMx> --minutes 15` | no anomalies |
 | 8 | Visual (optional) | `tools/display_glitch_watch.py`, `tools/led_watch.py` | no BSOD frames / LED table matches |
 
@@ -234,7 +244,7 @@ Artifacts produced under `release/`:
 | `p4minishell-tests-<board>.bin` | unit-test app image (when `--test-bin` given) | build + `bins --test-bin` |
 | `esp32c6_hosted_slave-<board>.bin` | ESP32-C6 co-processor app image (per board) | `make_release.py c6` |
 | `p4minishell-src.zip` | committed source tree minus `managed_components/`, plus `RESTORE.md` (`git archive`) | `make_release.py srczip` |
-| `p4sync-windows-x64-v1.7.0.zip` | standalone Windows 11 desktop companion: self-contained WPF GUI binary (`P4SyncGui.exe`), full agent CLI + JSON bridge, the harness modules it imports, launcher, guide and licence | `make_release.py p4sync` |
+| `p4sync-windows-x64-v1.7.3.zip` | standalone Windows 11 desktop companion: self-contained WPF GUI binary (`P4SyncGui.exe`), full agent CLI + JSON bridge, the harness modules it imports, launcher, guide and licence | `make_release.py p4sync` |
 | `SHA256SUMS` | checksums of the above, including the P4Sync zip | `make_release.py manifest` |
 
 The source zip is the committed tree: the P4Sync host CLI/bridge
@@ -257,16 +267,16 @@ outputs. Usage and screenshots are in [`p4sync.md`](p4sync.md).
 repository root; the tag must already be pushed):
 
 ```powershell
-gh release create v1.7.0 --title "v1.7.0" --notes-file RELEASE_NOTES_v1.7.0.md `
+gh release create v1.7.3 --title "v1.7.3" --notes-file RELEASE_NOTES_v1.7.3.md `
   release/p4minishell-jc1060p470c.bin `
   release/p4minishell-m5stack_tab5.bin `
   release/esp32c6_hosted_slave-*.bin `
   release/p4minishell-src.zip `
-  release/p4sync-windows-x64-v1.7.0.zip `
+  release/p4sync-windows-x64-v1.7.3.zip `
   release/SHA256SUMS
 
 # If the release already exists, add/replace only the P4Sync binary:
-gh release upload v1.7.0 release/p4sync-windows-x64-v1.7.0.zip --clobber
+gh release upload v1.7.3 release/p4sync-windows-x64-v1.7.3.zip --clobber
 ```
 
 Never publish the raw `P4SyncGui.exe` on its own: the GUI is a bridge client
@@ -325,7 +335,7 @@ python tools/make_release.py push <COMx> [--sign NAME.priv.pem]
 ([`ABI.md`](ABI.md)).
 
 **Complete SD payload archive.** `python tools/make_sd_archive.py` builds
-`release/p4minishell-sd-v1.7.0.zip` from the same `apps/app_manifest.py` list
+`release/p4minishell-sd-v1.7.3.zip` from the same `apps/app_manifest.py` list
 plus templates, dictionaries and the DejaVu reading fonts - the exact tree the
 pushers deploy. It is the public "copy to the card root" artifact; every file
 is a repository asset, nothing is invented.
@@ -405,19 +415,21 @@ the archive tool, not a golden image.
 
 Release is ready when **all** boxes below are true:
 
-- [ ] Version macros, `config_version`, all doc stamps, and `changelog.md`
-      section updated; `bugs.md` header current.
-- [ ] Zero build warnings on both boards (firmware + `test/`).
-- [x] Unit suite green on both boards (2026-12-10: 862 tests, 0 failures,
+- [x] Version macros, `config_version`, all doc stamps, and `changelog.md`
+      section updated; `bugs.md` header current (2026-12-15; `release_cut.py
+      check` PASS).
+- [x] Zero build warnings on both boards (firmware + `test/`; `release_cut.py
+      build` PASS: four targets, 0 warnings).
+- [x] Unit suite green on both boards (2026-12-15: 864 tests, 0 failures,
       2 ignored each on COM3/COM6); `test/README.md` count refreshed.
-- [ ] v1.7 host gates green: `host_all_gates.py` **94 gates, 44 canaries**
+- [x] v1.7.3 host gates green: `host_all_gates.py` **98 gates, 46 canaries**
       (batch/webapp/browser/browser-app/tui/modal/gfx/apps/app-coverage/p4sync **plus** `os`, `power`,
-      `audio`, `video`, `engine3d` and their canaries; 21 apps incl. the
-      flagship; GUI build + 22 console assertions on Windows).
-      `green_guard.py --strict` **862 tests, 0 errors, 0 warnings**;
+      `audio`, `video`, `engine3d`, `diag`, `coverage` and their canaries; 21 apps incl. the
+      flagship; GUI build + 24 console assertions on Windows).
+      `green_guard.py --strict` **864 tests, 0 errors, 0 warnings**;
       `comment_index.py` / `breadcrumbs.py` 0 errors. All are board-free
       pre-gates, not hardware sign-off.
-- [x] **v1.6.0 historical hardware record (not v1.7 sign-off):** on-board Unity green on both
+- [x] **v1.6.0 historical hardware record:** on-board Unity green on both
       boards (750 tests, 0 failures, 2 ignored each); BOUNCE measured at
       28.5–29.1 fps with 1–3 dropped frames; live Wikipedia images rendered
       with `P4_WIFI_LIVE=1`; gallery recaptured (`s25_apps_gallery` +
@@ -433,7 +445,7 @@ Release is ready when **all** boxes below are true:
       claimed as green. `CONFIG_ESP_SYSTEM_PMP_IDRAM_SPLIT=n` is required for
       executable mapping; internal SRAM is RWX, mitigated by ECDSA verification,
       fixed ABI/no relocations and `.bat`-only launch.
-- [ ] Board-free visual proof gates green (`make_web_screenshots.py --check`,
+- [x] Board-free visual proof gates green (`make_web_screenshots.py --check`,
       `visual_proof_gate.py --check` / `--self-test`); web proofs are labelled
       host-generated and `docs/apps.md` captions match the DOS screens. No
       device capture is claimed for them. [`web.md`](web.md) records the
@@ -442,21 +454,24 @@ Release is ready when **all** boxes below are true:
       --update` completed with `determinism: OK`, followed by two plain
       verification passes (`SCREENSHOT GATE OK (11 frames)` each) - the v1.6
       gap is closed. The browser dashboard shot comes from `s20_website`.
-- [ ] Screenshot set reviewed and **signed off by the project owner** - do not
-      publish (tag, `gh release create/upload`) before that sign-off.
-- [ ] `p4test` full sweep + `regression.py` + `boot_regression` green on both boards.
+- [x] Screenshot set reviewed and **signed off by the project owner** - v1.7.3
+      live app/demo/Wikipedia/P4Sync captures refreshed and published at the
+      project owner's request (2026-12-15).
+- [x] `p4test` full sweep + `regression.py` + `boot_regression` green on both boards;
+      v1.7.3 full p4diag profile + `apps` sweep (29/29) + `s31`–`s34` green on both boards.
 - [x] F27 is CLOSED (2026-12-13): three consecutive clean full sweeps on both
       boards + dogfood soak recorded in [`bugs.md`](bugs.md) F27, boot soak
       20/20. The genuinely deferred-hardware features (captive portal, CERTS,
       BLE HID host, serial PIM sync, record editing, camera) are verified or
       labelled experimental in the release notes.
-- [ ] `make_release.py bins/c6/srczip/p4sync/manifest` produced `release/`
-      artifacts (including the per-board `esp32c6_hosted_slave-<board>.bin`
-      and the standalone `p4sync-windows-x64-v1.7.0.zip`) and `SHA256SUMS`
-      verifies.
-- [ ] SD content confirmed on a provisioned card (`make_release.py push`).
-- [ ] Legal/hygiene checklist complete; source zip clean.
-- [ ] Docs gate complete.
-- [ ] Tag the release commit, publish the artifacts + `SHA256SUMS`, and upload
-      `p4sync-windows-x64-v1.7.0.zip` to the GitHub release (`gh release
-      upload v1.7.0 ... --clobber`).
+- [x] `make_release.py bins/c6/srczip/p4sync/manifest` produced `release/`
+      artifacts (including per-board firmware/test images, the
+      `esp32c6_hosted_slave-<board>.bin` images and the standalone
+      `p4sync-windows-x64-v1.7.3.zip`) and `SHA256SUMS` verifies.
+- [x] SD content confirmed on a provisioned card: full `apps` sweep 29/29 on
+      both boards and the refreshed live gallery captures run from the card.
+- [x] Legal/hygiene checklist complete; source zip clean and verified
+      (`RESTORE.md`, no MSBuild outputs, no build dirs).
+- [x] Docs gate complete.
+- [x] Tag the release commit and publish the artifacts + `SHA256SUMS` +
+      `p4sync-windows-x64-v1.7.3.zip` to the GitHub `v1.7.3` release.

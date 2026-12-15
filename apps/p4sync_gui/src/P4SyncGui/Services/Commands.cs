@@ -36,7 +36,12 @@ public sealed class AsyncRelayCommand : ICommand
     public async void Execute(object? parameter)
     {
         try { await _execute(parameter); }
-        catch { /* AppState.RunAsync logs and swallows bridge failures */ }
+        catch (Exception ex)
+        {
+            // AppState.RunAsync logs bridge failures; an unexpected exception in a
+            // page handler must still leave a trace instead of hanging silently.
+            Console.Error.WriteLine("[command] " + ex);
+        }
     }
 
     public event EventHandler? CanExecuteChanged;

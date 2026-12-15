@@ -12,7 +12,7 @@ any surface is a red gate).
 
 | Surface | Command |
 |---------|---------|
-| Gated app set + markers | `python tools/host_apps_gate.py --check` (21 apps, 680 host assertions, 47 honest SKIPs, 35 canaries) |
+| Gated app set + markers | `python tools/host_apps_gate.py --check` (21 apps, 659 host assertions, 47 honest SKIPs, 35 canaries) |
 | Coverage wiring | `python tools/host_app_coverage_gate.py --check` / `--self-test` (29 launch apps + APPLIB, 12 canaries) |
 | Screenshot proofs | `python tools/make_app_screenshots.py --check` / `--self-test` (14 rendered proofs) |
 | App transcript parity | `python tools/appdiff.py --list` (20 launch apps; rebaseline on a board) |
@@ -22,7 +22,7 @@ any surface is a red gate).
 | Capture | Origin |
 |---------|--------|
 | `docs/assets/apps-proof/<APP>.png` | **Host-generated proof** rendered from the real 80x25 cell grid by `tools/make_app_screenshots.py` (14 headless DOS dashboards); not a device capture |
-| `docs/assets/apps/<APP>.png` | Older capture from an earlier campaign (the legacy set; `gfxtool.png` is a host-generated proof, `snake.png` an older device capture); hardware recapture is pending |
+| `docs/assets/apps/<APP>.png` | **Live device captures (v1.7.3)** from the `p4diag apps` sweep on COM3 (24 visual launch apps incl. the 8 COMPANION/PIM modules, 600x1024 portrait). `gfxtool.png` is the proof-owned host-generated graphic proof; `web.png` is the latest live Wikipedia capture from `tools/publish_proof.py` |
 | `docs/assets/web/*.png` | **Host-generated DOS-presentation proofs** of functional HTML/CSS/JS pages through the real engine (`tools/make_web_screenshots.py`); not device captures |
 | `docs/assets/web/wiki_esp32.png` | **Host-generated first-screen proof** of the saved ESP32 Wikipedia fixture through the real DOM/CSS/sampler |
 | `docs/assets/proof/*.png` | Live device captures staged by `s21_wikipedia` |
@@ -51,6 +51,180 @@ went. The COMPANION and PIM entries are still launch apps (each carries its own
 | `CONTACTS`, `TASKS`, `TODAY`, `AGENDA` | `PIM` hub modules |
 | `MOODSVC`, `SVC`, `MEMLOG` | service payloads (deployed, no APPINFO → not launch apps) |
 
+## Live device captures (v1.7.3)
+
+These 24 images are real device captures from the v1.7.3 full `p4diag`
+apps sweep on COM3 (JC1060P470C, 600x1024 portrait with the per-board
+`CONFIG.SYS` orientation) and were published through
+`tools/publish_gallery.py` after passing `tools/gallery_audit.py`. They
+cover the 16 visual reference apps plus the 8 visual COMPANION/PIM launch
+modules; the one-shot transcript emitters (`PKGTEST`, `UITEST`, `WRITER`,
+`AGENDA`) have no full-screen page and are verified by markers instead.
+`GFXTOOL` keeps its proof-owned host graphic proof in `assets/apps/gfxtool.png`
+and its demos are captured under "GFXTOOL demo captures" below.
+
+### Text Adventure - `ADVENT`
+
+![Text Adventure](assets/apps/advent.png)
+
+A tiny pure-batch text adventure: rooms, inventory, score, save/load on the app drive
+
+### Browser - `BROWSER`
+
+![Browser](assets/apps/browser.png)
+
+Opens a page in the browser modal app (address bar, links, history, tabs)
+
+### Pocket Calculator - `CALC`
+
+![Pocket Calculator](assets/apps/calc.png)
+
+FX-870P style modal keypad over the one calc evaluator, with history
+
+### Chat - `CHAT`
+
+![Chat](assets/apps/chat.png)
+
+Board-to-board chat over the local link (SoftAP + HTTP)
+
+### P4 Companion - `COMPANION`
+
+![P4 Companion](assets/apps/companion.png)
+
+A pure-batch system helper: dashboard, files, network, games, settings
+
+### Contacts - `CONTACTS`
+
+![Contacts](assets/apps/contacts.png)
+
+Address book on the one PIM db store
+
+### P4 Diagnostics - `DIAG`
+
+![P4 Diagnostics](assets/apps/diag.png)
+
+System health, capability and frame-rate diagnostics console; mem shows internal heap + PSRAM
+
+### Elite Trader - `ELITE`
+
+![Elite Trader](assets/apps/elite.png)
+
+Turn-based space trading: markets, travel, pirates, saves on the app drive
+
+### File Tools - `FILES`
+
+![File Tools](assets/apps/files.png)
+
+Browse, view, search, trash, clipboard and note pad on %APPDRIVE%
+
+### Fun / Demos - `FUN`
+
+![Fun / Demos](assets/apps/fun.png)
+
+Melody, RGB effects, number guessing, calc, Snake and Elite Trader
+
+### Mood Dashboard - `MOOD`
+
+![Mood Dashboard](assets/apps/mood.png)
+
+Live board mood from free heap: RGB/audio bands plus mem (heap + PSRAM) and sysinfo snapshots
+
+### Network Tools - `NET`
+
+![Network Tools](assets/apps/net.png)
+
+Wi-Fi status, connect, ping, DNS, fetch and the MQTT messaging view
+
+### Zettelkasten Notes - `NOTES`
+
+![Zettelkasten Notes](assets/apps/notes.png)
+
+Linked notes on the db record store: categories, search, export/import (db store is SD-only)
+
+### Pictures - `PICS`
+
+![Pictures](assets/apps/pics.png)
+
+BMP image viewer, TUI draw, and gfx canvas blit on the app drive (needs PHOTO.BMP)
+
+### PIM Hub - `PIM`
+
+![PIM Hub](assets/apps/pim.png)
+
+Hub for Contacts, Tasks, Agenda/Today and the agenda job on the one PIM db store
+
+### Preferences - `SET`
+
+![Preferences](assets/apps/set.png)
+
+Brightness, volume, rotate, theme, fonts, input and security (CONFIG.SYS)
+
+### MicroSheet Spreadsheet - `SHEET`
+
+![MicroSheet Spreadsheet](assets/apps/sheet.png)
+
+Interactive csv grid with A1/R1C1 =formulas, arrow navigation, edit and save
+
+### DOS Showcase - `SHOWCASE`
+
+![DOS Showcase](assets/apps/showcase.png)
+
+One 80x25 CP437 dashboard tiling batch, TUI, modal, webapp and gfx proofs
+
+### Snake - `SNAKE`
+
+![Snake](assets/apps/snake.png)
+
+TUI snake: fixed body slots, timeout steering, one flush per frame
+
+### Live System - `SYS`
+
+![Live System](assets/apps/sys.png)
+
+Live dashboard: memory (heap + PSRAM), tasks, services, packages
+
+### Task Manager - `TASKMGR`
+
+![Task Manager](assets/apps/taskmgr.png)
+
+Batch task manager: pool jobs, priorities, services, events; pool view reports mem incl. PSRAM
+
+### Tasks - `TASKS`
+
+![Tasks](assets/apps/tasks.png)
+
+To-do list feeding the agenda TODAY view on the one PIM db store
+
+### Commander - `TCMD`
+
+![Commander](assets/apps/tcmd.png)
+
+Dual-pane file commander: browse selectors plus copy/move/delete/mkdir/rename/view/edit on the app drive
+
+### Agenda / Today - `TODAY`
+
+![Agenda / Today](assets/apps/today.png)
+
+One DOS panel merging alarms, calendar, tasks and notes
+
+## GFXTOOL demo captures (live device captures)
+
+The three migrated GFXTOOL workbench demos were captured on the device
+(M5Stack Tab5, 1280x720 landscape) by `python tools/capture_demos.py COM6`
+using the same verb sequences as the `apps/gfxdemo/GFXTOOL.BAT` legs.
+They show the rotated-display ghosting fix (V34) and the bounce leg fix (V36).
+
+### Bounce / Paddle
+
+![GFXTOOL bounce demo on the gfx canvas](assets/demos/gfxtool-bounce.png)
+
+### Plot (sin / cos + scatter)
+
+![GFXTOOL plot demo with sin, cos and scatter points](assets/demos/gfxtool-plot.png)
+
+### Rich gfx (gradient sky, smooth sprite, dither, Q10 alpha, image)
+
+![GFXTOOL rich gfx demo with a gradient sky, sprites and photo image](assets/demos/gfxtool-rich.png)
 ## Rendered headless dashboards (host proofs)
 
 ### Adventure — `ADVENT`
@@ -184,9 +358,11 @@ DOS contract.
 | `TASKS` | `[M-RICH-TASKS]` | `TASKS-DB` (amber, 2 panels) | PIM module; modal `list`/`form` to-do list, no committed headless cell-grid fixture |
 | `TODAY` | `[M-RICH-TODAY]` | `AGENDA-TODAY` (ice, 2 panels) | PIM module; modal `list` over the `pim today` panel, no committed headless cell-grid fixture |
 
-`GFXTOOL`/`SNAKE` also have older captures under `docs/assets/apps/`
-(`gfxtool.png` is a host-generated proof; `snake.png` is an older device
-capture).
+`GFXTOOL` keeps the proof-owned host graphic proof under
+`docs/assets/apps/gfxtool.png` (verified by `tools/make_gfx_proof.py --check`);
+`SNAKE`, `BROWSER` and the other visual apps use the v1.7.3 live device
+captures above. The latest live Wikipedia capture is
+`docs/assets/apps/web.png` / `docs/assets/proof/wikipedia_live.png`.
 
 ## Coverage guarantee
 

@@ -94,6 +94,7 @@ extern void test_find_unquoted_pipe(void);
 extern void test_redirect_target_kind(void);
 extern void test_redirect_parse_missing_target(void);
 extern void test_redirect_parse_handle_prefix(void);
+extern void test_guard_command_detection(void);
 
 extern void test_storage_format_size(void);
 extern void test_storage_wildcard_match(void);
@@ -1045,6 +1046,7 @@ void app_main(void)
     RUN_TEST(test_redirect_target_kind);
     RUN_TEST(test_redirect_parse_missing_target);
     RUN_TEST(test_redirect_parse_handle_prefix);
+    RUN_TEST(test_guard_command_detection);
     UNITY_END();
 
     /* Storage formatting and matching tests */

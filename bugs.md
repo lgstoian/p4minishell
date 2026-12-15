@@ -1,4 +1,4 @@
-# P4MiniShell - Bug Log (v1.7.0)
+# P4MiniShell - Bug Log (v1.7.3)
 
 This file is the working log for bug hunting and hardware stress testing. It
 was reset for the v1.2.0 campaign (the two-board release) and carried into
@@ -7,7 +7,7 @@ v1.3.0, so it reflects what is **still open**.
 Fixed entries are removed at each reset (their history lives in
 [`changelog.md`](changelog.md) and git).
 
-- **Firmware:** v1.7.2 (ESP-IDF v5.5.6)
+- **Firmware:** v1.7.3 (ESP-IDF v5.5.6)
 - **Boards under test (in parallel):**
   - `jc1060p470c` — ESP32-P4 Function EV Board (COM3), ESP32-C6 co-processor,
     JD9165 1024x600, GT911 touch, SD card present.
@@ -333,11 +333,12 @@ title, red event status, cyan table header).
 ---
 
 
-## Open findings (v1.7.0 campaign)
+## Findings (v1.7.x campaign - all closed as of v1.7.3)
 
-The v1.6.0 hardware record closed its four blockers but left two verification
-gaps that are still open, plus the board-only items below. v1.7.0 is a
-**board-free release candidate**: none of these can be closed on this host.
+The v1.6.0 hardware record closed its four blockers; the v1.7.0-v1.7.3 campaigns
+closed the remaining verification gaps and the v1.7.3 diagnostics/renderer
+findings. Every row below is in a closed state; the v1.7.3 rows (V34-V37) and
+the audit 2.4 burn-down are recorded before the V12 addendum.
 
 | ID | Finding | Status |
 |----|---------|--------|
@@ -367,6 +368,13 @@ gaps that are still open, plus the board-only items below. v1.7.0 is a
 | V22 | Chat was one-way by construction: the peer board never ran a chat service (`chat send`/`poll` always `ESP_ERR_INVALID_STATE`) and the host could not learn the peer's IP, so it could not reply either | FIXED - bidirectional chat verified on hardware (9/9 checks) |
 | V24 | COM3 does not boot on USB plug-in | RESOLVED via V33 - the "hold" was the GDB-stub console flood; cold power-on boots normally after the fix (verified 2026-12-14). Host-side auto-boot (`ensure_booted`) also landed |
 | V33 | COM3 black panel after the plug-in boot | FIXED 2026-12-14 (shipped in v1.7.1) - the runtime GDB stub config turned cold power-on into the console flood; verified by a cold power-on |
+| V34 | GFX ghosting / panel streaks: `gfx show` smear under the new board rotations (the bounce ghosting and leftover trails) | FIXED 2026-12-14 (v1.7.3) - direct VSYNC partial-present staging now refuses rotated displays and falls back to LVGL's rotated flush; verified by the panel ghost test + `gfx` probe ghost leg on COM3/COM6 |
+| V35 | TUI/HTML Latin-1 rendering: `café` rendered as tofu in the TUI cell grid and `caf?`/`caf&eacute;` in `tui dump` | FIXED 2026-12-14 (v1.7.3) - TUI cell fonts now cover ISO-8859-1 letters/punctuation/geometric shapes; DOM decodes ISO-8859-1 named entities and passes Latin-1 letters through `dom_presentation` |
+| V36 | GFXTOOL bounce demo broken: paddle never moved with no key, ball lost forever, `LIVES -27` | FIXED 2026-12-14 (v1.7.3) - auto-play paddle, respawn after a miss, scoreboard reset after 3 misses |
+| V37 | Audit 2026-12 §2.4 UI/gfx/display items (26) | FIXED v1.7.3 - 23 fixed with tests, 3 already fixed earlier; see the burn-down section below |
+| V38 | Guarded redirection: `if 1 LSS 0 echo x > file` truncated/created `file` even when the condition was false (cold-seed SHEET failed on COM6) | FIXED 2026-12-14 (v1.7.3) - guard lines (`if`/`for`/`while`) defer `>`/`>>`/`<` to the body; verified on COM3/COM6 |
+| V39 | Stray `->` echo text in WRITER/SHOWCASE was parsed as redirection, leaking junk files into the SD root and `redirection: failed` errors | FIXED 2026-12-14 (v1.7.3) - carets escape the arrows; verified on COM3/COM6 |
+| V40 | P4Sync GUI: Tasks & Today and Diagnostics pages rendered the ViewModel type name (no DataTemplate, no code-behind, CodeBox style on a TextBlock) and `diag` hung in the persistent bridge (numpy import deadlock while stdin reader blocked) | FIXED 2026-12-15 (v1.7.3) - templates/code-behind, style fix, preload p4diag before reader thread, gate checks/canary; GUI recaptured |
 | V25 | The browser app's confirm-close deadlocked the input task: `modal_runtime_signal` re-took the NON-recursive dispatch mutex from inside `handle_serial_line`/`handle_usb_key` - the board answered nothing until a hard reset | FIXED - the app signals the session event group directly (the `surf_request_close` pattern), both boards verified |
 | V26 | Saving a large wrap-ON document while the chunked rebuild pass was still running panicked: `assert failed: stbtt_FindGlyphIndex stb_truetype_htcw.h:1780` inside the pass (COM6 tiny_ttf font, 2/2 repro) | FIXED - worker SD access (save/save-as/reload/open/spell/autosave) is held while a pass runs and raised at the pass's settle points; 3/3 no-panic on COM6 |
 | V27 | `camera init` on Tab5 panicked - stack protection fault in `isp_task` (the prebuilt esp_video 1.1.2 hard-codes a 4 KB ISP task stack; no Kconfig knob) | FIXED - 8 KB via the managed-component patch pattern; init completes. `camera snap` now fails honestly (vendor AWB CCM out of range) - camera stays experimental |
@@ -778,6 +786,155 @@ check needs `P4_WIFI_LIVE=1` and a live network.
 - **Owner's decision (2026-12-14):** the panel repair ships in **v1.7.1**;
   v1.7.0 is wrapped without it.
 
+### V34. GFX ghosting / panel streaks under rotation - **FIXED (2026-12-14, v1.7.3)**
+
+- **Severity:** HIGH (visual corruption across the whole panel whenever a `gfx`
+  canvas is presented on a rotated display - the bounce demo ghosting/trails).
+- **Symptom:** after `gfx show` the panel showed a full-height band of
+  red/black streaks and leftover trails outside the canvas; `LIVES -27` in the
+  bounce leg accompanied the visual breakage (V36). Reproduced with a synthetic
+  two-frame test: rect A presented, then cleared and rect B presented - the
+  `/panel` framebuffer showed garbage stripes.
+- **Root cause:** `gfx_present_attach()` (`components/command/gfx_commands.c`)
+  located the native DSI framebuffer but sized the VSYNC-staged partial
+  present from `lv_display_get_horizontal/vertical_resolution()`, which under
+  display rotation 90 reports the LOGICAL resolution (600x1024 on COM3,
+  1280x720 on COM6). The ISR then copied staged rows with a logical stride into
+  the native 1024x600 / 720x1280 framebuffer at logical coordinates.
+- **Fix:** the direct staging path is refused when
+  `lv_display_get_rotation(disp) != LV_DISPLAY_ROTATION_0`; rotated displays
+  fall back to LVGL's own rotated invalidation/flush path. (The batches now
+  run at 0; both boards are at 90.)
+- **Verification:** synthetic ghost test: exactly 1600 red pixels (40x40 block)
+  at the moved position and clean background; `gfx` probe `present` ghost leg
+  (panel truth after a moved block) passes on COM3/COM6.
+- **Gate:** `probe_gfx` ghost-free present leg + `s33_gfx_conformance`.
+
+### V35. TUI/HTML Latin-1 rendering - **FIXED (2026-12-14, v1.7.3)**
+
+- **Severity:** MEDIUM (accented text and typographic glyphs rendered as tofu
+  boxes in the TUI grid / `?` in `tui dump`, and named HTML entities such as
+  `&eacute;` were shown literally by the browser).
+- **Symptom:** the p4diag `tui` probe rendered `café` as `caf□`, `tui dump /a`
+  returned `UTF8 caf? ok`, and a page containing `caf&eacute;` dumped as
+  `UTF8 caf&eacute; ok`.
+- **Root cause (three linked gaps):**
+  1. `tools/gen_tui_font.py` RANGES covered only ASCII 0x20-0x7F, box drawing
+     0x2500-0x257F and symbols 0x2600-0x26FF; the generated `tui_fonts.c` had
+     no Latin-1/punctuation/geometric glyphs.
+  2. `components/markdown/html_read.c` `HTML_ENTITIES` lacked the ISO-8859-1
+     named entities (`eacute`, `ntilde`, `uuml`, ...).
+  3. `dom_render.c` `dom_presentation()` mapped anything outside the old font
+     ranges to `?`.
+- **Fix:** extended `gen_tui_font.py` RANGES to add Latin-1 0xA0-0xFF,
+  punctuation 0x2000-0x206F, geometric shapes 0x25A0-0x25FF and regenerated
+  `components/tui/tui_fonts.c`; added the ISO-8859-1 named entity table (with
+  a `test_html.c` assertion for `&eacute;`, `&ntilde;` and the semicolon
+  requirement); widened `dom_presentation()` pass-through for Latin-1 letters
+  and geometric shapes while keeping the existing ASCII stand-ins for the
+  typographic punctuation entries.
+- **Verification:** `tui` probe 30/30 on COM3 and COM6 (TUI dump shows real
+  `café`, glyph cell has ink, DOM page dump preserves UTF-8); `tui` tree
+  screenshot shows `café`.
+
+### V36. GFXTOOL bounce demo broken - **FIXED (2026-12-14, v1.7.3)**
+
+- **Severity:** MEDIUM (the shipped bounce demo never played properly).
+- **Symptom:** with no key pressed the paddle never moved; the ball fell past
+  y=160 on the first descent, was never respawned, and `b_lives` counted down
+  to `-27` (`SCORE 30 LIVES -27`); the canvas then showed almost nothing.
+- **Root cause:** `:demo_bounce` in `apps/gfxdemo/GFXTOOL.BAT` had no
+  auto-play paddle motion, no miss respawn and no game-over/reset branch.
+- **Fix:** `:b_none` now tracks the ball with the paddle (clamped 24..216);
+  `:b_miss` respawns the ball at the centre moving up, and `:b_gameover` resets
+  lives/score and serves again after 3 misses (`[M-GFXTOOL-DEMO-BOUNCE-UI]`).
+- **Verification:** bounce run on COM3: 96 frame markers, one hit, lives stay 3
+  (no negative), clean quit `[M-GFXTOOL-DONE]`.
+
+### V37. Audit 2026-12 section 2.4 UI/gfx/display burn-down (26 items) - **FIXED (v1.7.3)**
+
+All 26 items in `docs/AUDIT_2026-12.md` section 2.4 were triaged against the
+current tree and closed (23 fixed, 3 already fixed in the earlier audit wave):
+`tui_pane.c` failed-split rollback; HUD flash expiry repaint + erased cells;
+double flush in `tui_new_app_session`; table cursor/selection without header;
+UTF-8-safe address/status bars; bounded page-shot address restore; modal
+per-mode statusline storage/render and `/t:0` wait-forever; modal mutex never
+held across surface callbacks (self-deadlock/ABBA fixed); VGA surface leak on
+editor-mode failure; transcript row-eviction/remeasure/padding fixes; header
+memory-percentage 64-bit, unknown-RSSI tone, notification `#` escaping,
+`+100%` panel width, dropped dead async payload allocations; public
+`lvgl_port_get_touch_handle()` accessor; keyboard height read under the port
+lock; gfx tilemap sheet-atlas width; `gfx_layer_present` zero-init; gfx3d
+view-space light shading (its front-face normal now opposes the cull
+winding so a camera-side world light brightens the visible face; the on-board
+test_engine3d_depth_order case caught the unflipped normal and passes at
+864/0/2). Each fix has a Unity test where host/on-target testable; the LVGL-render-only ones are listed for board spot checks and are
+covered by the new `s31`-`s34` diagnostics. Commits in the v1.7.3 range
+(`89448e95`..`dca974e4`).
+
+### V38. Guarded redirection truncated the target on a false condition - **FIXED (2026-12-14, v1.7.3)**
+
+- **Severity:** HIGH (data loss: `if <false> echo ... > file` emptied an existing
+  file and re-created it as 0 bytes; also broke cold-seed of SHEET).
+- **Symptom:** on COM6 with a 0-byte SHEET.CSV, `launch SHEET`
+  seeded DEMO.CSV, then left SHEET.CSV at 0 bytes and opened the "Cannot
+  open sd:/SHEET.CSV." dialog. A minimal batch proved
+  `if 1 LSS 0 echo SHOULD_NOT_WRITE > NOFILE.TXT` created NOFILE.TXT (empty);
+  on COM3 it was hidden because SHEET.CSV already held data and jumped over
+  the seeding block.
+- **Root cause:** `shell_execute_command_segment()` parsed and applied the
+  stdout redirection of the whole line before dispatch, so an outer
+  `> file` was captured and written (empty) even when `shell_command_if`
+  did not run its guarded body. The same affected `for`/`while` bodies.
+- **Fix:** `shell_command_is_guard()` (`components/shell/shell_core.c`) is
+  shared by the chain splitter and the command pipeline; a guard line keeps
+  its redirection in the body, which re-enters the pipeline via
+  `batch_run_nested()` only when the condition/iteration runs. Added
+  `test_guard_command_detection` (`test_shell_pipeline.c`, registered in
+  `test_main.c`).
+- **Verification:** on COM6 a cold SHEET launch (`del SHEET.CSV`) seeds from
+  DEMO.CSV and enters the TUI grid (`tui=active`), the false `if` leaves no
+  file while the true `if` writes `WROTE_OK`; unit suite 864 tests / 0
+  failures / 2 ignored on both boards.
+
+### V39. Unescaped `->` in app echoes parsed as redirection - **FIXED (2026-12-14, v1.7.3)**
+
+- **Severity:** MEDIUM (demo output errors plus junk files in the SD root:
+  `open the file and press Preview (Ctrl+P)`, `c2f=...`, `edit NOTES.TXT ...`).
+- **Symptom:** `launch WRITER` printed four `redirection: failed to write ...`
+  errors and ended "one or more steps failed"; SHOWCASE left a `c2f=...` file.
+- **Root cause:** the batch echo lines contained a bare `->`; the `>` was
+  parsed as stdout redirection to the rest of the message.
+- **Fix:** caret-escape the arrows (`^>`) in `apps/writer/WRITER.BAT` (5
+  lines) and `apps/showcase/SHOWCASE.BAT` (1 line).
+- **Verification:** WRITER on board ends "all steps passed" with no
+  redirection errors; the WRITER appdiff transcript baseline is refreshed.
+
+### V40. P4Sync GUI page wiring + persistent bridge diag deadlock - **FIXED (2026-12-15, v1.7.3)**
+
+- **Severity:** HIGH (two GUI pages unusable; the Diagnostics workbench never answered in
+  the long-lived bridge).
+- **Symptom:** `P4SyncGui --mock --page diagnostics` showed `P4SyncGui.ViewModels.DiagnosticsViewModel`
+  and Tasks showed `TasksViewModel`; after adding templates the views were blank and
+  Diagnostics threw `XamlParseException: TextBox TargetType does not match ... TextBlock`;
+  the List probes button stayed on "Listing probes..." while the bridge child sat alive
+  holding the request.
+- **Root causes:** (1) `App.xaml` had no `DataTemplate` for `TasksViewModel` or
+  `DiagnosticsViewModel`; (2) both views lacked a `.xaml.cs` calling `InitializeComponent()`;
+  (3) `DiagnosticsView.xaml` used the TextBox-only `CodeBox` style on a `TextBlock`;
+  (4) the Tasks/Diagnostics `ComboBox` bound `SelectedItem` to a string against
+  `ComboBoxItem` objects; (5) `bridge.py` imports `p4diag` lazily inside `cmd_diag`, and
+  numpy imported while the `_stdin_reader` daemon thread is blocked on stdin deadlocks on
+  Windows CPython (the one-shot CLI never saw it because stdin closed).
+- **Fix:** added both DataTemplates + code-behind views; TextBox for `CodeBox`; `Actions`
+  string lists with TwoWay `SelectedItem`; `bridge.py` preloads optional `p4diag` before
+  starting the stdin reader; `p4sync_gate.py` adds a DataTemplate/code-behind/View check,
+  a XAML Style-vs-TargetType check and a missing-page red canary; GUI screenshots recaptured
+  with live mock data (`p4sync-tasks.png`, `p4sync-diagnostics.png`).
+- **Verification:** `p4sync_gate --check` 64 checks, `--self-test` 25 canaries,
+  `--parity` 78 checks; GUI builds 0 warnings, 24 console assertions; persistent bridge
+  replays status/diag/tasks requests; Diagnostics page lists all 7 probes in the WPF capture.
+
 ### V12 addendum (COM3 boot behaviour, 2026-12-10)
 
 The USB-Serial-JTAG DTR/RTS release order decides whether the chip boots:
@@ -978,7 +1135,7 @@ is halted in the panic gdb stub, which blocks serial writes).
   `pim get db` streams the FN back intact ("John Smith"); a put into a
   missing db prints the explicit warning naming the db. New unit test
   `test_pim_db_key_index_safe` (space/delimiter/NULL/truncation) in the
-  on-board suite (863 tests, 0 failures, 2 ignored, both boards).
+  on-board suite (864 tests, 0 failures, 2 ignored, both boards).
 - **Status:** FIXED.
 
 

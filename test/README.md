@@ -1,22 +1,21 @@
-# P4MiniShell Unit Tests (firmware v1.7.2)
+# P4MiniShell Unit Tests (firmware v1.7.3)
 
 This directory contains the unit tests for the P4MiniShell components. They use
 the Unity framework (included in ESP-IDF) and run in two places:
 
 - **On the P4 target** - the authoritative run (`tools/unit_run.py COM3 COM6`).
 - **On the host** - a hardware-free pre-gate that compiles the real interpreter
-  (`test/host/`, ESP-IDF `linux` target, 393 cases). See `harness.md` 2.2 and
+  (`test/host/`, ESP-IDF `linux` target, 394 cases). See `harness.md` 2.2 and
   section "Host suite" below.
 
-Last recorded hardware baseline (v1.7.0, 2026-12-10, COM3 + COM6): **863 tests, 0 failures, 2 ignored**
-on COM3 and COM6 (the 863rd case is the v1.7.0 `test_pim_db_key_index_safe`
-sanitizer test). The host lane has
-**393 generated cases** awaiting its next green run; the previously recorded
-285/285 run predates the interpreter-in-host expansion. The current static
-case count is **863** (what `tools/green_guard.py` sees in
+Last recorded hardware baseline (v1.7.3, 2026-12-14, COM3 + COM6): **864 tests, 0 failures, 2 ignored**
+on COM3 and COM6 (the 864rd case is the v1.7.0 `test_pim_db_key_index_safe`
+sanitizer test). The host lane has **394 generated cases** and was last green
+at 394 tests / 0 failures / 0 ignored (WSL2 lane, v1.7.3 pre-gate). The current
+static case count is **864** (what `tools/green_guard.py` sees in
 `test/main/test_*.c`: `RUN_TEST` registrations + self-registering `TEST_CASE`s,
 including the v1.6 native-payload/loader, gfx toolkit, TUI frame/widget, modal
-and HTML/JS cases), and the generated host runner expects **393** cases
+and HTML/JS cases), and the generated host runner expects **394** cases
 (`tools/host_test_manifest.json`, up from 345). Refresh the hardware and host
 run counts with `tools/unit_run.py` and `tools/host_unit_run.py` before quoting
 them as verified; the difference between the static target count and a
@@ -144,7 +143,7 @@ python ..\tools\unit_run.py COM3 COM6
 
 The same sources also build natively with ESP-IDF's preview `linux` target
 (`test/host/`), so the pure-logic cases run on the host and in CI without a
-board. Coverage today is **393 generated cases** (manifest count; refresh with
+board. Coverage today is **394 generated cases** (manifest count; refresh with
 `tools/host_unit_run.py`) - the leaf components with no
 board dependency (`ansi`, `json`, `markdown`/`html`, `gfx`, `filetype`), the
 hardware-free halves of the shell (`shell_core.c` for text/scanning/history/
@@ -197,7 +196,7 @@ serial port:
 - `tools/host_apps_gate.py --check` drives all **21 reference apps** (the
   consolidated suite, 40 → 21 with the deprecated apps migrated) through the
   same real interpreter ELF as the
-  batch gate: **680 host assertions PASS, 47 hardware surfaces honestly SKIP
+  batch gate: **659 host assertions PASS, 47 hardware surfaces honestly SKIP
   (gfx/TUI/modal/webapp/native, reason named) and 35 red-canary checks**. The `[M-RICH-*]` markers are additive;
   pre-existing `[M-*]` markers are unchanged. The new transcript lines mean
   `tools/appdiff/baseline/*.transcript.txt` goldens need a board rebaseline.
@@ -209,12 +208,13 @@ serial port:
   envelope in `tools/host/fixtures/native/` with a throwaway key; no bytes are
   mapped or executed, and the key is never installed on a board.
 - `tools/p4sync_gate.py --check` / `--self-test` / `--parity` — P4Sync's **board-free**
-  CLI/bridge gate (51 checks, 22 red canaries, 65 parity checks). It runs the real
+  CLI/bridge gate (64 checks, 25 red canaries, 78 parity checks), including the
+  typed `diag` command and `BoardSession` health. It runs the real
   `bridge.py --mock` subprocess and the shipped CLI composition over the
   **existing** `p4test`/`sdbridge`/`pim_sync` harness (JSON contract, marker
   and CRC framing, incremental plan, screenshot PNG proof and stale-manifest
   recovery). No serial port, no firmware build and no board. The companion
-  WPF GUI in `apps/p4sync_gui/` builds and runs 22 console assertions on a
+  WPF GUI in `apps/p4sync_gui/` builds and runs 24 console assertions on a
   `windows-latest` CI job with no NuGet packages. It is a pre-gate, never
   hardware sign-off (`harness.md` §0/§2.2). See
   [`tools/p4sync/README.md`](../tools/p4sync/README.md) and
@@ -239,10 +239,11 @@ serial port:
   saved fixture, not live HTTPS or the 2000-row device page. Live input and
   glass taps remain DEVICE-ONLY. `tools/host_browser_app_gate.py --check` adds
   the browser app scene + 15 wiring checks (9 canaries).
-  `python tools/host_all_gates.py` now reports **94 gates, 44 canaries**
+  `python tools/host_all_gates.py` now reports **98 gates, 46 canaries**
   (`browser`/`browser_canary`, `browser_app`, `visual`/`visual_canary`,
-  `p4sync`/`p4sync_canary` and the new `os`/`power`/`audio`/`video`/
-  `engine3d` gates plus their canaries included).
+  `p4sync`/`p4sync_canary`, the new `os`/`power`/`audio`/`video`/
+  `engine3d` gates plus their canaries, and the v1.7.3 `diag`/`diag_canary`
+  and `coverage`/`coverage_canary` gates included).
 
 All of these are board-free pre-gates only — none signs off hardware, no
 device capture is claimed, and the on-device suites remain authoritative

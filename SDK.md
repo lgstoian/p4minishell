@@ -5,7 +5,7 @@ How to extend and integrate P4MiniShell. This is the practical companion to the
 registration tables, the modal/native-app patterns, and how to add commands,
 files, and boot hooks.
 
-- **Version:** v1.7.2 (ESP-IDF v5.5.6)
+- **Version:** v1.7.3 (ESP-IDF v5.5.6)
 - **Working rules and invariants:** [`ai-context.md`](ai-context.md)
 - **Architecture:** [`documentation.md`](documentation.md)
 - **User-facing commands:** [`command.md`](command.md)
@@ -1362,8 +1362,8 @@ needs it, and expose it through the bridge's shared `data` schema.
 - Protocol compatibility is a hard refusal on an unmatched `sync.proto` tag or
   missing capability; `limit.screenshot` is optional but strictly parsed when
   advertised. Transport and merge rules stay in the shared harness.
-- Board-free verification: `python tools/p4sync_gate.py --check` (51 checks),
-  `--self-test` (22 red canaries), `--parity` (65), plus `dotnet build apps/p4sync_gui/P4SyncGui.sln
+- Board-free verification: `python tools/p4sync_gate.py --check` (64 checks),
+  `--self-test` (25 red canaries), `--parity` (78), plus `dotnet build apps/p4sync_gui/P4SyncGui.sln
   -c Release` and `dotnet run --project apps/p4sync_gui/tests/P4SyncBridge.Tests`
   on Windows. These are CI pre-gates, not hardware sign-off (`harness.md` §0/§2.2).
 - Full contract: [`tools/p4sync/README.md`](tools/p4sync/README.md) and

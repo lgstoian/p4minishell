@@ -11,9 +11,10 @@ the one DOM/CSS/canvas engine.
 > **Proof labels in this document.** A **host proof** is generated on a PC from
 > the real firmware render path: no board, no network, no hardware sign-off. A
 > **live board proof** is a panel capture taken on a device over USB serial.
-> The live capture linked below is an **archived v1.4.4 campaign capture**; it
-> is not a new v1.7.0 board result. The v1.7 DOS-redesign live recapture is
-> still pending (`harness.md` §0/§2.2).
+> The live capture linked below is the latest live board capture (staged by
+> the v1.7 `s21_wikipedia` live leg, 2026-12-13, published through
+> `tools/publish_proof.py`). The host proofs are separate and not device
+> captures (`harness.md` §0/§2.2).
 
 ## Wikipedia in our browser
 
@@ -428,7 +429,8 @@ size-cap degradation is not accepted), and stages
 A skipped live leg **fails** the suite. `tools/publish_proof.py` is the only
 publish path into `docs/assets/proof/`. The committed
 [`docs/assets/proof/wikipedia_live.png`](docs/assets/proof/wikipedia_live.png)
-is the archived v1.4.4 result; a v1.7.0 recapture is pending. See
+is the latest live board capture (v1.7 `s21_wikipedia` live leg, 2026-12-13,
+published with `tools/publish_proof.py`). See
 [`harness.md`](harness.md) "Live-browser proof (hard gate)" and
 [`docs/assets/README.md`](docs/assets/README.md).
 

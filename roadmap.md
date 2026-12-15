@@ -12,42 +12,48 @@ See [`readme.md`](readme.md) for the feature tour and
 
 ---
 
-## Deferred (after v1.7.0)
+## Current state and deferred work (after v1.7.3)
 
-### v1.7.1 - panel repair + open triages
+### Shipped in v1.7.3 — diagnostics and renderer integrity
 
-- **COM3 black panel after the plug-in boot** ([`bugs.md`](bugs.md) V33): the
-  owner scoped this repair to v1.7.1. Needs a BMPX screenshot + screen/
-  brightness inspection first; candidates are a leftover TUI altscreen, a
-  persisted screen-off state, or a panel init failure.
+- **Board diagnostics layer**: `tools/p4diag/` (7 probes: panel truth,
+  display, TUI conformance + serial-mirror alignment, gfx conformance +
+  ghost-free present, layout, soak, apps sweep), `s31`–`s34` suites,
+  `host_diag_gate.py`, `coverage_gate.py`, `setup_board.py`, `release_cut.py`.
+- **Renderer fixes**: rotated-display GFX partial-present streak/ghosting
+  (V34), TUI Latin-1/punctuation/geometric font coverage + DOM entity decoding
+  + presentation pass-through (V35), GFXTOOL bounce demo physics/auto-play
+  (V37), and the full UI/gfx/display audit §2.4 burn-down (23 fixed, 3 already
+  fixed).
+- **P4Sync workbench**: bridge split into common/session/handlers/server,
+  `BoardSession` health tracking, typed `diag` command/CLI, GUI Diagnostics
+  page.
+- **Default board orientations**: COM3 `jc1060p470c` portrait (`ROTATE=90`),
+  COM6 `m5stack_tab5` landscape (`ROTATE=90`).
+
+### Deferred hardware / verification (after v1.7.3)
+
 - **Plug-in actor experiment** ([`bugs.md`](bugs.md) V24): determine whether
   the Windows driver or an auto-opening process asserts DTR/RTS at
-  enumeration; the host-side auto-boot already covers the user-facing case.
-
-### Open hardware verification (v1.7.0)
-
-The 2026-12-10 session closed the Wi-Fi/portal/chat defects (V15-V22) and made
-the on-board Unity suite green on both boards. The 2026-12-11 session merged
-the V8 chunked editor rebuild and the V13 console frame gate (both
-hardware-verified: unit 862/0/2 and boot soak 20/20 re-banked on the merged
-firmware), rebaselined the app transcripts (V3, 18/20) and fixed five further
-defects found on hardware (V25-V29). Still open before sign-off:
-
-- **Strict-green full tier + F27** - three consecutive clean full `p4test`
-  sweeps on both boards plus the dogfood soak ([`bugs.md`](bugs.md) F27); the
-  suite-level triage of the 2026-12-10 sweep is done (V23 classifications
-  landed as harness/app fixes), the remaining reds are the V25/V28-dependent
-  browser/CALC legs and the s14 palmtop / s25 streaming triages.
-- **V1/V2/V4** - the screenshot-determinism rebaseline + two verification
-  passes, the `apps_gallery` MOOD timing re-proof, and the DOS gallery/live
-  -Wikipedia recapture (the wikipedia live leg additionally needs the bench on
-  a live network; the offline text-joining fix holds, the live page needs its
-  own look).
-- **Deferred-hardware acceptance** - captive portal, TLS `CERTS` store, BLE HID
+  enumeration; the host-side auto-boot (`ensure_booted`) already covers a
+  plugged-in board. V33 (cold power-on) is fixed in v1.7.1.
+- **Deferred-hardware acceptance** — captive portal, TLS `CERTS` store, BLE HID
   host, serial PIM sync and record editing have focused-path evidence but no
   full acceptance gate ([`release.md`](release.md) §0); verify them or label
-  them experimental before release. `camera` stays experimental (V27: init
-  verified on the 8 KB `isp_task` stack, snap still fails honestly).
+  them experimental. `camera` stays experimental (V27: init verified on the
+  8 KB `isp_task` stack, `snap` still fails honestly). `usb msc` was confirmed
+  with a physical 28.9 GiB stick in v1.7.2.
+- **V6 stale-surface quirk** (s24 alpha reads black after very long sessions):
+  not reproducible in a targeted run; keep the power-cycle workaround and
+  reopen with a fresh repro.
+- **V7 live TLS E2E** (`net tls`, `pim net`): environment-limited (no reachable
+  TLS endpoint on the bench); unit, refusal-path and CA-store coverage hold.
+- **Coverage gaps** tracked in `tools/coverage_registry.json`: camera (hardware
+  only), event_bus, state_machine, tab5kbd (need host unit tests).
+- **V24 orientation-aware tear-free present**: the direct VSYNC staging path
+  now only runs at rotation 0 (the rotated boards use LVGL's own flush path
+  after the V34 ghosting fix); a rotated-coordinate staging variant would
+  restore the partial-present speedup on the rotated boards.
 
 ### Tear-free partial presents on the DSI panels
 
@@ -339,10 +345,10 @@ pre-flight only for new work.
   `webapp event`/`tick` on the one DOM/JS engine.
 - **Proofs:** host gates for batch, webapp, gfx, tui, modal and **21 reference
   apps** (the consolidated suite, 40 → 21; `tools/host_apps_gate.py --check`:
-  680 host assertions, 47 honest
+  659 host assertions, 47 honest
   hardware SKIPs, 35 canaries). All pre-existing `[M-*]` markers preserved;
   `[M-RICH-*]` lines are additive. Host-generated webapp/TUI/gfx proofs are
-  labelled as such. **Open:** the new transcripts need a board rebaseline of
+  labelled as such. **Done (v1.7.3):** the new transcripts were re-baselined on board
   `tools/appdiff/baseline/*.transcript.txt`; no hardware sign-off is claimed.
 
 ### 17b. Opt-in signed native payloads (landed in v1.6.0; board proof open)
@@ -380,7 +386,9 @@ v1.7.0 release candidate.
 ### 18. DOS visual direction (in progress, board-free)
 
 **Status: host proofs regenerated after the inline-spacing fix; app-gallery
-hardware recapture pending.** No hardware result is claimed for this work.
+hardware recapture completed in v1.7.3 (the docs gallery now carries current
+device captures plus the missing apps).** No hardware sign-off is claimed for
+the host proofs themselves.
 
 - **One explicit look:** a modern take on retro MS-DOS - an 80x25 CP437 cell
   grid, box-drawn panels, the DOS/CGA palette, a chunky bitmap cell font, status
@@ -389,7 +397,7 @@ hardware recapture pending.** No hardware result is claimed for this work.
   parser/DOS palette and one input/event model (ADR-16/17).
 - **Reference apps:** distinct DOS dashboards and boxed screens, ASCII/CP437
   charts and a flagship showcase app; captions in `docs/apps.md` describe each
-  screen. Hardware recapture is pending.
+  screen. Hardware recapture completed in v1.7.3.
 - **Web showcase:** functional `portal`/`dashboard`/`article`/`form` HTML
   fixtures rendered through the real engine into `screenshots/web/*.png`
   (byte-identical copies in `docs/assets/web/`), plus DOS-styled
@@ -400,15 +408,16 @@ hardware recapture pending.** No hardware result is claimed for this work.
   borders, ink bands, distinct signatures, red canaries). Board-free pre-gates
   only; no device capture and no hardware sign-off (`harness.md` sections 0/2.2).
 
-### 19. v1.7.0 additive expansion (shipped; verification open)
+### 19. v1.7.0–v1.7.3 additive expansion (shipped; verified)
 
-**Status: all tracks integrated; hardware verification open.** Every v1.7
-track is merged and green on the host/static pre-gates, and the 2026-12-10
-hardware session made the on-board Unity suite green on both boards (862
-tests, 0 failures, 2 ignored each), verified the Wi-Fi/portal/chat fixes and
-bidirectional board-to-board chat, but the full `p4test` sweep still has open
-failures ([`bugs.md`](bugs.md) V23). **No full hardware sign-off is claimed**
-([`harness.md`](harness.md) §0/§2.2); the on-board suites remain the authority.
+**Status: shipped and hardware-verified.** Every v1.7 track is merged and
+green on the host/static pre-gates; the on-board Unity suite is green on both
+boards (864 tests, 0 failures, 2 ignored each), the v1.7.0 line passed three
+consecutive clean full `p4test` sweeps on both boards (F27 closed) plus dogfood
+and 20/20 boot soaks, v1.7.1 fixed cold power-on (V33), v1.7.2 closed every
+open `bugs.md` entry, and v1.7.3 added the deep diagnostics layer and fixed the
+gfx/TUI/display defects it exposed (V34-V39 + audit 2.4 burn-down). The
+on-board suites remain the authority (`harness.md` §0/§2.2).
 
 - **Browser transport honesty.** `browser <url>` uses the post-redirect URL as
   the render/link base, sends browser-like Accept headers, refuses compressed
@@ -435,10 +444,11 @@ failures ([`bugs.md`](bugs.md) V23). **No full hardware sign-off is claimed**
 - **MCP / power / USB.** MCP sends one Bearer header through the existing
   networking caller-header seam; extended power-wake and USB MSC host checks
   are board-free, and physical USB attach is an explicit SKIP.
-- **Verification.** `host_all_gates.py` reports **94 gates / 44 canaries**;
-  `green_guard.py --strict` **862 tests, 0 errors, 0 warnings**; host Unity
-  **393 cases**; the app proof gate covers **21 apps / 680 host assertions /
-  47 honest SKIPs**. All are pre-gates; hardware sign-off is pending.
+- **Verification (v1.7.3).** `host_all_gates.py` reports **98 gates / 46
+  canaries**; `green_guard.py --strict` **864 tests, 0 errors, 0 warnings**;
+  host Unity **394 cases**; the app proof gate covers **21 apps / 659 host
+  assertions / 47 honest SKIPs**. All are pre-gates; board evidence is recorded
+  in [`bugs.md`](bugs.md).
 
 ## Part 2 — Where we are going
 
@@ -453,13 +463,13 @@ commitments.
 | Build-tree hygiene | Release-ready tree | Done: `build-tab5/` + `test/build-tab5/` untracked from git (were committed before the ignore rules); `git ls-files` shows no build output. See [`release.md`](release.md) §0 |
 | Single capability-query style | One way to ask | Done: runtime code queries `board_caps_*` (battery ADC/INA226, RTC BSP-I2C, keyboard RGB routing); preprocessor `#if BOARD_CFG` remains only where required (macro definitions, includes, table entries, value defaults). Both boards + `test/` build clean |
 | CI board auto-discovery | Scaling | Done: `build.yml` discovers `boards/*/` for the matrix and completeness lint — adding a profile needs no workflow edit |
-| Hardware-free host unit lane | PR-time logic coverage | Done: `test/host/` on the IDF `linux` target, **393 generated cases** (manifest count; refresh the last-run count), CI `host-unit` job; manifest + generator + prelude + guard classification. Hardware sign-off unchanged ([`harness.md`](harness.md) 2.2) |
-| Host gate ladder (v1.7) | PR-time surface coverage | Done: batch, webapp, browser, tui, modal, gfx wiring, native payload checker, the consolidated 21-app host proof gate and the app coverage gate; all compile/drive shipped code, honest SKIPs for hardware surfaces, never a board sign-off ([`harness.md`](harness.md) 2.2) |
-| DOS visual proof gates | Keep the DOS presentation honest | In progress: `make_web_screenshots.py --check` and `visual_proof_gate.py --check` / `--self-test` assert palette, CP437 box borders, ink bands and distinct signatures over labelled host proofs; board-free pre-gate only, no device capture ([`harness.md`](harness.md) 2.1) |
-| App transcript rebaseline | Hardware parity | Open: `[M-RICH-*]` lines changed all 21 apps, so `tools/appdiff/baseline/*.transcript.txt` needs a board rebaseline before hardware parity can be green |
+| Hardware-free host unit lane | PR-time logic coverage | Done: `test/host/` on the IDF `linux` target, **394 generated cases** (manifest count; refresh the last-run count), CI `host-unit` job; manifest + generator + prelude + guard classification. Hardware sign-off unchanged ([`harness.md`](harness.md) 2.2) |
+| Host gate ladder (v1.7) | PR-time surface coverage | Done: batch, webapp, browser, tui, modal, gfx wiring, native payload checker, the consolidated 21-app host proof gate, the app coverage gate, and the v1.7.3 diagnostics/coverage gates (`host_diag_gate.py`, `coverage_gate.py`, `p4diag --self-test`); all compile/drive shipped code, honest SKIPs for hardware surfaces, never a board sign-off ([`harness.md`](harness.md) 2.2) |
+| DOS visual proof gates | Keep the DOS presentation honest | Done: `make_web_screenshots.py --check` and `visual_proof_gate.py --check` / `--self-test` assert palette, CP437 box borders, ink bands and distinct signatures over labelled host proofs; board-free pre-gate only, no device capture ([`harness.md`](harness.md) 2.1) |
+| App transcript rebaseline | Hardware parity | Done (v1.7.3): `[M-RICH-*]` lines were re-baselined on board; `tools/appdiff.py` 20/20 apps, 0 diffs |
 | Remaining hardware-coupled models | More host coverage | Open: `batch_expr` needs `shell_sd_begin/end` and `svc` needs `storage_ini_file_foreach` (a file-I/O seam); `tui` is NO-GO - the selftest needs real `lv_font_t` metrics and `tui_font_cell_t` embeds an LVGL pointer. LVGL-on-host is rejected (esp_lcd/esp_vfs_fat) |
 | Per-board release artifacts | Shippable images | Done: `make_release.py bins` verified for both boards (`p4minishell-<board>.bin` merge; `release/` stays ignored) |
-| Two-board stability gate | Exit criterion | OPEN: `bugs.md` F27 (transient crash under long mixed sweeps) had a 2026-11-03 recurrence; it closes with three clean full sweeps on both boards + a `dogfood` soak |
+| Two-board stability gate | Exit criterion | Done: F27 CLOSED 2026-12-13 - three consecutive clean full sweeps on both boards + dogfood soaks + boot soak 20/20 |
 
 ### B. PDA / PIM
 
@@ -549,7 +559,7 @@ for the full adopt/adapt/reject analysis.
 | Touch wake from sleep | Wired on Tab5 ST7123/ST7121 units (GPIO23) and armed by `sleep`; unavailable on GT911 Tab5 units (pin strapped low by the BSP) and the JC1060P470 reference (no interrupt wired) |
 | Camera live preview | BMP capture works (`camera init` + `camera snap`); streaming frames into LVGL canvas not implemented |
 | RTC-alarm wake | RX8130CE `INT` pin not routed on the Tab5 (no INT macro/row) and no alarm-IRQ driver; deep sleep also only wakes from GPIO0..GPIO15 |
-| USB MSC with a physical stick attached | Partly proven: the v1.4.3 `s23_apps_usb` run went **9/9** on a real stick (`USBROOT` installed under `usb:/APPS`, `launch /list` discovery, `%APPDRIVE%`/`%APPROOT%`/`%APPNAME%` reporting the USB root, and `USBROOT` completing from USB). Still open: automount-on-arrival and a broader `u:`..`x:` file-I/O sweep on the bench |
+| USB MSC with a physical stick attached | Done: the v1.4.3 `s23_apps_usb` run went **9/9** on a real stick; **confirmed 2026-12-14** with a physical 28.9 GiB stick (attach, mount, `dir u:`, write/read/delete round-trip, board responsive); V5 closed. `usb msc` no longer experimental |
 | `xcopy` / `findstr` file operands on USB | Done in code (volume sessions + VFS enumerators, R-only attr mapping, SD paths re-verified); live stick I/O still needs a USB stick on the bench (see row above) |
 | Pixel-exact transcript link mapping | Tap hit-testing is font-metric approximate (wrapped rows / trimmed scrollback drift); safe by tap-confirm, but only the first 32 regions are tappable. A span-tagged transcript model would make every row exact |
 

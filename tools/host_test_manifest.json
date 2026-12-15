@@ -12,7 +12,7 @@
   ],
   "phase": 1,
   "target": "linux",
-  "expected_cases": 393,
+  "expected_cases": 394,
   "prelude": [
     {
       "name": "batch_env_pool_init",

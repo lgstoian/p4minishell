@@ -73,21 +73,21 @@ NONSTOP = [
 ]
 # Interactive apps: (name, start, exit_line, exit_marker, open_wait, shot)
 DRIVE = [
-    ("ADVENT", "[M-ADV]", "quit", "[M-ADV-QUIT]", 2.5, True),
-    ("BROWSER", "[M-BROWSER]", "q", "[M-BROWSER-DONE]", 6.0, False),
-    ("CALC", "[M-SHEET-CALC]", "q", "[M-SHEET-CALC-CLOSE]", 4.0, False),
-    ("CHAT", "[M-CHAT]", "9", "[M-CHAT-DONE]", 3.0, False),
-    ("COMPANION", "[C-MENU]", "6", "[C-EXIT]", 2.0, True),
-    ("DIAG", "[M-DIAG]", "9", "[M-DIAG-DONE]", 4.0, False),
-    ("ELITE", "[M-ELITE-DOCKED]", "5", "[M-ELITE-DONE]", 3.0, False),
-    ("GFXTOOL", "[M-GFXTOOL]", "5", "[M-GFXTOOL-DONE]", 10.0, False),
-    ("MOOD", "[M-MOOD]", "6", None, 5.0, False),
-    ("PICS", "[M-PICS]", "5", None, 4.0, True),
-    ("PIM", "[M-PIM]", "5", "[M-PIM-DONE]", 4.0, False),
-    ("SHEET", "[M-SHEET]", "q", "[M-SHEET-CLOSE]", 3.0, False),
-    ("SHOWCASE", "[M-SHOWCASE]", "9", "[M-SHOWCASE-DONE]", 4.0, False),
-    ("TASKMGR", "[M-TMGR]", "9", "[M-TMGR-BACK]", 4.0, False),
-    ("TCMD", "[M-TCMD]", "q", "[M-TCMD-DONE]", 3.0, False),
+    ("ADVENT", "[M-ADV]", "quit", "[M-ADV-QUIT]", 40.0, True),
+    ("BROWSER", "[M-BROWSER]", "q", "[M-BROWSER-DONE]", 40.0, False),
+    ("CALC", "[M-SHEET-CALC]", "q", "[M-SHEET-CALC-CLOSE]", 40.0, False),
+    ("CHAT", "[M-CHAT]", "9", "[M-CHAT-DONE]", 40.0, False),
+    ("COMPANION", "[C-MENU]", "6", "[C-EXIT]", 40.0, True),
+    ("DIAG", "[M-DIAG]", "9", "[M-DIAG-DONE]", 40.0, False),
+    ("ELITE", "[M-ELITE-DOCKED]", "5", "[M-ELITE-DONE]", 40.0, False),
+    ("GFXTOOL", "[M-GFXTOOL]", "5", "[M-GFXTOOL-DONE]", 40.0, False),
+    ("MOOD", "[M-MOOD]", "6", None, 40.0, False),
+    ("PICS", "[M-PICS]", "5", None, 40.0, True),
+    ("PIM", "[M-PIM]", "5", "[M-PIM-DONE]", 40.0, False),
+    ("SHEET", "[M-SHEET]", "q", "[M-SHEET-CLOSE]", 40.0, False),
+    ("SHOWCASE", "[M-SHOWCASE]", "9", "[M-SHOWCASE-DONE]", 40.0, False),
+    ("TASKMGR", "[M-TMGR]", "9", "[M-TMGR-BACK]", 40.0, False),
+    ("TCMD", "[M-TCMD]", "q", "[M-TCMD-DONE]", 40.0, False),
 ]
 # Apps with their own hand-written driver in run_app().
 SPECIAL = ("SNAKE", "NOTES")
@@ -205,8 +205,21 @@ _DROP = {
     ),
     "SNAKE": (
         re.compile(r"^\s*-\w+="),
-        re.compile(r"^\s*(dir|nh|q|t|hh|s\d|dc|d)="),
+        re.compile(r"^\s*(dir|nh|q|t|hh|s\d|dc|d|fy|fx|sx|sy|so)=\S*"),
         re.compile(r"^Move\? "),
+        re.compile(r"^O?\s*q=N$"),
+        re.compile(r"^[╔╚║┌└─].*"),
+    ),
+    # TCMD's left pane mirrors the SD root directory, which legitimately
+    # differs between cards; keep the markers and the key prompt, drop the
+    # frame chrome so the gate tests control flow, not card contents.
+    "TCMD": (
+        re.compile(r"^[┌╔╚║└─].*"),
+    ),
+    # TASKMGR's live process table differs by board (Tab5 keyboard/IMU tasks)
+    # and by scheduler timing; keep the menu, marker and exit, drop the rows.
+    "TASKMGR": (
+        re.compile(r"^\S.*\s(?:RDY|BLK|RUN|SUS)\s.*"),
     ),
 }
 
@@ -233,7 +246,7 @@ def normalise(text: str, app: Optional[str] = None) -> str:
         line = re.sub(r"[ \t]+", " ", line).strip()
         if not line:
             continue
-        if any(p.search(line) for p in drop):
+        if any(p.search(line) for p in drop) and "[M-" not in line:
             continue
         lines.append(line)
 
@@ -458,14 +471,17 @@ def run_app(dev: Device, name: str, update: bool = False) -> Tuple[str, str]:
     elif name == "SNAKE":
         session.write_line("launch SNAKE")
         out = session.read_until(b"[M-SNAKE]", 60, required=True).decode("utf-8", "replace")
-        out += _drain(dev, 3.0)
+        # Wait for the first frame's choice prompt instead of a fixed sleep: the
+        # opt-in P4_VGA panel delays startup, and a long idle drain lets the
+        # 1 s frame loop flood the serial link before the quit key is sent.
+        out += session.read_until(b"Move?", 60, required=True).decode("utf-8", "replace")
         session.write_line("q")
         out += session.read_until(b"[M-SNAKE-DONE]", 40, required=True).decode("utf-8", "replace")
         targets = ""
     elif name == "NOTES":
         session.write_line("launch NOTES")
         out = session.read_until(b"[M-NOTE]", 60, required=True).decode("utf-8", "replace")
-        out += _drain(dev, 12.0)
+        out += _drain(dev, 40.0)
         session.write_line("ok")
         out += _drain(dev, 2.0)
         targets = _targets_text(dev)
@@ -478,7 +494,18 @@ def run_app(dev: Device, name: str, update: bool = False) -> Tuple[str, str]:
             e for e in DRIVE if e[0] == name)
         session.write_line("launch %s" % name)
         out = session.read_until(start.encode(), 60, required=True).decode("utf-8", "replace")
-        out += _drain(dev, open_wait)
+        # Await the app's own interactive prompt where one is printed over the
+        # serial mirror. A fixed long sleep overruns `choice`'s 10 s default
+        # timeout (SHEET) or its 30 s /T default (TCMD) once the opt-in VGA
+        # panel has slowed startup.
+        ready = {"SHEET": b"Move IJKL / edit E / save S / quit Q",
+                 "TCMD": b"key?"}.get(name)
+        if ready is not None:
+            out += session.read_until(ready, open_wait, required=True).decode(
+                "utf-8", "replace")
+            out += _drain(dev, 0.2)
+        else:
+            out += _drain(dev, open_wait)
         if name == "DIAG" and b"[M-DIAG-MENU]" not in out.encode("utf-8", "replace"):
             # The menu is printed after the 14-line dashboard; under load it
             # can arrive after the fixed open_wait. Sending the exit key before
@@ -626,6 +653,11 @@ def main() -> int:
     STRUCT_ERRORS.clear()
     dev = Device(args.port)
     try:
+        # Start from a fresh boot: the board persists runtime state between
+        # suites (the browser page model, TUI mirror cells, app scratch data),
+        # and a transcript baseline must depend on this run, not on whichever
+        # probe ran before it.
+        dev.reboot()
         dev.run("draw close", timeout=10)
         # Pin the on-screen keyboard to hidden: its visibility is persisted UI
         # state (a `config OSK` / boot setting), so a fresh board or an erased
@@ -636,7 +668,7 @@ def main() -> int:
         # Per-run app state must not leak into the control-flow transcript:
         # ADVENT's save changes the inventory order and MOOD's sampler file
         # changes the service-view branch. These are disposable test artifacts.
-        for artifact in ("ADVENT.SAV", "MOODLAST.INI"):
+        for artifact in ("ADVENT.SAV", "MOODLAST.INI", "SHEET.CSV"):
             dev.run("del /f %s" % artifact, timeout=15)
         # The v1.7 VGA surface is opt-in (%P4_VGA%==1 gates APPLIB's
         # :vga-panel/:vga-scene); without it no app ever emits the

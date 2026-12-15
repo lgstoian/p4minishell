@@ -445,6 +445,29 @@ void shell_join_args(char **argv, int start_index, int argc, char *output, size_
  * COMMAND CHAINING
  * ======================================================================== */
 
+bool shell_command_is_guard(const char *text)
+{
+    char first_word[8];
+    size_t word_len = 0;
+    const char *word = text;
+
+    if (word == NULL) {
+        return false;
+    }
+    while (*word == ' ' || *word == '\t') {
+        word++;
+    }
+    while (word_len + 1 < sizeof(first_word) && *word != '\0' &&
+           *word != ' ' && *word != '\t' && *word != '(') {
+        first_word[word_len++] = (char)tolower((unsigned char)*word);
+        word++;
+    }
+    first_word[word_len] = '\0';
+    return word_len > 0 &&
+           (strcmp(first_word, "if") == 0 || strcmp(first_word, "for") == 0 ||
+            strcmp(first_word, "while") == 0);
+}
+
 int shell_split_chain(char *text,
                       shell_chain_segment_t *segments,
                       int max_segments,
@@ -471,26 +494,10 @@ int shell_split_chain(char *text,
      * regardless of the test. Each body re-enters this splitter on its own
      * (no longer starting with the guard word), so nested separators still
      * chain inside the body. */
-    {
-        char first_word[8];
-        size_t word_len = 0;
-        const char *word = text;
-
-        while (*word == ' ' || *word == '\t') {
-            word++;
-        }
-        while (word_len + 1 < sizeof(first_word) && *word != '\0' &&
-               *word != ' ' && *word != '\t' && *word != '(') {
-            first_word[word_len++] = (char)tolower((unsigned char)*word);
-            word++;
-        }
-        first_word[word_len] = '\0';
-        if (strcmp(first_word, "if") == 0 || strcmp(first_word, "for") == 0 ||
-            strcmp(first_word, "while") == 0) {
-            segments[0].command = shell_trim(text);
-            segments[0].op = SHELL_CHAIN_FIRST;
-            return 1;
-        }
+    if (shell_command_is_guard(text)) {
+        segments[0].command = shell_trim(text);
+        segments[0].op = SHELL_CHAIN_FIRST;
+        return 1;
     }
 
     segment_start = text;

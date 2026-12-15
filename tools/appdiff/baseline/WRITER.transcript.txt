@@ -45,15 +45,12 @@ markdown: exported sd:/WRITERDEMO.MD -> sd:/WRITERDEMO.HTML (html)
 markdown: exported sd:/WRITERDEMO.MD -> sd:/WRITERDEMO.TXT (text)
 markdown: exported sd:/WRITERDEMO.MD -> sd:/WRITERDEMO.PRN (print)
 WRITER: spell wordlist DICTS/en.words present
-redirection: failed to write edit NOTES.TXT /focus (ESP_FAIL)
-shell: Failed to redirect command output to edit NOTES.TXT /focus
-redirection: failed to write edit DIARY.TXT /template NOTE (ESP_FAIL)
-shell: Failed to redirect command output to edit DIARY.TXT /template NOTE
-redirection: failed to write open the file and press Spell (needs DICTS\en.words) (ESP_FAIL)
-shell: Failed to redirect command output to open the file and press Spell (needs DICTS\en.words)
-redirection: failed to write httpd start, then open /WRITERDEMO.HTML (ESP_FAIL)
-shell: Failed to redirect command output to httpd start, then open /WRITERDEMO.HTML
-WRITER: one or more steps failed
+WRITER: focus writing > edit NOTES.TXT /focus
+WRITER: from a template > edit DIARY.TXT /template NOTE
+WRITER: preview markup > open the file and press Preview (Ctrl+P)
+WRITER: spellcheck > open the file and press Spell (needs DICTS\en.words)
+WRITER: share over LAN > httpd start, then open /WRITERDEMO.HTML
+WRITER: all steps passed
 [M-RICH-WRITER] export language tour
 [M-RICH-WRITER-F] minutes=N
 N

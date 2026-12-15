@@ -20,21 +20,4 @@ gfx vga scale: usage: gfx vga scale
 gfx vga: mode=indexed w=N h=N vram_bytes=N palette=N scale=N
 [M-VGA-SNAKE-SCENE] frame+fill+pixel+image+present+scale+stats
 [M-VGA-SNAKE-DONE]
-┌──────────────────────────────────────────────────────────────────────────────┐│ │└──────────────────────────────────────────────────────────────────────────────┘│ score= ││ score= wasd │fx=N
-fy=N
-╔══════════════════════════════════ SNAKE ★ �══════════════════════════════════╗║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║╚══════════════════════════════════════════════════════════════════════════════╝║ Score N ║║ vN.N ║║ Length N ║║ wasd move ║║ Enter on serial ║║ p snap q quit ║║ Ns per step ║║ * ║q=N
-║ @ ║q=N
-║ O@ ║q=N
-║ OO@ ║q=N
-O q=N
-╔══════════════════════════════════ SNAKE ★ �══════════════════════════════════╗║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║╚══════════════════════════════════════════════════════════════════════════════╝║ Score N ║║ vN.N ║║ Length N ║║ wasd move ║║ Enter on serial ║║ p snap q quit ║║ Ns per step ║║ * ║q=N
-║ @ ║q=N
-║ O@ ║q=N
-║ OO@ ║q=N
-O q=N
-╔══════════════════════════════════ SNAKE ★ �══════════════════════════════════╗║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║║ ║╚══════════════════════════════════════════════════════════════════════════════╝║ Score N ║║ vN.N ║║ Length N ║║ wasd move ║║ Enter on serial ║║ p snap q quit ║║ Ns per step ║║ * ║q=N
-║ @ ║q=N
-║ O@ ║q=N
-║ OO@ ║q=N
-O q=N
 ║ OO@ QUIT ║║ Score ║[M-SNAKE-DONE]

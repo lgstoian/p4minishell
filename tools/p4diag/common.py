@@ -855,6 +855,13 @@ def capture_panel_truth(device, out_dir: str, prefix: str = "panel",
     lines = ["@echo off"]
     if prelude:
         lines.extend(prelude)
+    # Let any transcript scroll/repaint animation settle before the two
+    # captures: typing the batch line itself scrolls a full transcript and a
+    # capture taken mid-animation reads a half-scrolled frame (the probe diff
+    # then flags every text row). A caller's own settle delay is kept too.
+    if not any(str(x).strip().lower().startswith("delay ")
+               for x in (prelude or [])):
+        lines.append("delay 300")
     lines += ["screenshot /panel %s" % bmp_name, "screenshot"]
     if epilogue:
         lines.extend(epilogue)

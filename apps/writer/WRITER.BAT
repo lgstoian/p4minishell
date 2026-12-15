@@ -75,11 +75,11 @@ if exist %APPDRIVE%/DICTS/en.words (echo WRITER: spell wordlist DICTS/en.words p
 echo.
 
 rem --- 6. Interactive writing tools (need a live edit session) ---
-echo WRITER: focus writing  -> edit NOTES.TXT /focus
-echo WRITER: from a template -> edit DIARY.TXT /template NOTE
-echo WRITER: preview markup  -> open the file and press Preview (Ctrl+P)
-echo WRITER: spellcheck      -> open the file and press Spell (needs DICTS\en.words)
-echo WRITER: share over LAN  -> httpd start, then open /WRITERDEMO.HTML
+echo WRITER: focus writing  ^> edit NOTES.TXT /focus
+echo WRITER: from a template ^> edit DIARY.TXT /template NOTE
+echo WRITER: preview markup  ^> open the file and press Preview (Ctrl+P)
+echo WRITER: spellcheck      ^> open the file and press Spell (needs DICTS\en.words)
+echo WRITER: share over LAN  ^> httpd start, then open /WRITERDEMO.HTML
 if "%ERR%"=="1" (echo WRITER: one or more steps failed) else (echo WRITER: all steps passed)
 gosub :rich_writer_report
 echo [M-WRITER-DONE]

@@ -2,7 +2,7 @@
 
 Complete reference for all shell commands available in P4MiniShell.
 
-> **Applies to firmware v1.7.2** (ESP-IDF v5.5.6, ESP32-P4 + ESP32-C6). This is
+> **Applies to firmware v1.7.3** (ESP-IDF v5.5.6, ESP32-P4 + ESP32-C6). This is
 > the authoritative command reference; the on-device `help /all` mirrors it.
 > Current verified test baselines live in [`test/README.md`](test/README.md).
 > Hardware-free pre-gates (`tools/host_batch_run.py` for real `.bat` fixtures,
@@ -13,10 +13,10 @@ Complete reference for all shell commands available in P4MiniShell.
 > **Marker contract (v1.6 + DOS redesign):** the consolidated 21 reference apps
 > (40 → 21; the deprecated apps were migrated) emit additive `[M-RICH-*]` markers
 > for the new batch/GFX/TUI/modal/webapp surfaces; every pre-existing `[M-*]` marker is
-> preserved. `tools/host_apps_gate.py --check` proves 21 apps on the host (680
+> preserved. `tools/host_apps_gate.py --check` proves 21 apps on the host (659
 > assertions, 47 honest hardware SKIPs).
-> The new transcript lines require a board rebaseline of
-> `tools/appdiff/baseline/*.transcript.txt`.
+> The v1.7 `[M-RICH-*]` transcript lines were re-baselined on board in v1.7.3
+> (`tools/appdiff.py` 20/20 apps, 0 diffs; V3 closed).
 > Related docs: [`readme.md`](readme.md) (overview),
 > [`documentation.md`](documentation.md) (architecture),
 > [`SDK.md`](SDK.md) (integration).
@@ -344,7 +344,7 @@ project's `managed_components/` directories.
 ### Header long-press
 
 Pressing and holding anywhere on the top status bar shows a transient banner
-with the build identity: `P4MiniShell v1.7.2 | built <date> <time> | git
+with the build identity: `P4MiniShell v1.7.3 | built <date> <time> | git
 <hash>`. The same identity is reported by `version`, `about`, and `sysinfo`.
 
 ### header — responsive status bar

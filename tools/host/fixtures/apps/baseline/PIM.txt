@@ -1,7 +1,6 @@
 # batch-baseline-v1 fixture=PIM
 [M-RICH-PIM] host language extract
 [M-DOS-PIM] screen=PIM-HUB panels=3 head="PIM HUB" theme=green bars=2 table=Y spark=0 status=Y
-W=pimhub
 0
 [M-RICH-PIM-K] host=p4
 [M-RICH-PIM-K] port=80

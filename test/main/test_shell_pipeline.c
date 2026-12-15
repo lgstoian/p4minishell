@@ -357,3 +357,24 @@ void test_redirect_parse_handle_prefix(void)
     TEST_ASSERT_FALSE(missing);
     TEST_ASSERT_EQUAL_STRING("echo 2", part);
 }
+
+void test_guard_command_detection(void)
+{
+    /* Guard words are matched case-insensitively after leading whitespace. */
+    TEST_ASSERT_TRUE(shell_command_is_guard("if 1==1 echo hi"));
+    TEST_ASSERT_TRUE(shell_command_is_guard("  IF exist f.txt echo yes"));
+    TEST_ASSERT_TRUE(shell_command_is_guard("for %i in (1 2 3) do echo %i"));
+    TEST_ASSERT_TRUE(shell_command_is_guard("while %n% LSS 3 echo loop"));
+    TEST_ASSERT_TRUE(shell_command_is_guard("if (1==1)"));
+    TEST_ASSERT_TRUE(shell_command_is_guard("if\t1==1 echo hi"));
+
+    /* A longer word or an if/for/while in argument position is not a guard:
+     * its body is the whole line anyway and its redirection must stay outer. */
+    TEST_ASSERT_FALSE(shell_command_is_guard("ifx 1==1 echo hi"));
+    TEST_ASSERT_FALSE(shell_command_is_guard("echo if a > b"));
+    TEST_ASSERT_FALSE(shell_command_is_guard("type for"));
+    TEST_ASSERT_FALSE(shell_command_is_guard("rem while"));
+    TEST_ASSERT_FALSE(shell_command_is_guard(""));
+    TEST_ASSERT_FALSE(shell_command_is_guard("   "));
+    TEST_ASSERT_FALSE(shell_command_is_guard(NULL));
+}

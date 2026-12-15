@@ -7,7 +7,7 @@
 > for architecture see [`documentation.md`](documentation.md); for the
 > step-by-step tutorial see [`tutorial_batch.md`](tutorial_batch.md).
 
-- **Version:** v1.7.2 · **Line endings:** CRLF or LF · **Encoding:** UTF-8
+- **Version:** v1.7.3 · **Line endings:** CRLF or LF · **Encoding:** UTF-8
   (FATFS long filenames are UTF-8) · **Size:** ≤128 KB runs RAM-resident
   (`P4_CONFIG_BATCH_FILE_MAX_BYTES`); larger files stream from SD with
   identical semantics.
@@ -17,11 +17,12 @@ apps (40 → 21; the deprecated apps were migrated) emit an additive `[M-RICH-*]
 /values|/incr`, `for /K`, `func`/`return <expr>`/`%RESULT%`, `trap /on` and the
 new surface verbs. These markers are **additive**: every pre-existing `[M-*]`
 marker is preserved, so older suite assertions still match. The host proof is
-`python tools/host_apps_gate.py --check` (21 apps, 680 host assertions,
+`python tools/host_apps_gate.py --check` (21 apps, 659 host assertions,
 47 honest hardware SKIPs);
-hardware-only surfaces are honestly SKIPped. The new marker lines change app
-transcripts, so the `tools/appdiff/baseline/*.transcript.txt` goldens await a
-board rebaseline.
+hardware-only surfaces are honestly SKIPped. The v1.7 `[M-RICH-*]` marker lines
+changed every app transcript; the `tools/appdiff/baseline/*.transcript.txt`
+goldens were re-captured on board (v1.7.3: `tools/appdiff.py` 20/20 apps,
+0 diffs, V3 closed).
 
 ---
 
@@ -138,7 +139,9 @@ One scanner backs all five surfaces, so they never disagree. Rules:
   stream (`2>` behaves as `>`; there is no separate stderr). DOS devices:
   `> NUL` discards, `> CON` prints to the transcript, `< NUL` reads
   end-of-file, `< CON` reads the console. A line of only redirections
-  (`> f`) truncates/creates the file.
+  (`> f`) truncates/creates the file. On a guarded line (`if`/`for`/`while`)
+  a redirection belongs to the body and is evaluated only when the body
+  actually runs (a false `if ... echo x > f` never truncates `f`, V38).
 - A batch file is a valid pipe stage and a valid redirect target/source.
 
 ---

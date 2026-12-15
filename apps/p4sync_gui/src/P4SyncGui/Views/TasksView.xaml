@@ -10,11 +10,9 @@
             <StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                     <TextBlock Text="View" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <ComboBox SelectedItem="{Binding Action}" Width="160"
-                              AutomationProperties.Name="Tasks view">
-                        <ComboBoxItem Content="today" IsSelected="True" />
-                        <ComboBoxItem Content="list" />
-                    </ComboBox>
+                    <ComboBox ItemsSource="{Binding Actions}"
+                              SelectedItem="{Binding Action, Mode=TwoWay}" Width="160"
+                              AutomationProperties.Name="Tasks view" />
                     <Button Content="Read tasks" Style="{StaticResource PrimaryButton}" Margin="12,0,0,0"
                             Command="{Binding RunCommand}" IsEnabled="{Binding App.IsIdle}"
                             AutomationProperties.Name="Read the device tasks" />

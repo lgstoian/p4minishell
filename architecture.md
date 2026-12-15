@@ -7,9 +7,9 @@ every detail. This file is deliberately **views, not details**: it never
 restates a module's feature list, a C prototype, a command's syntax, or a
 config value. Those live in the docs named below.
 
-- **Version:** v1.7.2 · **Status:** board-free release candidate (no hardware
-  sign-off for this version; the host gates are pre-flight only). This is an
-  **additive expansion**: no existing feature was removed or replaced.
+- **Version:** v1.7.3 — **Status:** release line verified on both boards (unit 864/0/2, three consecutive clean full
+  sweeps, v1.7.3 diagnostics layer green; see [`bugs.md`](bugs.md) and [`release.md`](release.md)); host gates are
+  pre-gates only. Additive expansion: no existing feature was removed or replaced throughout v1.7.
 
 | Question | Owning document |
 |----------|-----------------|
@@ -266,9 +266,9 @@ signed NATIVE/<APP>.P4X envelope        (one reserved blob path, no new format)
   and the single `native_exec_launch()` path; verification happens exactly once
   before mapping. There is still no SD code execution for ordinary apps, no
   MMU isolation and no second key: the verifier uses the one `p4sign` NVS key.
-  Board execution remains a hardware-verified step; no on-device launch is
-  claimed for this release candidate. Contract: [`ABI.md`](ABI.md) §4.1;
-  packaging: [`docs/native_packaging.md`](docs/native_packaging.md) §2.1.
+  Board execution remains a hardware-verified step (signed native bench payload
+  launched from `.bat` with unsigned/tampered refused); contract:
+  [`ABI.md`](ABI.md) §4.1; packaging: [`docs/native_packaging.md`](docs/native_packaging.md) §2.1.
 
 ---
 

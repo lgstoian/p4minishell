@@ -82,26 +82,29 @@ Regenerate the committed manifests after changing tags or components:
 
 ## 1. Project snapshot
 
-**v1.7.0 additive expansion (board-free release candidate).** An opt-in,
-signed native payload now has ONE loader path (`components/nativeexec`, launched
-only by a `.bat` shim through `natrun`); the gfx toolkit gained AA/gradient/
-atlas/composite; batch gained `func`/`return <expr>`/`%RESULT%`, `for /K`,
-`trap /on`, `str /rev|count|pad` and `map /values|incr`; HTML5/CSS/JS, the TUI
-cell frame and the modal runtime gained additive surfaces; all 21 reference
-apps (the consolidated suite, 40 → 21 with the deprecated apps migrated) emit
-additive `[M-RICH-*]` markers (pre-existing `[M-*]` preserved); and
-the host gate set now covers batch, webapp, gfx, tui, modal and apps. An
-in-progress visual redesign gives those apps distinct DOS dashboards and
-renders the HTML fixtures to labelled DOS-style host proof screenshots
-(`changelog.md` `[v1.7.0]`). Everything is host/static
-verified only — the on-board suites remain the authority (`harness.md` §0/§2.2).
-See [`changelog.md`](changelog.md) §v1.7.0 and [`architecture.md`](architecture.md)
+**v1.7.3 diagnostics + renderer integrity release.** The v1.7.0 line shipped
+the signed native payload (`components/nativeexec`, launched only by a `.bat`
+shim through `natrun`), AA/gradient/atlas/composite gfx, batch
+`func`/`return`/`for /K`/`trap`/`str`/`map`, HTML5/CSS/JS, the TUI cell frame and
+modal surfaces, the consolidated reference apps (29 launchables incl. the
+COMPANION/PIM modules) and `[M-RICH-*]` markers. v1.7.1 fixed cold power-on
+(V33: runtime GDB stub off by default) and v1.7.2 closed every open `bugs.md`
+entry. v1.7.3 adds the board-diagnostics layer (`tools/p4diag/`: panel truth,
+display, TUI conformance + serial-mirror alignment, gfx conformance +
+ghost-free present, layout, soak, apps sweep over all 29 `.bat` apps; suites
+`s31`-`s34`; 98 host gates / 46 canaries), the rotated-display gfx ghosting fix
+(V34), TUI/HTML Latin-1 rendering (V35), the bounce demo fix (V36), the audit
+2.4 UI/gfx/display burn-down (V37) and the P4Sync diagnostics workbench (`diag`
+command, module split, GUI Diagnostics page). On-board Unity is 864/0/2 on both
+boards; the three-sweep F27 gate is closed. Everything host-side is a pre-gate;
+the on-board suites remain the authority (`harness.md` §0/§2.2). See
+[`changelog.md`](changelog.md) and [`architecture.md`](architecture.md)
 ADR-15..17.
 
 | Field | Value |
 |-------|-------|
 | Name | P4MiniShell |
-| Version | **v1.7.2** (`p4minishell_config.h` version macros; config header/yaml are updated by the build owner, not the docs pass) |
+| Version | **v1.7.3** (`p4minishell_config.h` version macros; config header/yaml are updated by the build owner, not the docs pass) |
 | Type | Embedded shell + application framework (palmtop / PDA / writerdeck) |
 | Target | ESP32-P4 (host) + ESP32-C6 (co-processor over ESP-Hosted SDIO) |
 | Framework | ESP-IDF v5.5.6 |

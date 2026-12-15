@@ -6521,8 +6521,26 @@ static bool shell_execute_command_segment(char *command)
             }
         }
     }
-    shell_parse_redirection(command_buffer, &command_part, &redirect_target,
-                            &append_mode, &input_source, &missing_target);
+    /* A guarded line (`if`/`for`/`while`) owns the rest of the line as its
+     * command body. Any `>`/`>>`/`<` in that body applies only when the body
+     * actually runs: parsing it at the outer level would create/truncate the
+     * target file (or arm input redirection) even when the condition is
+     * false. Leave the line intact; the body re-enters this pipeline via
+     * batch_run_nested() and parses its own redirection there. */
+    {
+        char *guarded = shell_trim(command_buffer);
+        if (shell_command_is_guard(guarded)) {
+            command_part = guarded;
+            redirect_target = NULL;
+            append_mode = false;
+            input_source = NULL;
+            missing_target = false;
+        } else {
+            shell_parse_redirection(command_buffer, &command_part,
+                                    &redirect_target, &append_mode,
+                                    &input_source, &missing_target);
+        }
+    }
 
     /* A bare operator with no target is a DOS syntax error: the line never
      * runs and no file is touched. */

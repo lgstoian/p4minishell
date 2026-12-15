@@ -1,7 +1,6 @@
 # batch-baseline-v1 fixture=SHEET
 [M-RICH-SHEET] host language extract
 [M-DOS-SHEET] screen=SHEET-GRID panels=2 head="MICROSHEET" theme=amber bars=0 table=Y spark=0 status=Y
-W=microsheet
 1
 [M-RICH-SHEET-K] A1=10
 [M-RICH-SHEET-K] B1=20

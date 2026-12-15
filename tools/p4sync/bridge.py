@@ -114,7 +114,7 @@ MOCK_PNG = bytes.fromhex(
     "0000000d49444154789c636000020000050001a5f645400000000049454e44ae426082")
 MOCK_STATUS = "\n".join([
     "sync.proto: p4sync-1",
-    "sync.version: v1.7.2",
+    "sync.version: v1.7.3",
     "sync.features: " + ",".join(FIRMWARE_FEATURES),
     "sync.board: jc1060p470c",
     "sync.sd: mounted",
@@ -522,6 +522,15 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     bridge = Bridge(mock=args.mock, timeout=args.timeout, debug=args.debug)
+    # Preload the optional p4diag package before the stdin reader thread starts:
+    # its numpy import deadlocks in CPython on Windows when a daemon thread is
+    # already blocked reading a pipe (the GUI keeps stdin open for the whole
+    # session, so a lazy import in cmd_diag would hang the bridge). Missing
+    # p4diag is still tolerated lazily (cmd_diag reports E_UNSUPPORTED).
+    try:
+        import p4diag  # noqa: F401
+    except Exception:  # noqa: BLE001 - optional package
+        pass
     inbox: "queue.Queue[Optional[str]]" = queue.Queue()
     reader = threading.Thread(target=_stdin_reader, args=(inbox, bridge),
                               daemon=True)

@@ -17,7 +17,14 @@ public sealed class TasksViewModel : ObservableObject
     public ObservableCollection<string> Rows { get; } = new();
     public ObservableCollection<string> Output { get; } = new();
 
-    public string Action { get; set; } = "today";
+    public string[] Actions { get; } = { "today", "list" };
+
+    private string _action = "today";
+    public string Action
+    {
+        get => _action;
+        set => Set(ref _action, value ?? "today");
+    }
 
     public ICommand RunCommand { get; }
 

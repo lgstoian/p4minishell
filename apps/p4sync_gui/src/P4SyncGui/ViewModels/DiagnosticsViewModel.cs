@@ -68,11 +68,13 @@ public sealed class DiagnosticsViewModel : ObservableObject
         private set => Set(ref _output, value);
     }
 
+    public string[] Actions { get; } = { "sysinfo", "logs-save", "logs-trace" };
+
     private string _action = "sysinfo";
     public string Action
     {
         get => _action;
-        set => Set(ref _action, value);
+        set => Set(ref _action, value ?? "sysinfo");
     }
 
     public ICommand RunCommand { get; }

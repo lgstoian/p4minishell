@@ -1,7 +1,6 @@
 # batch-baseline-v1 fixture=BROWSER
 [M-RICH-BROWSER] host language extract
 [M-DOS-BROWSER] screen=BROWSER panels=3 head="P4 BROWSER" theme=ice bars=1 table=N spark=0 status=Y
-W=browser
 2
 [M-RICH-BROWSER-K] host=p4
 [M-RICH-BROWSER-K] port=80

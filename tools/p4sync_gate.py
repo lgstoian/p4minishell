@@ -204,6 +204,87 @@ def check_protocol(c: Checklist) -> None:
             P.newer_wins({"mtime": 10}, {"mtime": 10}) == "remote")
 
 
+def gui_page_template_problems(app_xaml: str, main_vm: str,
+                               views_dir: str) -> List[str]:
+    """Page ViewModels wired into MainViewModel must have a DataTemplate and a
+    matching Views/<Name>View.xaml. Without the template the ContentControl
+    renders the CLR type name instead of the page."""
+    templates = set(re.findall(
+        r'DataType="\{x:Type\s+vm:([A-Za-z0-9_]+)\}"', app_xaml or ""))
+    view_models = set(re.findall(
+        r'public\s+([A-Za-z0-9_]+ViewModel)\s+[A-Za-z0-9_]+\s*\{\s*get;\s*\}',
+        main_vm or ""))
+    problems: List[str] = []
+    for vm in sorted(view_models):
+        if vm not in templates:
+            problems.append(vm + ": missing DataTemplate in App.xaml")
+        view = vm[:-len("ViewModel")] + "View.xaml"
+        if not os.path.isfile(os.path.join(views_dir, view)):
+            problems.append(vm + ": missing Views/" + view)
+        elif not os.path.isfile(os.path.join(views_dir, view + ".cs")):
+            problems.append(vm + ": missing Views/" + view + ".cs code-behind")
+    return problems
+
+
+def gui_xaml_style_problems(gui_dir: str) -> List[str]:
+    """Every ``Style="{StaticResource KEY}"`` usage must target the style's
+    declared TargetType; WPF throws XamlParseException at page load if not."""
+    import xml.etree.ElementTree as ET
+
+    x_ns = "{http://schemas.microsoft.com/winfx/2006/xaml}"
+    styles_path = os.path.join(gui_dir, "Themes", "Styles.xaml")
+    try:
+        styles_root = ET.parse(styles_path).getroot()
+    except Exception as exc:  # noqa: BLE001
+        return ["Styles.xaml unreadable: %s" % exc]
+    target_types: Dict[str, str] = {}
+    for node in styles_root.iter():
+        if node.tag.split("}")[-1] != "Style":
+            continue
+        key = node.attrib.get(x_ns + "Key")
+        target = node.attrib.get("TargetType", "")
+        if key and target:
+            target_types[key] = target.split(":")[-1]
+    problems: List[str] = []
+    views_dir = os.path.join(gui_dir, "Views")
+    if not os.path.isdir(views_dir):
+        return ["missing Views directory"]
+    for name in sorted(os.listdir(views_dir)):
+        if not name.endswith(".xaml"):
+            continue
+        try:
+            root = ET.parse(os.path.join(views_dir, name)).getroot()
+        except Exception as exc:  # noqa: BLE001
+            problems.append("%s: XML parse error: %s" % (name, exc))
+            continue
+        for node in root.iter():
+            style = node.attrib.get("Style", "")
+            m = re.match(r"\{StaticResource\s+([A-Za-z0-9_]+)\}", style)
+            if not m:
+                continue
+            tag = node.tag.split("}")[-1]
+            target = target_types.get(m.group(1))
+            if target is None:
+                problems.append("%s: unknown style %r" % (name, m.group(1)))
+            elif tag != target:
+                problems.append("%s: <%s Style=%r> targets %s"
+                                % (name, tag, m.group(1), target))
+    return problems
+
+
+def check_gui_views(c: Checklist) -> None:
+    gui = os.path.join(GUI_ROOT, "src", "P4SyncGui")
+    problems = gui_page_template_problems(
+        _read(os.path.join(gui, "App.xaml")),
+        _read(os.path.join(gui, "ViewModels", "MainViewModel.cs")),
+        os.path.join(gui, "Views"))
+    c.check("every GUI page ViewModel has a DataTemplate and a View",
+            problems == [], "problems=%r" % problems)
+    style_problems = gui_xaml_style_problems(gui)
+    c.check("every GUI view XAML Style matches its TargetType",
+            style_problems == [], "problems=%r" % style_problems)
+
+
 def check_bridge(c: Checklist) -> None:
     temp = os.path.join(WORK, "p4sync-gate-%d" % os.getpid())
     shutil.rmtree(temp, ignore_errors=True)
@@ -1130,8 +1211,19 @@ def main(argv=None) -> int:
         bad_source = "import serial\nser = serial.Serial(port)\n"
         c.check("second-serial scanner can go red",
                 second_serial_hits(bad_source) != [])
+        gui = os.path.join(GUI_ROOT, "src", "P4SyncGui")
+        app_xaml = _read(os.path.join(gui, "App.xaml"))
+        main_vm = _read(os.path.join(gui, "ViewModels", "MainViewModel.cs"))
+        views_dir = os.path.join(gui, "Views")
+        full_ok = gui_page_template_problems(app_xaml, main_vm, views_dir) == []
+        broken = app_xaml.replace(
+            '<DataTemplate DataType="{x:Type vm:DiagnosticsViewModel}">', '')
+        c.check("GUI page template canary goes red on a missing page",
+                full_ok and gui_page_template_problems(
+                    broken, main_vm, views_dir) != [])
     else:
         check_bridge(c)
+        check_gui_views(c)
         check_no_serial_mock(c)
         check_cli(c)
         check_cli_smoke(c)

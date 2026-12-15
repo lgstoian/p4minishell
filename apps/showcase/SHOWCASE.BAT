@@ -261,7 +261,7 @@ calc MM=in2mm(%ctl_v%)
 calc KG=lb2kg(%ctl_v%)
 calc BIN=bin$(int(%ctl_v%))
 echo [M-PALM-CALC]
-echo %ctl_v% -> c2f=%F% mm=%MM% kg=%KG% bin=%BIN%
+echo %ctl_v% ^> c2f=%F% mm=%MM% kg=%KG% bin=%BIN%
 draw text 5 5 "%ctl_v%" 14
 draw text 8 7 "C to F   = %F%" 1
 draw text 8 8 "in to mm = %MM%" 1

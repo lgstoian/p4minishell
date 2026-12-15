@@ -133,12 +133,40 @@ These are the host-side systems behind [`AGENTS.md`](../AGENTS.md),
   accepted). `host_all_gates.py` exposes gate ids `visual` and
   `visual_canary`. See `harness.md` §2.1.
 - `p4sync_gate.py` — P4Sync bridge/CLI **board-free gate, never hardware
-  sign-off**: `--check` drives the real `bridge.py --mock` subprocess (51
-  checks over the JSON contract, marker/framing, incremental plan and the
-  shipped CLI composition), `--self-test` runs 22 red canaries and `--parity`
-  runs 65 firmware/host parity checks. It opens no
+  sign-off**: `--check` drives the real `bridge.py --mock` subprocess
+  (64 checks over the JSON contract, marker/framing, incremental plan, the
+  typed `diag` command and the shipped CLI composition), `--self-test` runs 24
+  red canaries and `--parity` runs 76 firmware/host parity checks. It opens no
   serial port and adds no firmware; gate ids `p4sync`/`p4sync_canary` in
   `host_all_gates.py`. See [`p4sync/README.md`](p4sync/README.md) §4.
+- **v1.7.3 board diagnostics** — `p4diag.py` / `p4diag/` (the "eyes": `panel`
+  same-state tree-vs-panel framebuffer truth, `display`, `tui` cell/colour/
+  dump/mirror-alignment conformance, `gfx` canvas conformance + ghost-free
+  present, `layout` rect invariants + modal/TUI states, `soak` state
+  transitions, `apps` launch/render/exit sweep over every shipped `.bat`).
+  `--self-test` runs 47 red canaries; `--profile quick|full` writes
+  `report.json` + `report.md` + artifacts. Drives only the sanctioned harness
+  (`p4test.device.Device`, DTR-safe). Host gate: `host_diag_gate.py --check`
+  (6 checks) / `--self-test` (8 canaries), gate ids
+  `diag`/`diag_canary`/`coverage`/`coverage_canary`.
+- `coverage_gate.py` — component coverage registry gate: every `@module`
+  component must be owned by a Unity test, a host gate, a suite or a p4diag
+  probe, or carry an explicit gap entry in `coverage_registry.json` (4 honest
+  gaps: camera, event_bus, state_machine, tab5kbd). Fails on an unowned
+  module, empty reason, unknown registry key, stale gap or empty module list;
+  `--self-test` runs 9 canaries.
+- `setup_board.py` — per-board `CONFIG.SYS` provisioning (byte-exact
+  pull/modify/push): COM3 `jc1060p470c` portrait (`ROTATE=90`), COM6
+  `m5stack_tab5` landscape (`ROTATE=90`), optional theme/brightness;
+  `--show`/`--check`/`--apply`; 14 self-test canaries.
+- `release_cut.py` — the mechanical release ritual: `stamp [X.Y.Z]` rewrites
+  every current-state version stamp (config macros/YAML, docs stamp table,
+  P4Sync host constants) and inserts changelog + release-notes skeletons,
+  `check` verifies the stamp table + config gate + P4Sync parity, `build`
+  builds the 4 targets and fails on any project warning, `package` runs
+  make_release all + SD archive + manifest + SHA verify + stale-artifact
+  prune, `publish` tags/pushes/creates the GitHub release; 17 self-test
+  canaries. See [`release.md`](../release.md) §1.
 - `host_os_gate.py` — v1.6 board-free **`os` facade pre-gate, never hardware
   sign-off**: compiles the pure parse/format region of the shipped
   `components/command/os_commands.c` with mock accessor snapshots and checks
@@ -167,7 +195,7 @@ These are the host-side systems behind [`AGENTS.md`](../AGENTS.md),
   58 assertions over the Q16 math and one `gfx_surface` raster path;
   `--self-test` runs 16 red canaries. Gate ids `engine3d`/`engine3d_canary`.
 
-`python tools/host_all_gates.py` now runs **94 gates / 44 canaries**; a pass is
+`python tools/host_all_gates.py` now runs **98 gates / 46 canaries**; a pass is
 a board-free pre-gate only, never hardware sign-off (`harness.md` §0/§2.2).
 
 The p4test runner also treats a zero-assertion `Checklist`/`SuiteResult` as a
@@ -357,7 +385,7 @@ holder per port.
   host subset of the same Unity sources on ESP-IDF's `linux` target, parses the
   same summaries, and (with `--static`) enforces `host_test_manifest.json`:
   every `test_*.c` included or excluded-with-reason, and the case count
-  regenerated (393 cases in the v1.7 tree). The lane compiles the **real**
+  regenerated (394 cases in the v1.7 tree). The lane compiles the **real**
   batch interpreter (`batch.c`, `batch_trap.c`, `batch_dim.c`, `batch_str.c`,
   `batch_map.c`, `error_strings.c`), not a second implementation;
   `test/host/main/host_batch_bridge.c` supplies the firmware/board symbols it
@@ -438,7 +466,7 @@ holder per port.
   `host_batch_run.py` as a library (fixtures in `tools/host/fixtures/apps/`,
   exact baselines in `baseline/`). Every app carries an additive `[M-RICH-*]`
   block; all pre-existing `[M-*]` markers are preserved. Current result:
-  **21 apps, 680 host assertions PASS, 47 hardware-dependent surfaces SKIP
+  **21 apps, 659 host assertions PASS, 47 hardware-dependent surfaces SKIP
   with a named reason (gfx/TUI/modal/webapp/native — never faked), 35 canaries**.
   The DOS-redesign pass adds per-app screen-structure assertions (panel/header
   counts, box-border rows and colour runs where available) and distinctness
@@ -489,8 +517,9 @@ holder per port.
   serial code, no second framing engine and **no firmware change**; the
   firmware's read-only `sync` handshake is reused as-is. Full contract:
   [`p4sync/README.md`](p4sync/README.md). Board-free verification:
-  `python tools/p4sync_gate.py --check` (51 checks) and `--self-test`
-  (22 canaries). The Windows WPF GUI lives in `apps/p4sync_gui/` and is a
+  `python tools/p4sync_gate.py --check` (64 checks), `--self-test`
+  (25 canaries) and `--parity` (76). The typed `diag` command runs the
+  board diagnostics over the same bridge; the GUI has a Diagnostics page. The Windows WPF GUI lives in `apps/p4sync_gui/` and is a
   JSON-lines client of the bridge, not a second transport
   ([`apps/p4sync_gui/README.md`](../apps/p4sync_gui/README.md)).
 - `radicale_fixture.py` — local CardDAV bench for `pim net` E2E: `serve`
@@ -533,6 +562,9 @@ holder per port.
   the printed wiring steps (see `tutorial_native.md` §10).
 - `capture_docs.py` — curated public screenshots into `docs/assets/`
   (non-destructive; see `docs/assets/README.md`).
+- `capture_demos.py` - capture the GFXTOOL bounce/plot/rich demo frames
+  from a board into `docs/assets/demos/` (same verb sequences as the
+  `apps/gfxdemo/GFXTOOL.BAT` legs; real device renders).
 
 ### P4Sync commands (host only, no board required for `--mock`)
 

@@ -219,9 +219,9 @@ dispatcher.
 The opt-in envelope (§2.1) is launchable today: the single loader
 (`components/nativeexec`), the `natrun` `.bat` front door and the read-only
 `native` diagnostics verb all exist, and the pure verifier
-(`components/nativepay`) checks the canonical bytes. On-device launch is still
-a hardware-verified step, so the board-free release candidate claims no board
-proof for it ([`ABI.md`](../ABI.md) §5, [`roadmap.md`](../roadmap.md)). Running
+(`components/nativepay`) checks the canonical bytes. On-device launch was
+verified on hardware in the v1.6.0/v1.7.x campaigns (a signed native bench
+payload launched from `.bat` with unsigned/tampered refused) ([`ABI.md`](../ABI.md) section 5, [`roadmap.md`](../roadmap.md)). Running
 *unmodified* foreign code still needs a dynamic linker/relocator and per-app
 memory protection, which this bare-metal ESP-IDF target does not provide — the
 signed envelope is the only additive launch route. C apps remain linked into

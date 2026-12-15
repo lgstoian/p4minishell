@@ -155,6 +155,7 @@ extern void test_find_unquoted_pipe(void);
 extern void test_redirect_target_kind(void);
 extern void test_redirect_parse_missing_target(void);
 extern void test_redirect_parse_handle_prefix(void);
+extern void test_guard_command_detection(void);
 
 /* --- test_browser_cache.c ------------------------------------ */
 extern void test_browser_image_cache_roundtrip(void);
@@ -633,6 +634,7 @@ void app_main(void)
     RUN_TEST(test_redirect_target_kind);
     RUN_TEST(test_redirect_parse_missing_target);
     RUN_TEST(test_redirect_parse_handle_prefix);
+    RUN_TEST(test_guard_command_detection);
 
     /* test_browser_cache.c */
     RUN_TEST(test_browser_image_cache_roundtrip);

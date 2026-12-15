@@ -32,6 +32,8 @@ $ActionButtons = @{
     screenshot = "Capture a device screenshot"
     files      = "Run a dry-run plan"
     pim        = "Build the full PIM image"
+    tasks      = "Read the device tasks"
+    diagnostics = "List diagnostic probes"
 }
 
 Add-Type @"
@@ -83,8 +85,9 @@ foreach ($page in $Pages) {
                     $invoke = $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
                     $invoke.Invoke()
                     Write-Output ("  invoked '{0}' on {1}" -f $ActionButtons[$page], $page)
-                    # The mock bridge needs time to answer before PrintWindow.
-                    Start-Sleep -Milliseconds 2500
+                    # The mock bridge needs time to answer before PrintWindow;
+                    # a diagnostics probe listing spawns the p4diag package.
+                    Start-Sleep -Milliseconds $(if ($page -eq "diagnostics") { 8000 } else { 2500 })
                 } else {
                     Write-Output ("  (no '{0}' button found on {1})" -f $ActionButtons[$page], $page)
                 }

@@ -223,9 +223,9 @@ webapp tick
 All 21 apps (the consolidated suite, including flagship `SHOWCASE`) emit
 `[M-RICH-*]`/`[M-DOS-*]`
 markers exercising these surfaces; pre-existing `[M-*]` markers are preserved.
-`python tools/host_apps_gate.py --check` proves them on the host (680
-assertions, 47 honest hardware SKIPs). The new transcript lines require a board rebaseline of
-`tools/appdiff/baseline/*.transcript.txt`.
+`python tools/host_apps_gate.py --check` proves them on the host (659
+assertions, 47 honest hardware SKIPs). The v1.7 `[M-RICH-*]` transcript lines
+were re-baselined on board in v1.7.3 (`tools/appdiff.py` 20/20 apps, 0 diffs).
 
 **Emoji.** Text renders emoji with a retro MS-DOS/CP437 look by default - no
 SD card or network needed - in the TUI and in LVGL. To use colour artwork,

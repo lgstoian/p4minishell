@@ -1219,6 +1219,15 @@ int shell_split_chain(char *text,
                       bool *truncated_out);
 
 /**
+ * True when @p text opens with the control-flow guard word `if`, `for` or
+ * `while` (case-insensitive, leading whitespace allowed). Such a line owns
+ * the rest of the line as its guarded body, so its chain separators and its
+ * redirection operators belong to the body and must only be evaluated when
+ * the body runs. Pure; shared by the chain splitter and the command pipeline.
+ */
+bool shell_command_is_guard(const char *text);
+
+/**
  * If @p text opens with `(`, find its balanced match. Quote/caret aware
  * (same rules as the scanners); nested parens count. Pure.
  *

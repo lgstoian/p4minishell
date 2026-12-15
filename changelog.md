@@ -12,6 +12,108 @@ release. For the current feature set see [`readme.md`](readme.md), for the
 grouped history and future direction see [`roadmap.md`](roadmap.md), and for
 open bugs see [`bugs.md`](bugs.md).
 
+## [v1.7.3] - 2026-12-15
+
+> **Diagnostics and renderer-integrity release.** Adds the deep board
+> diagnostics layer (panel truth, display/rotation, TUI render and serial
+> mirror, gfx conformance and ghost-free present, layout, soak, and a sweep
+> over all 29 launchable `.bat` apps), fixes the renderer/UI defects it exposed
+> (V34-V40), redesigns P4Sync as the diagnostics workbench, and refreshes the
+> docs, proofs and screenshots.
+
+### Added
+- **Board diagnostics (`tools/p4diag/` + `tools/p4diag.py`).** Seven probes
+  (`panel`, `display`, `tui`, `gfx`, `layout`, `soak`, `apps`), `quick`/`full`
+  profiles, `report.json`/`report.md` artifacts, `--json`, UTF-8 console
+  output and 47 pure canaries. The `apps` probe drives every launchable app
+  through its own marker, streaming capture and exit check (29/29 on both
+  boards, including HTML/TUI/GFX and one-shot emitters), deploying missing
+  manifest payloads and recovering a wedged console. Board-owned p4diag runs
+  start from a fresh boot and the apps sweep pins `P4_VGA=0` so the results
+  cannot inherit shell environment state. The TUI probe covers
+  glyph coverage, `tui dump`, cell identity and the serial mirror alignment
+  (Leg C); the gfx probe checks determinism and a ghost-free moved block; the
+  soak probe checks panel truth across help, modal, theme and restore.
+- **Diagnostic hardware suites** `s31_panel_truth`, `s32_tui_render`,
+  `s33_gfx_conformance`, `s34_shell_display` under `tools/suites/`.
+- **Board-free diagnostics gates** `tools/host_diag_gate.py` (package/CLI
+  compile, SPDX, sanctioned-harness and device-injection checks),
+  `tools/coverage_gate.py` (61 tagged modules, 57 owned, 4 documented gaps),
+  `tools/setup_board.py` (per-board `CONFIG.SYS` orientation provisioning,
+  COM3 portrait / COM6 landscape, with canaries) and `tools/release_cut.py`
+  (stamp/check/build/package/publish automation, 18 canaries).
+- **P4Sync diagnostics workbench.** Bridge split into
+  `common.py`/`session.py`/`handlers.py`/`bridge.py` with `BoardSession`
+  health/caching; new typed `diag` command (`action=probes|run|report`,
+  `profile`, `probe`, `out`) shared by the JSON-lines bridge and the agent CLI;
+  Windows WPF **Diagnostics** page (List probes, Run probe, Run full profile,
+  result rows, artifacts) and fixed **Tasks & Today** page. Gate is 64 checks /
+  25 red canaries / 78 parity checks; GUI builds with 0 warnings and passes 24
+  console assertions. All eleven GUI page captures were refreshed.
+- **Screenshots and docs.** 24 live device app captures (16 reference apps +
+  8 visual COMPANION/PIM modules, 600x1024 portrait) published through
+  `publish_gallery.py` after `gallery_audit.py`; three live GFXTOOL demo
+  captures (`bounce`, `plot`, `rich`, 1280x720 on the Tab5) via the new
+  `tools/capture_demos.py`; latest live Wikipedia proof republished through
+  `publish_proof.py`; `docs/assets/proof-index.html`, `docs/apps.md`,
+  `docs/assets/README.md`, `readme.md` and the version docs refreshed.
+- **Tests.** `test_guard_command_detection` in `test/main/test_shell_pipeline.c`
+  (registered in `test_main.c` and the host runner, now 394 cases). The
+  `appdiff` runner now reboots the board before capture so transcript
+  baselines cannot inherit TUI/browser state from a previous probe.
+
+### Fixed
+- **V34 - GFX ghosting/streaks on rotated displays.** Direct DPI VSYNC
+  partial-present staging now refuses rotated panels and falls back to LVGL's
+  rotated flush path, eliminating the bounce-demo ghosting and leftover trails
+  (`components/command/gfx_commands.c`).
+- **V35 - TUI/HTML Latin-1 rendering.** TUI cell fonts extended through
+  `tools/gen_tui_font.py` to cover ISO-8859-1 0xA0-0xFF, general punctuation,
+  box drawing, geometric shapes and symbols (regenerated `tui_fonts.c`);
+  `html_read.c` decodes the ISO-8859-1 named entities (`&eacute;`, `&ntilde;`,
+  ...); `dom_presentation()` passes Latin-1 letters and geometric shapes
+  through to the cell sink; panel/TUI captures settle 300 ms before reading.
+- **V36 - GFXTOOL bounce demo.** Auto-plays the paddle (clamped 24..216),
+  respawns the ball after a miss and resets the scoreboard after three misses
+  instead of `LIVES -27`.
+- **V37 - Audit 2026-12 section 2.4 (26 UI/gfx/display items).** 23 fixed with
+  tests, 3 already fixed earlier: TUI pane split rollback, status/address bar
+  UTF-8 boundaries, table cursor/selection, transcript eviction/remeasure/
+  padding, header memory 64-bit and notification escaping, modal mutex/locking/
+  statusline/timeout, VGA surface leak, keyboard height under port lock, gfx
+  tilemap/layer-present and gfx3d view-space light shading with the front-face
+  normal oriented to the cull winding.
+- **V38 - Guarded redirection on a false condition.** `if <false> echo x > f`
+  no longer truncates/creates `f` (`for`/`while` bodies likewise): guard lines
+  defer `>`/`>>`/`<` to the body, which re-enters the pipeline only when it
+  runs. Fixed the cold-seed failure of `SHEET` on the Tab5.
+- **V39 - Unescaped `->` in app echoes.** WRITER and SHOWCASE echo arrows are
+  caret-escaped, removing the `redirection: failed` errors and junk SD-root
+  files; WRITER transcript baseline refreshed.
+- **V40 - P4Sync GUI page wiring and persistent `diag` deadlock.** Added the
+  missing `TasksViewModel`/`DiagnosticsViewModel` DataTemplates and view
+  code-behind, fixed the `CodeBox` style target and the string ComboBox
+  bindings, and preloaded optional `p4diag` before the bridge stdin reader
+  thread (numpy import deadlocks on Windows when a daemon thread blocks reading
+  a pipe). `p4sync_gate.py` adds page-template, code-behind and XAML
+  Style/TargetType checks plus a red canary.
+
+### Changed
+- On-board Unity suite: **864 tests, 0 failures, 2 ignored** on COM3 and COM6;
+  host lane manifest **394 cases**.
+- Host pre-gate set: **98 gates / 46 canaries** (up from 94/44 with the new
+  diagnostics and coverage gates); P4Sync gate 64 checks / 25 canaries /
+  78 parity checks; GUI 24 assertions.
+- App transcript parity: 20/20 apps, 0 diffs after the WRITER baseline refresh.
+- Board profiles: COM3 (`jc1060p470c`) portrait 600x1024, COM6
+  (`m5stack_tab5`) landscape 1280x720, both `ROTATE=90` in per-board
+  `CONFIG.SYS`; `dependencies.lock` refreshed to the validated component set.
+- Host-fixture baselines refreshed to match the current interpreter (`set`
+  assignments no longer echo): apps gate 21 apps / 659 host assertions /
+  47 honest SKIPs, batch gate 3 fixtures / 40 assertions. `tools/appdiff.py`
+  waits cover the opt-in P4_VGA panel on the slower Tab5 sweep and its 80x25
+  landscape baselines were refreshed on COM6 (BROWSER glyph/logo update).
+
 ## [v1.7.2] - 2026-12-14
 
 > **Complete bug-fix release.** Every entry in [`bugs.md`](bugs.md) is now in a

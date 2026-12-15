@@ -5,9 +5,10 @@
 > `edit` feature, edge case, keyboard/serial cheat sheets, and a line-number
 > gutter guide. This file is the quick overview.
 
-> **Current source build (v1.7.2):** board-free release candidate, no hardware
-> sign-off for this version. The editor was last hardware-verified on COM3 in
-> v1.4.3 (ESP-IDF v5.5.6). The editor is one of 13 modal surfaces on the shared runtime (the 12
+> **Current source build (v1.7.3):** verified on both boards (unit 864/0/2;
+> editor suite green; V8 chunked rebuild + V26 save-during-pass fixed and
+> hardware-verified). The editor was last hardware-verified on COM3/COM6 in
+> the v1.7.3 session (ESP-IDF v5.5.6). The editor is one of 13 modal surfaces on the shared runtime (the 12
 > ready-made `dialog`, `list`, `ask`, `browse`, `view`, `hexview`, `image`, `form`, `form-ex`,
 > `picker`, `progress` and browser `html` surfaces, plus the editor) and shares the 80x25 transcript region;
 > the TUI cell buffer (`components/tui/`), the `draw` verbs, and the `gfx`

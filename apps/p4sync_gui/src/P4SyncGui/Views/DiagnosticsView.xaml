@@ -78,12 +78,9 @@
                 <TextBlock Text="Device diagnostics &amp; logs" Style="{StaticResource SectionTitle}" />
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                     <TextBlock Text="Action" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <ComboBox SelectedItem="{Binding Action}" Width="180"
-                              AutomationProperties.Name="Diagnostic action">
-                        <ComboBoxItem Content="sysinfo" IsSelected="True" />
-                        <ComboBoxItem Content="logs-save" />
-                        <ComboBoxItem Content="logs-trace" />
-                    </ComboBox>
+                    <ComboBox ItemsSource="{Binding Actions}"
+                              SelectedItem="{Binding Action, Mode=TwoWay}" Width="180"
+                              AutomationProperties.Name="Diagnostic action" />
                     <Button Content="Run diagnostic" Style="{StaticResource PrimaryButton}" Margin="12,0,0,0"
                             Command="{Binding RunCommand}" IsEnabled="{Binding App.IsIdle}"
                             AutomationProperties.Name="Run the selected diagnostic" />
@@ -91,8 +88,8 @@
                             Command="{Binding ConfigGetCommand}" IsEnabled="{Binding App.IsIdle}"
                             AutomationProperties.Name="Read the device config table" />
                 </StackPanel>
-                <TextBlock Text="{Binding Output, Mode=OneWay}" Style="{StaticResource CodeBox}"
-                           Height="160" AutomationProperties.Name="Diagnostic output" />
+                <TextBox Text="{Binding Output, Mode=OneWay}" Style="{StaticResource CodeBox}"
+                         Height="160" AutomationProperties.Name="Diagnostic output" />
             </StackPanel>
         </Border>
 

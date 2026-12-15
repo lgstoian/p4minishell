@@ -466,10 +466,28 @@ def cmd_package(_args):
     ver = read_config_version()
     v = version_v(ver)
     py = sys.executable
-    rc, out = run([py, os.path.join(ROOT, "tools", "make_release.py"), "all"])
+    # `make_release.py all` only merges one board by default, but every release
+    # ships both firmware images and both test images. Pass the JC1060P470C
+    # board explicitly to `all`, then merge the Tab5 board and its test image.
+    rc, out = run([
+        py, os.path.join(ROOT, "tools", "make_release.py"), "all",
+        "--board", "jc1060p470c", "--build-dir", "build",
+        "--test-bin", os.path.join("test", "build",
+                                   "p4minishell_tests.bin"),
+    ])
     print("\n".join(out.strip().splitlines()[-4:]))
     if rc != 0:
         print("make_release all FAILED")
+        return 1
+    rc, out = run([
+        py, os.path.join(ROOT, "tools", "make_release.py"), "bins",
+        "--board", "m5stack_tab5", "--build-dir", "build-tab5",
+        "--test-bin", os.path.join("test", "build-tab5",
+                                   "p4minishell_tests.bin"),
+    ])
+    print("\n".join(out.strip().splitlines()[-3:]))
+    if rc != 0:
+        print("make_release bins (m5stack_tab5) FAILED")
         return 1
     rc, out = run([py, os.path.join(ROOT, "tools", "make_sd_archive.py")])
     print("\n".join(out.strip().splitlines()[-2:]))
@@ -604,6 +622,10 @@ def self_test():
         d = hashlib.sha256(b"hello").hexdigest()
         ck("sha helper matches known digest",
            d == hashlib.sha256(open(fp, "rb").read()).hexdigest())
+        src = open(__file__, encoding="utf-8").read()
+        ck("package merges both boards",
+           '"m5stack_tab5", "--build-dir", "build-tab5"' in src and
+           '"jc1060p470c", "--build-dir", "build"' in src)
         # exercise the pure verifier by monkeypatching ROOT is overkill;
         # check the digest function result instead.
     finally:

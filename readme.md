@@ -32,15 +32,14 @@ device - the live Wikipedia article is fetched and rendered whole. The showcase 
 ### Wikipedia in our browser
 
 Two evidence-backed views of the same DOM/CSS engine: a deterministic **host
-proof** of the saved ESP32 article fixture, and an **archived live board
-capture** of the real HTTPS article from the v1.4.4 hardware campaign. The
-host image is **not a device capture**; the live image is **not a new v1.7.0
-hardware result** — board recapture for this cycle is still pending. Full
-tutorial: [`web.md`](web.md).
+proof** of the saved ESP32 article fixture, and the **latest live board
+capture** of the real HTTPS article (staged by the v1.7 `s21_wikipedia` live
+leg and published through `tools/publish_proof.py`). The host image is **not a
+device capture**. Full tutorial: [`web.md`](web.md).
 
-| Host proof (first 25 rows, `wiki_esp32.html`) | Live board proof (archived v1.4.4, real HTTPS) |
+| Host proof (first 25 rows, `wiki_esp32.html`) | Live board proof (real HTTPS, v1.7 live leg) |
 |---|---|
-| ![ESP32 Wikipedia article, first 25 rows, as a labelled DOS host proof](docs/assets/web/wiki_esp32.png) | ![Live on-device Wikipedia render from the v1.4.4 campaign](docs/assets/proof/wikipedia_live.png) |
+| ![ESP32 Wikipedia article, first 25 rows, as a labelled DOS host proof](docs/assets/web/wiki_esp32.png) | ![Live on-device Wikipedia render from the v1.7 live leg](docs/assets/proof/wikipedia_live.png) |
 
 **Visual direction.** P4MiniShell deliberately looks like a modern take on
 retro MS-DOS: an 80x25 CP437 cell grid, box-drawn panels, the DOS/CGA palette,
@@ -111,8 +110,9 @@ presentation:
 
 The four showcase PNGs are committed both under [`screenshots/web/`](screenshots/web/)
 and as byte-identical documentation copies under [`docs/assets/web/`](docs/assets/web/).
-All of these images are labelled host-generated proofs; hardware recapture is
-pending. The checked gallery of verified captures — with host proofs explicitly marked —
+All of these web images are labelled host-generated proofs; the live device
+captures (apps, demos, Wikipedia) are tracked in `docs/assets/apps/`,
+`docs/assets/demos/` and `docs/assets/proof/`. The checked gallery of verified captures - with host proofs explicitly marked -
 is [`docs/assets/proof-index.html`](docs/assets/proof-index.html), and the richer
 per-app proofs (including the browser, dashboard and live Wikipedia render) are
 in the [reference app gallery](docs/apps.md) and
@@ -146,6 +146,16 @@ and the `apps-proof/` set is host-generated); the full set is in
 [`app gallery`](docs/apps.md); headless services and one-shot transcript emitters
 are verified by markers instead. `screenshots/` is git-ignored scratch except
 for the committed `screenshots/web/*.png` proof set linked above.
+
+The v1.7.3 **live device app gallery** covers 24 visual launch apps (the 16
+reference apps plus the 8 visual COMPANION/PIM modules; see the
+[reference app gallery](docs/apps.md) and
+[`docs/assets/README.md`](docs/assets/README.md)). The three migrated GFXTOOL
+workbench demos were captured on the Tab5 by `tools/capture_demos.py`:
+
+| Bounce / Paddle | Plot (sin/cos + scatter) | Rich gfx |
+|---|---|---|
+| ![GFXTOOL bounce demo](docs/assets/demos/gfxtool-bounce.png) | ![GFXTOOL plot demo](docs/assets/demos/gfxtool-plot.png) | ![GFXTOOL rich gfx demo](docs/assets/demos/gfxtool-rich.png) |
 
 The `screenshot` command reports success in the header notification only
 (v1.4.3); the transcript stays clean, and only errors are printed.
@@ -183,28 +193,31 @@ background jobs, and a C app ABI included.
 
 ---
 
-## Current state (v1.7.2)
+## Current state (v1.7.3)
 
-v1.7.2 is frozen on **ESP-IDF v5.5.6**. A hardware session on 2026-12-10 ran
-both boards (COM3 JC1060P470C, COM6 M5Stack Tab5): the on-board Unity suite is
-green (**862 tests, 0 failures, 2 ignored** on each board), the Wi-Fi, captive
-portal and chat fixes were verified, and bidirectional board-to-board chat
-works. The full `p4test` sweep still has open failures tracked in
-[`bugs.md`](bugs.md) (V23), so **no full hardware sign-off is claimed** for
-v1.7.0; the host/static gates remain pre-gates only (see
-[`harness.md`](harness.md) §2.2). It is an **additive expansion** over v1.6.0:
-browser transport honesty and DOM/CSS fidelity, PIM completion, the SHEET/CALC
-apps, the Mode 13h indexed canvas, the QuickJS host tier, richer graphics on the
-one raster path, and the MCP/power/USB hardening. The first public release was v1.0.0
-(2026-09-18). Earlier firmware was hardware-verified on the
-ESP32-P4 Function EV Board (JC1060P470C, JD9165 panel, GT911 touch, SD card)
-and on the M5Stack Tab5 (ILI9881C/ST7123 720x1280 DSI, ES8388 audio, hosted C6
-Wi-Fi + BLE, Tab5Keyboard input with two independent RGB LEDs, INA226 pack
-gauge with charging, RX8130CE RTC, BMI270 IMU with tilt auto-rotate, and an
-SC202CS MIPI-CSI camera that captures BMP stills) in the v1.4.x campaigns; the
-host gates are wired into CI for this release. See
-[`test/README.md`](test/README.md) for the current unit-test count and
-[`tools/README.md`](tools/README.md) for the hardware drivers.
+v1.7.3 is frozen on **ESP-IDF v5.5.6**. It is the **diagnostics and renderer
+integrity release** on top of the verified v1.7.0–v1.7.2 line: the on-board
+Unity suite is green (**864 tests, 0 failures, 2 ignored** on each board), the
+v1.7.0 line passed three consecutive clean full `p4test` sweeps on both boards
+plus dogfood and 20/20 boot soaks (F27 closed), v1.7.1 fixed cold power-on on
+the JC1060P470C (the runtime GDB stub config), and v1.7.2 closed the last open
+entries in [`bugs.md`](bugs.md). The v1.7.3 work adds a real board-diagnostics
+layer (`tools/p4diag/`, the `s31`–`s34` suites and the `apps` sweep), fixes
+the TUI/gfx/display defects it exposed, and redesigns P4Sync as the diagnostics
+workbench (module split, typed `diag` command, GUI Diagnostics page). Both
+boards run the new default orientations: COM3 `jc1060p470c` portrait
+(`ROTATE=90`) and COM6 `m5stack_tab5` landscape (`ROTATE=90`). The genuine
+host pre-gates remain pre-gates only, never hardware sign-off (see
+[`harness.md`](harness.md) §2.2). The first public release was v1.0.0
+(2026-09-18). Earlier firmware was hardware-verified on the ESP32-P4 Function
+EV Board (JC1060P470C, JD9165 panel, GT911 touch, SD card) and on the M5Stack
+Tab5 (ILI9881C/ST7123 720x1280 DSI, ES8388 audio, hosted C6 Wi-Fi + BLE,
+Tab5Keyboard input with two independent RGB LEDs, INA226 pack gauge with
+charging, RX8130CE RTC, BMI270 IMU with tilt auto-rotate, and an SC202CS
+MIPI-CSI camera whose init is verified with `snap` still honest-failing and
+labelled experimental). See [`test/README.md`](test/README.md) for the current
+unit-test count and [`tools/README.md`](tools/README.md) for the hardware
+drivers.
 
 **New in v1.6.0 (all additive):**
 
@@ -233,11 +246,11 @@ host gates are wired into CI for this release. See
   progress, extended form and a suspendable session stack.
 - **Verification:** host gates for batch, webapp, gfx, tui, modal **and the
   consolidated 21 reference apps** (`tools/host_apps_gate.py --check`: 21 apps,
-  680 host assertions, 47 hardware surfaces honestly SKIP, 35 red canaries),
+  659 host assertions, 47 hardware surfaces honestly SKIP, 35 red canaries),
   plus false-green hardening and labelled screenshot proofs. The new
-  `[M-RICH-*]` transcript lines require a **board rebaseline of
-  `tools/appdiff/baseline/*.transcript.txt`**; no hardware parity is claimed
-  for v1.6.0. All host passes are pre-gates; board sign-off is still open.
+  `[M-RICH-*]` transcript lines required a board rebaseline of
+  `tools/appdiff/baseline/*.transcript.txt` (completed on board in v1.7.3:
+  20/20 apps, 0 diffs). All host passes are pre-gates.
 
 **New in v1.7.0 (all additive):**
 
@@ -269,19 +282,79 @@ host gates are wired into CI for this release. See
   networking seam; extended power-wake and USB MSC host checks are board-free,
   with physical USB attach an explicit SKIP. CAS/ZIP/math stubs are implemented
   or report an honest "not implemented".
-- **Verification.** `tools/host_all_gates.py` runs **94 gates / 44 canaries**;
-  `green_guard.py --strict` reports **862 tests, 0 errors, 0 warnings**; the host
-  Unity lane has **393 cases**; the app proof gate covers **21 apps / 680 host
+- **Verification.** `tools/host_all_gates.py` runs **98 gates / 46 canaries**
+  (94/44 at v1.7.0 before the v1.7.3 diagnostics/coverage gates);
+  `green_guard.py --strict` reports **864 tests, 0 errors, 0 warnings**; the host
+  Unity lane has **394 cases**; the app proof gate covers **21 apps / 659 host
   assertions / 47 honest SKIPs**. All are board-free pre-gates; no hardware
   sign-off is claimed.
 
-**Visual redesign (in progress, board-free).** Alongside the v1.7.0 expansion, the reference
-apps are being redrawn as distinct DOS dashboards (boxed panels, status bars,
-ASCII/CP437 charts, one flagship showcase), and the HTML fixtures above are
-rendered into DOS-style browser screenshots. These are host-generated proofs
-checked by `tools/visual_proof_gate.py --check`, not device captures; no
-hardware result is claimed. See the [changelog](changelog.md) `[v1.7.0]`
-section and the [app gallery](docs/apps.md).
+**New in v1.7.1 / v1.7.2 (fixes):**
+
+- **Cold power-on (V33, v1.7.1).** `CONFIG_ESP_SYSTEM_GDBSTUB_RUNTIME=y` turned
+  a cold power-on on the JC1060P470C into the USB-Serial-JTAG console flood;
+  the runtime GDB stub is no longer enabled by default (the flash coredump
+  stays, `debug gdb on` reports honestly). Verified by a cold power-on.
+- **v1.7.2 closed every open entry in [`bugs.md`](bugs.md)**: empty PIM stores
+  now answer in protocol with an empty PIMX frame and a `full-image` board
+  baseline runs CLEAN; P4Sync status parsing tolerates prompt-glued lines;
+  the P4Sync parity canary bumps the live patch digit; V1–V9/V14/V24/V33 were
+  reconciled with their evidence (USB MSC confirmed with a physical 28.9 GiB
+  stick, screenshot determinism rebaselined + two passes, appdiff 20/20,
+  gallery republished through the identity audit).
+
+**New in v1.7.3 (diagnostics + renderer integrity):**
+
+- **Board diagnostics layer** — `tools/p4diag/` + `tools/p4diag.py` with seven
+  probes (`panel`, `display`, `tui`, `gfx`, `layout`, `soak`, `apps`), typed
+  checks/artifacts and `report.json`/`report.md` output; 47 board-free
+  self-test canaries; host gate `tools/host_diag_gate.py`; suites `s31`–`s34`.
+  `panel` proves the scanned MIPI-DSI framebuffer against the LVGL tree in the
+  same state (rotation-aware, masked transient chrome); `tui` samples DOS
+  palette cells, `tui dump /a` colour runs and the serial-mirror cell-grid
+  alignment (box corners, nested sub-windows, tables, bars); `gfx` checks
+  scripted canvas pixels, determinism and ghost-free presents; `apps` launches
+  all 29 shipped `.bat` apps and verifies start, rendered-screen change,
+  TUI/HTML specifics and a clean exit (123/123 checks on COM3).
+- **GFX ghosting/streaks fixed (V34).** The direct VSYNC partial-present path
+  wrote logical dirty rectangles with a logical stride straight into the
+  native framebuffer; under the new board rotations that smeared streaks
+  across the panel (the bounce ghosting). The path now refuses rotated
+  displays and falls back to LVGL's rotated flush.
+- **TUI/HTML Latin-1 rendering (V35).** The embedded TUI cell font now covers
+  ISO-8859-1 letters, general punctuation and geometric shapes (regenerated
+  from unscii-8); the DOM entity table decodes the ISO-8859-1 named entities
+  (`&eacute;`, `&ntilde;`, ...) and `dom_presentation` lets those glyphs
+  through instead of `?`. `café` now renders as `café` in the TUI page and
+  in `tui dump`.
+- **GFXTOOL bounce demo (V37).** Auto-playing paddle (tracks the ball when no
+  key is pressed), respawn after a miss, scoreboard reset after 3 misses —
+  no more `LIVES -27` with a vanished ball.
+- **UI/gfx/display audit burn-down.** All 26 items of
+  [`docs/AUDIT_2026-12.md`](docs/AUDIT_2026-12.md) §2.4 triaged: 23 fixed
+  (pane rollback, HUD flash repaint, table cursor off-by-one, UTF-8 bars,
+  page-shot safety, modal statusline storage, modal/LLVGL lock order, VGA leak,
+  transcript padding/remeasure/eviction, header percentage/RSSI/`#`/charging
+  panel, touch-handle accessor, keyboard lock, tilemap atlas width,
+  layer-present tail, gfx3d view-space light) and 3 already fixed earlier.
+- **P4Sync as the diagnostics workbench.** Bridge split into
+  `common.py`/`session.py`/`handlers.py`/`bridge.py`; `BoardSession` health
+  tracking; typed `diag` bridge/CLI command (`probes|run|report`) over the
+  same `p4diag` package; GUI Diagnostics page with probe/profile runs, result
+  table and artifacts; parity 78 checks, bridge 64 checks, 25 red canaries.
+- **Tooling.** `tools/coverage_gate.py` component→test coverage registry
+  (4 documented gaps); `tools/setup_board.py` per-board `CONFIG.SYS`
+  provisioning; `tools/release_cut.py` automates version stamps, build,
+  package and publish; host pre-gates grew to **98 gates / 46 canaries**.
+
+**Visual redesign (verified in v1.7.3).** The reference apps were redrawn as
+distinct DOS dashboards (boxed panels, status bars, ASCII/CP437 charts, one
+flagship showcase), and the HTML fixtures render into DOS-style browser
+screenshots. The host-generated proof set is checked by
+`tools/visual_proof_gate.py --check`; the 24 live device app captures and the
+three GFXTOOL demo captures are published in the [app gallery](docs/apps.md)
+after `tools/gallery_audit.py`. See the [changelog](changelog.md) v1.7.3
+section.
 
 **Implemented and verified**
 
@@ -655,10 +728,14 @@ dashboard, files, screenshot, PIM, apps, shell, plan, tasks, diagnostics,
 settings), SDFX
 push/pull, a screenshot preview verified by PNG SHA-256/size, stale
 `image.json` recovery and credentials in Windows Credential Manager. Run the
-board-free gate with `python tools/p4sync_gate.py --check` (51 checks;
-`--self-test` runs 22 red canaries); `--mock` needs no board and no pyserial.
+board-free gate with `python tools/p4sync_gate.py --check` (64 checks;
+`--self-test` runs 25 red canaries; `--parity` 78 checks); `--mock` needs no
+board and no pyserial.
 The dedicated guide with capabilities, CLI examples and **screenshots of the
-GUI pages** is [`p4sync.md`](p4sync.md). The downloadable Windows binary
+GUI pages** is [`p4sync.md`](p4sync.md). The `diag` command runs the p4diag
+probes over the bridge and projects them on the Diagnostics page. The redesigned
+bridge is split into `common.py`/`session.py` (BoardSession health
+tracking)/`handlers.py`/`bridge.py`. The downloadable Windows binary
 is built by `python tools/make_release.py p4sync`. Lower-level details are in
 [`tools/p4sync/README.md`](tools/p4sync/README.md) and
 [`apps/p4sync_gui/README.md`](apps/p4sync_gui/README.md). A mock pass is a
@@ -744,8 +821,9 @@ uncoloured, machine-parsable rows for pipes and scripts.
 All of it is batch-callable; see [`documentation.md`](documentation.md)
 ("Expanded subsystems") for the one-owner mapping and the batch/SD-app
 compatibility contract, and [`SDK.md`](SDK.md) for the verb and ERRORLEVEL
-conventions. These surfaces are board-free host-gated pre-gates only — hardware
-sign-off on COM3/COM6 is still pending (`harness.md` §0/§2.2).
+conventions. These surfaces are board-free host-gated pre-gates only; the
+on-board unit suite (864/0/2 both boards) and the v1.7.x hardware records
+remain the authority (`harness.md` sections 0/2.2).
 
 ---
 
@@ -897,8 +975,12 @@ of truth is `sdkconfig.defaults`). Adding a board is documented in
   `python tools/host_modal_gate.py --check`, `python tools/gfx_toolkit_test.py
   --host`, `python tools/host_apps_gate.py --check` (21 apps, consolidated),
   `python tools/host_app_coverage_gate.py --check` (29 launch apps + APPLIB / 14 rendered proofs),
-  `python tools/p4sync_gate.py --check` / `--self-test` (51 checks, 22 canaries;
-  the Windows GUI build/tests run on a `windows-latest` job),
+  `python tools/p4sync_gate.py --check` / `--self-test` (64 checks, 25 canaries;
+  `--parity` 78; the Windows GUI build/tests run on a `windows-latest` job),
+  the v1.7.3 diagnostics gates (`python tools/p4diag.py --self-test`,
+  `python tools/host_diag_gate.py --check` / `--self-test`,
+  `python tools/coverage_gate.py --check` / `--self-test`) and the `s31`–`s34`
+  board suites,
   the new v1.6.0 subsystem gates `python tools/host_os_gate.py --check`,
   `host_power_gate.py --check`, `host_audio_gate.py --check`,
   `host_video_gate.py --check` and `host_engine3d_gate.py --check`,
@@ -906,9 +988,9 @@ of truth is `sdkconfig.defaults`). Adding a board is documented in
   `gallery_audit.py`, `gallery_audit_selftest.py`) and the visual proof gates
   (`python tools/make_web_screenshots.py --check`,
   `python tools/visual_proof_gate.py --check` / `--self-test`).
-  `python tools/host_all_gates.py` runs 94 gates / 44 canaries; a pass is never
-  hardware sign-off (`harness.md` §0/§2.2); the app transcript goldens await a
-  board rebaseline.
+  `python tools/host_all_gates.py` runs 98 gates / 46 canaries; a pass is never
+  hardware sign-off (`harness.md` §0/§2.2); the app transcript goldens were
+  re-captured on board (20/20 apps, 0 diffs).
 
 See [bugs.md](bugs.md) for the reporting template and [ai-context.md](ai-context.md)
 for the change/verification rules.

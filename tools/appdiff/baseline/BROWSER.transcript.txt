@@ -14,7 +14,7 @@ gfx vga: mode=indexed w=N h=N vram_bytes=N palette=N scale=N
 [M-VGA-BROWSER-DONE]
 title: set to 'Browser'
 [M-BROWSER-OPEN]
-sd:/WEB/INDEX.HTML +==================================================================+ | PNMINISHELL // SYSTEM MONITOR [N] BOARD [N] DOCS [Q] | +==================================================================+ ? DEVICE DASHBOARD ==================== +--- SYSTEM TABLE -----------------------------------------------+ | SUBSYSTEM STATE DETAIL | +------------------------------------------------------------------+ JS online: DOM + CSS + image + events SUBSYSTEM STATE DETAIL -------------------------------------- CPU ESPN-PN N MHz dual-core RADIO ESPN-CN Wi-Fi over SDIO STORAGE microSD N.N GiB FAT DISPLAY MIPI-DSI N x N +--- LOGO / CELL PREVIEW ------------------------------------------+ links browser.open.request=sd:/WEB/INDEX.HTML
+sd:/WEB/INDEX.HTML +==================================================================+ | PNMINISHELL // SYSTEM MONITOR [N] BOARD [N] DOCS [Q] | +==================================================================+ ▶ DEVICE DASHBOARD ==================== +--- SYSTEM TABLE -----------------------------------------------+ | SUBSYSTEM STATE DETAIL | +------------------------------------------------------------------+ JS online: DOM + CSS + image + events SUBSYSTEM STATE DETAIL -------------------------------------- CPU ESPN-PN N MHz dual-core RADIO ESPN-CN Wi-Fi over SDIO STORAGE microSD N.N GiB FAT DISPLAY MIPI-DSI N x N +--- LOGO / CELL PREVIEW ------------------------------------------+ [PN logo] links browser.open.request=sd:/WEB/INDEX.HTML
 browser.open.effective=sd:/WEB/INDEX.HTML
 browser.open.status=N
 browser.open.mime=-
