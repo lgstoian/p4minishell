@@ -454,8 +454,19 @@ void dom_node_reset_style(dom_node_t *node)
     node->italic = false;
     node->underline = false;
     node->border = false;
+    node->border_style = 0;
+    node->border_fg = 16;
     node->margin_top = node->margin_bottom = node->margin_left = node->margin_right = 0;
     node->padding_top = node->padding_bottom = node->padding_left = node->padding_right = 0;
+    node->width = node->height = 0;
+    node->width_pct = node->height_pct = 0;
+    node->gap = 0;
+    node->flex_dir = 0;
+    node->flex_wrap = false;
+    node->flex_grow = 0;
+    node->justify = 0;
+    node->align_items = 0;
+    node->nowrap = false;
     node->border_radius = 0;
     node->shadow_set = false;
     node->shadow_dos = 0;
@@ -1168,14 +1179,104 @@ static void dom_css_background(dom_node_t *node, const char *value)
     }
 }
 
+/** Parse a CSS box length to whole cells. px is 8 px/cell (the shared
+ *  logical grid base); em/rem are one cell per em; unitless counts as cells. */
+static int dom_css_cells(const char *value)
+{
+    double n;
+    char *end = NULL;
+
+    if (value == NULL) return 0;
+    while (*value == ' ' || *value == '\t') value++;
+    n = strtod(value, &end);
+    if (end == value) return 0;
+    while (*end == ' ') end++;
+    if (strncasecmp(end, "px", 2) == 0) n = n / 8.0;
+    else if (strncasecmp(end, "em", 2) == 0 || strncasecmp(end, "rem", 3) == 0) {
+        /* one em is one cell */
+    } else if (strncasecmp(end, "ch", 2) == 0) {
+        /* one ch is one cell */
+    }
+    if (n > 400.0) n = 400.0;
+    if (n < -400.0) n = -400.0;
+    return (int)(n < 0.0 ? n - 0.5 : n + 0.5);
+}
+
+/** Width/height parser: cells in *cells, percentage in *pct (0 = absolute). */
+static bool dom_css_box_size(const char *value, int *cells, uint8_t *pct)
+{
+    double n;
+    char *end = NULL;
+
+    *cells = 0;
+    *pct = 0;
+    if (value == NULL) return false;
+    while (*value == ' ' || *value == '\t') value++;
+    if (strncasecmp(value, "auto", 4) == 0 || strncasecmp(value, "none", 4) == 0) return true;
+    n = strtod(value, &end);
+    if (end == value) return false;
+    while (*end == ' ') end++;
+    if (*end == '%') {
+        if (n < 1.0) n = 1.0;
+        if (n > 100.0) n = 100.0;
+        *pct = (uint8_t)(n + 0.5);
+        return true;
+    }
+    *cells = dom_css_cells(value);
+    if (*cells < 1) *cells = 1;
+    return true;
+}
+
 void dom_set_style(dom_node_t *node, const char *property, const char *value) {
     if (!node || !property || !value) return;
     if (strcmp(property, "display") == 0) {
         if (strcmp(value, "none") == 0) node->display = DOM_DISPLAY_NONE;
-        else if (strcmp(value, "grid") == 0) node->display = DOM_DISPLAY_GRID;
-        else if (strcmp(value, "flex") == 0) node->display = DOM_DISPLAY_FLEX;
-        else if (strcmp(value, "block") == 0) node->display = DOM_DISPLAY_BLOCK;
+        else if (strcmp(value, "grid") == 0 || strcmp(value, "inline-grid") == 0) node->display = DOM_DISPLAY_GRID;
+        else if (strcmp(value, "flex") == 0 || strcmp(value, "inline-flex") == 0) node->display = DOM_DISPLAY_FLEX;
+        else if (strcmp(value, "block") == 0 || strcmp(value, "inline-block") == 0 ||
+                 strcmp(value, "table-cell") == 0) node->display = DOM_DISPLAY_BLOCK;
         else if (strcmp(value, "inline") == 0) node->display = DOM_DISPLAY_INLINE;
+    } else if (strcmp(property, "width") == 0) {
+        (void)dom_css_box_size(value, &node->width, &node->width_pct);
+    } else if (strcmp(property, "height") == 0) {
+        (void)dom_css_box_size(value, &node->height, &node->height_pct);
+    } else if (strcmp(property, "gap") == 0) {
+        node->gap = dom_css_cells(value);
+        if (node->gap > 32) node->gap = 32;
+        if (node->gap < 0) node->gap = 0;
+    } else if (strcmp(property, "grid-gap") == 0 || strcmp(property, "row-gap") == 0 ||
+               strcmp(property, "column-gap") == 0) {
+        if (node->gap == 0) {
+            node->gap = dom_css_cells(value);
+            if (node->gap > 32) node->gap = 32;
+            if (node->gap < 0) node->gap = 0;
+        }
+    } else if (strcmp(property, "flex-direction") == 0) {
+        node->flex_dir = (strncasecmp(value, "column", 6) == 0) ? 1 : 0;
+    } else if (strcmp(property, "flex-wrap") == 0) {
+        node->flex_wrap = (strncasecmp(value, "wrap", 4) == 0);
+    } else if (strcmp(property, "flex-grow") == 0 || strcmp(property, "flex") == 0) {
+        node->flex_grow = atoi(value);
+        if (node->flex_grow < 0) node->flex_grow = 0;
+        if (node->flex_grow > 32) node->flex_grow = 32;
+    } else if (strcmp(property, "justify-content") == 0) {
+        if (strcmp(value, "center") == 0) node->justify = 1;
+        else if (strstr(value, "flex-end") != NULL || strcmp(value, "end") == 0 || strcmp(value, "right") == 0) node->justify = 2;
+        else if (strstr(value, "space-between") != NULL) node->justify = 3;
+        else if (strstr(value, "space-around") != NULL || strstr(value, "space-evenly") != NULL) node->justify = 4;
+        else node->justify = 0;
+    } else if (strcmp(property, "align-items") == 0) {
+        if (strcmp(value, "center") == 0) node->align_items = 1;
+        else if (strcmp(value, "flex-end") == 0 || strcmp(value, "end") == 0) node->align_items = 2;
+        else if (strcmp(value, "stretch") == 0) node->align_items = 3;
+        else node->align_items = 0;
+    } else if (strcmp(property, "white-space") == 0) {
+        node->nowrap = (strcmp(value, "nowrap") == 0);
+    } else if (strcmp(property, "visibility") == 0) {
+        if (strcmp(value, "hidden") == 0 || strcmp(value, "collapse") == 0) node->display = DOM_DISPLAY_NONE;
+    } else if (strcmp(property, "border-color") == 0) {
+        css_rgba_t color;
+        if (css_color_parse(value, &color)) node->border_fg = css_color_to_dos(&color);
     } else if (strcmp(property, "grid-template-columns") == 0 ||
                strcmp(property, "grid-auto-flow") == 0) {
         /* One responsive mapping: count the declared tracks, clamp to the
@@ -1298,9 +1399,29 @@ void dom_set_style(dom_node_t *node, const char *property, const char *value) {
             node->font_scale = px >= 16 ? 3 : (px >= 11 ? 2 : 1);
         }
     } else if (strcmp(property, "border") == 0) {
-        node->border = (strcmp(value, "none") != 0 && strcmp(value, "0") != 0);
+        node->border = (strcmp(value, "none") != 0 && strcmp(value, "0") != 0 &&
+                        strcmp(value, "0px") != 0);
+        node->border_style = (strstr(value, "double") != NULL) ? 2 : 1;
+        {
+            const char *hash = strchr(value, '#');
+            if (hash == NULL) hash = strstr(value, "rgb");
+            if (hash != NULL) {
+                css_rgba_t bc;
+                char tok[64];
+                size_t n = 0;
+                while (hash[n] != '\0' && hash[n] != ' ' && hash[n] != ';' && n + 1 < sizeof(tok)) {
+                    tok[n] = hash[n];
+                    n++;
+                }
+                tok[n] = '\0';
+                if (css_color_parse(tok, &bc)) node->border_fg = css_color_to_dos(&bc);
+            }
+        }
     } else if (strcmp(property, "border-width") == 0) {
         node->border = (atoi(value) > 0);
+        if (node->border_style == 0) node->border_style = 1;
+    } else if (strcmp(property, "border-style") == 0) {
+        node->border_style = (strcmp(value, "double") == 0) ? 2 : 1;
     } else if (strcmp(property, "font-weight") == 0) {
         node->bold = (strcmp(value, "bold") == 0 || strcmp(value, "bolder") == 0);
     } else if (strcmp(property, "font-style") == 0) {
@@ -1375,6 +1496,23 @@ const char *dom_get_style(const dom_node_t *node, const char *property) {
     } else if (strcmp(property, "grid-template-columns") == 0) {
         snprintf(buf, sizeof(buf), "%u", (unsigned)node->grid_columns);
         return buf;
+    } else if (strcmp(property, "width") == 0) {
+        if (node->width_pct != 0) snprintf(buf, sizeof(buf), "%u%%", (unsigned)node->width_pct);
+        else snprintf(buf, sizeof(buf), "%d", node->width);
+        return buf;
+    } else if (strcmp(property, "height") == 0) {
+        if (node->height_pct != 0) snprintf(buf, sizeof(buf), "%u%%", (unsigned)node->height_pct);
+        else snprintf(buf, sizeof(buf), "%d", node->height);
+        return buf;
+    } else if (strcmp(property, "gap") == 0) {
+        snprintf(buf, sizeof(buf), "%d", node->gap);
+        return buf;
+    } else if (strcmp(property, "flex-direction") == 0) {
+        return node->flex_dir ? "column" : "row";
+    } else if (strcmp(property, "justify-content") == 0) {
+        return node->justify == 1 ? "center" : (node->justify == 2 ? "flex-end" :
+               (node->justify == 3 ? "space-between" :
+               (node->justify == 4 ? "space-around" : "flex-start")));
     }
     return "";
 }

@@ -12,9 +12,9 @@
 # boards/<name>/board_config.yaml remains the hardware-pin source of truth.
 # sdkconfig remains the ESP-IDF build-configuration source of truth.
 #
-# Version: 1.7.5
+# Version: 1.7.6
 # Last updated: 2026-11-28 (v1.7.0: IDF 5.5.6, browser and graphics expansion)
-config_version: "1.7.5"
+config_version: "1.7.6"
 
 # ---- Shell Identity ----
 shell_identity:
@@ -34,7 +34,7 @@ shell_identity:
     type: string
     description: "Copyright/license notice surfaced by the `about` command and its license section"
   boot_message:
-    value: "P4MiniShell v1.7.5 ready | <BOARD_CFG_NAME> | type help"
+    value: "P4MiniShell v1.7.6 ready | <BOARD_CFG_NAME> | type help"
     type: string
     description: "Startup banner shown in transcript (assembled from P4_CONFIG_VERSION_STRING and the active board profile's BOARD_CFG_NAME in the C header)"
   shell_prompt:
@@ -1283,7 +1283,7 @@ http_client:
     type: bool
     description: "Follow HTTP redirects (1) or treat a 3xx status as an error (0)"
   user_agent:
-    value: "P4MiniShell/v1.7.5 httpget"
+    value: "P4MiniShell/v1.7.6 httpget"
     type: string
     description: "User-Agent string sent by httpget; the C header assembles it from P4_CONFIG_VERSION_STRING so it tracks the firmware version"
   print_body_bytes:
@@ -3348,7 +3348,7 @@ browser:
     description: "Maximum length of a browser URL or file path."
     range: "64..2048"
   image_max_bytes:
-    value: 65536
+    value: 1048576
     type: size_t
     description: "Maximum bytes for a browser image download."
     range: "1024..4194304"
@@ -3403,12 +3403,12 @@ browser:
     description: "Hard cap on DOM nodes per parsed document (arena or not)"
     range: "64..200000"
   imgdec_max_w:
-    value: 512
+    value: 1280
     type: int
     description: "Native pixel width cap for PNG/JPEG decode (components/imgdec); the native decode is held in LVGL's allocator (P4_CONFIG_IMGDEC_MAX_W)"
     range: "1..2048"
   imgdec_max_h:
-    value: 512
+    value: 1280
     type: int
     description: "Native pixel height cap for PNG/JPEG decode (components/imgdec) (P4_CONFIG_IMGDEC_MAX_H)"
     range: "1..2048"

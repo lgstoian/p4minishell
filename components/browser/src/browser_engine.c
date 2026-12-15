@@ -1016,10 +1016,11 @@ static bool browser_load_image(void *ctx, const char *src, dom_image_t *out)
     }
 
     {
-        /* The documented browser image budget is 64 KB. A larger responsive
-         * candidate is admitted only after a real PSRAM headroom probe, so a
-         * raised cap can never fault on a busy pool. */
-        size_t cap = browser_image_fetch_cap(P4_CONFIG_BROWSER_IMAGE_MAX_BYTES);
+        /* Start at P4_CONFIG_BROWSER_IMAGE_MAX_BYTES (the documented base
+         * image budget) and ask the probe for the larger image ceiling. When
+         * PSRAM headroom is unavailable the probe returns the base cap; a
+         * larger image is never admitted without a successful probe. */
+        size_t cap = browser_image_fetch_cap(P4_CONFIG_IMAGE_MAX_BYTES);
 
         if (strncmp(target, "http://", 7) == 0 ||
             strncmp(target, "https://", 8) == 0) {

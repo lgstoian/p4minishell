@@ -1,28 +1,27 @@
-# P4MiniShell Unit Tests (firmware v1.7.5)
+# P4MiniShell Unit Tests (firmware v1.7.6)
 
 This directory contains the unit tests for the P4MiniShell components. They use
 the Unity framework (included in ESP-IDF) and run in two places:
 
 - **On the P4 target** - the authoritative run (`tools/unit_run.py COM3 COM6`).
 - **On the host** - a hardware-free pre-gate that compiles the real interpreter
-  (`test/host/`, ESP-IDF `linux` target, 394 cases). See `harness.md` 2.2 and
+  (`test/host/`, ESP-IDF `linux` target, 395 cases). See `harness.md` 2.2 and
   section "Host suite" below.
 
-Last recorded hardware baseline (v1.7.3, 2026-12-14, COM3 + COM6): **864 tests, 0 failures, 2 ignored**
-on COM3 and COM6 (the 864rd case is the v1.7.0 `test_pim_db_key_index_safe`
-sanitizer test). The host lane has **394 generated cases** and was last green
-at 394 tests / 0 failures / 0 ignored (WSL2 lane, v1.7.3 pre-gate). The current
-static case count is **864** (what `tools/green_guard.py` sees in
+Last recorded hardware baseline (v1.7.6, 2026-12-15, COM3 + COM6): **866 tests, 0 failures, 2 ignored**
+on COM3 and COM6. The host lane has **395 generated cases** and was last green
+at 395 tests / 0 failures / 0 ignored (WSL2 lane, v1.7.6 pre-gate). The current
+static case count is **866** (what `tools/green_guard.py` sees in
 `test/main/test_*.c`: `RUN_TEST` registrations + self-registering `TEST_CASE`s,
 including the v1.6 native-payload/loader, gfx toolkit, TUI frame/widget, modal
-and HTML/JS cases), and the generated host runner expects **394** cases
-(`tools/host_test_manifest.json`, up from 345). Refresh the hardware and host
-run counts with `tools/unit_run.py` and `tools/host_unit_run.py` before quoting
-them as verified; the difference between the static target count and a
-hardware run is cases that only compile for the target. The runner completes
-cleanly with `=== All tests completed ===` and no reboot; if the board is
-reset-looping, check for a newly added test that calls an LVGL/heap path before
-`lv_init()`.
+and HTML/JS cases, plus the v1.7.6 modal-grid and CSS-layout cases), and the
+generated host runner expects **395** cases (`tools/host_test_manifest.json`,
+up from 345). Refresh the hardware and host run counts with `tools/unit_run.py`
+and `tools/host_unit_run.py` before quoting them as verified; the difference
+between the static target count and a hardware run is cases that only compile
+for the target. The runner completes cleanly with `=== All tests completed ===`
+and no reboot; if the board is reset-looping, check for a newly added test that
+calls an LVGL/heap path before `lv_init()`.
 
 The suite is organised by component. Dated round-by-round detail lives in
 `changelog.md`; this file documents the layout and how to run it.
@@ -143,7 +142,7 @@ python ..\tools\unit_run.py COM3 COM6
 
 The same sources also build natively with ESP-IDF's preview `linux` target
 (`test/host/`), so the pure-logic cases run on the host and in CI without a
-board. Coverage today is **394 generated cases** (manifest count; refresh with
+board. Coverage today is **395 generated cases** (manifest count; refresh with
 `tools/host_unit_run.py`) - the leaf components with no
 board dependency (`ansi`, `json`, `markdown`/`html`, `gfx`, `filetype`), the
 hardware-free halves of the shell (`shell_core.c` for text/scanning/history/
@@ -234,7 +233,7 @@ serial port:
   visual-structure assertions over their parsed rows.
 - `tools/host_browser_gate.py --check` executes the real renderer on 18 HTML
   fixtures (the ESP32 wiki first-screen proof, the four DOS pages and the ten
-  common-webpage pages): 1003 assertions and 27 labelled STATIC wiring checks;
+  common-webpage pages): 1004 assertions and 28 labelled STATIC wiring checks;
   `--self-test` runs 111 red canaries. The wiki PNG is the first 25 rows of a
   saved fixture, not live HTTPS or the 2000-row device page. Live input and
   glass taps remain DEVICE-ONLY. `tools/host_browser_app_gate.py --check` adds

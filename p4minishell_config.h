@@ -56,7 +56,7 @@
  */
 #define P4_CONFIG_VERSION_MAJOR             1
 #define P4_CONFIG_VERSION_MINOR             7
-#define P4_CONFIG_VERSION_PATCH             5
+#define P4_CONFIG_VERSION_PATCH             6
 
 /** Full version string assembled from the components above. */
 #define P4_CONFIG_VERSION_STRING             "v" STR(P4_CONFIG_VERSION_MAJOR) "." STR(P4_CONFIG_VERSION_MINOR) "." STR(P4_CONFIG_VERSION_PATCH)
@@ -614,7 +614,7 @@
 #define P4_CONFIG_BROWSER_URL_BYTES             512
 
 /** Maximum bytes for an image download in the browser. */
-#define P4_CONFIG_BROWSER_IMAGE_MAX_BYTES       (64 * 1024)
+#define P4_CONFIG_BROWSER_IMAGE_MAX_BYTES       (1024 * 1024)
 
 /** Maximum image width in terminal columns. */
 #define P4_CONFIG_BROWSER_IMAGE_MAX_WIDTH       80
@@ -850,8 +850,8 @@
  *  `lv_malloc`), so this bounds the RGBA/RGB888 staging buffer; the scaled
  *  RGB565 output is PSRAM. Images larger than this are refused rather than
  *  exhausting internal RAM. */
-#define P4_CONFIG_IMGDEC_MAX_W                  512
-#define P4_CONFIG_IMGDEC_MAX_H                  512
+#define P4_CONFIG_IMGDEC_MAX_W                  1280
+#define P4_CONFIG_IMGDEC_MAX_H                  1280
 
 /** Show the viewer fit-to-screen (1) or at native size only (0). */
 #define P4_CONFIG_IMAGE_VIEWER_FIT              1

@@ -257,7 +257,7 @@ static void surf_style_item(lv_obj_t *btn, lv_obj_t *lbl, bool selected)
     lv_obj_set_style_bg_color(btn, lv_color_hex(bg), 0);
     lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
     lv_obj_set_style_border_color(btn, lv_color_hex(bd), 0);
-    lv_obj_set_style_border_width(btn, 1, 0);
+    lv_obj_set_style_border_width(btn, selected ? 2 : 1, 0);
     lv_obj_set_style_radius(btn, 0, 0);
     lv_obj_set_style_shadow_width(btn, 0, 0);
     lv_obj_set_style_text_color(btn, lv_color_hex(fg), 0);
@@ -281,6 +281,100 @@ static void surf_style_list_container(lv_obj_t *list)
     lv_obj_set_style_border_width(list, 1, 0);
     lv_obj_set_style_radius(list, 0, 0);
     lv_obj_set_style_text_color(list, lv_color_hex(th->text_body), 0);
+}
+
+/** Themed display readout used by keypad/picker surfaces. */
+static lv_obj_t *surf_create_display(lv_obj_t *parent, const char *text)
+{
+    const theme_t *th = theme_current();
+    lv_obj_t *box = lv_obj_create(parent);
+    lv_obj_t *lbl = lv_label_create(box);
+
+    lv_obj_set_width(box, LV_PCT(100));
+    lv_obj_set_height(box, LV_SIZE_CONTENT);
+    lv_obj_set_scrollable(box, false);
+    lv_obj_set_style_bg_color(box, lv_color_hex(th->bg_input_row), 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(box, lv_color_hex(th->text), 0);
+    lv_obj_set_style_border_width(box, 1, 0);
+    lv_obj_set_style_radius(box, 0, 0);
+    lv_obj_set_style_pad_hor(box, 10, 0);
+    lv_obj_set_style_pad_ver(box, 8, 0);
+    lv_label_set_text(lbl, text != NULL ? text : "");
+    lv_obj_set_width(lbl, LV_PCT(100));
+    lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(lbl, lv_color_hex(th->text), 0);
+    lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_RIGHT, 0);
+    return box;
+}
+
+/** Muted status/hint line below a modal grid. */
+static lv_obj_t *surf_create_status(lv_obj_t *parent, const char *text,
+                                    uint32_t color)
+{
+    lv_obj_t *lbl = lv_label_create(parent);
+
+    lv_label_set_text(lbl, text != NULL ? text : "");
+    lv_obj_set_width(lbl, LV_PCT(100));
+    lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_color(lbl, lv_color_hex(color), 0);
+    return lbl;
+}
+
+/** Flex-wrap tile container shared by list menus and the picker keypad. The
+ * buttons are direct children so index -> child lookup stays O(1). */
+static lv_obj_t *surf_create_tile_grid(lv_obj_t *parent)
+{
+    const theme_t *th = theme_current();
+    lv_obj_t *grid = lv_obj_create(parent);
+
+    lv_obj_set_width(grid, LV_PCT(100));
+    lv_obj_set_flex_grow(grid, 1);
+    lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_all(grid, 6, 0);
+    lv_obj_set_style_pad_row(grid, 6, 0);
+    lv_obj_set_style_pad_column(grid, 6, 0);
+    lv_obj_set_style_bg_color(grid, lv_color_hex(th->bg_transcript), 0);
+    lv_obj_set_style_bg_opa(grid, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(grid, lv_color_hex(th->modal_panel_border), 0);
+    lv_obj_set_style_border_width(grid, 1, 0);
+    lv_obj_set_style_radius(grid, 0, 0);
+    lv_obj_set_style_text_color(grid, lv_color_hex(th->text_body), 0);
+    return grid;
+}
+
+/** One equal-width tile button in a `cols`-column grid. */
+static lv_obj_t *surf_create_tile(lv_obj_t *grid, const char *label, int index,
+                                  int cols, bool numbered)
+{
+    char buf[220];
+    int pct;
+    lv_obj_t *btn;
+    lv_obj_t *lbl;
+
+    if (cols < 1) cols = 1;
+    if (cols > 6) cols = 6;
+    if (numbered) {
+        snprintf(buf, sizeof(buf), "%d. %s", index + 1, label != NULL ? label : "");
+    } else {
+        snprintf(buf, sizeof(buf), "%s", label != NULL ? label : "");
+    }
+    pct = (cols > 1) ? (100 / cols) - 2 : 100;
+    if (pct < 10) pct = 10;
+    btn = lv_btn_create(grid);
+    lbl = lv_label_create(btn);
+    lv_obj_set_width(btn, LV_PCT(pct));
+    lv_obj_set_height(btn, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(btn, 8, 0);
+    lv_obj_set_style_pad_ver(btn, 10, 0);
+    lv_label_set_text(lbl, buf);
+    lv_obj_set_width(lbl, LV_PCT(100));
+    lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
+    surf_style_item(btn, lbl, false);
+    return btn;
 }
 
 /** Theme a modal text field (`ask`, `form`): input background, body text, and
@@ -813,27 +907,19 @@ static bool list_surface_open(void *ctx_ptr, EventGroupHandle_t eg)
     if (!surf) { lvgl_port_unlock(); s_list_active = NULL; return false; }
     ctx->panel = surf_create_container(surf);
     surf_create_title(ctx->panel, ctx->title ? ctx->title : "Select");
-    ctx->list = lv_obj_create(ctx->panel);
-    /* Grow to fill the space between the title and the button row. An explicit
-     * 100% height would push the row past the panel and overlap the input line
-     * (the list must be the flexible child, not a full-height sibling). */
-    lv_obj_set_width(ctx->list, LV_PCT(100));
-    lv_obj_set_flex_grow(ctx->list, 1);
-    lv_obj_set_flex_flow(ctx->list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_gap(ctx->list, 2, 0);
-    surf_style_list_container(ctx->list);
+    /* App menus are tile grids (two columns) instead of screen-wide rows. The
+     * grid is the flexible child between title and footer. */
+    ctx->list = surf_create_tile_grid(ctx->panel);
     for (int i = 0; i < ctx->count; i++) {
-        const char *label = ctx->items[i] ? ctx->items[i] : "";
-        char buf[160];
-        snprintf(buf, sizeof(buf), "%d. %s", i + 1, label);
-        lv_obj_t *btn = lv_btn_create(ctx->list);
-        lv_obj_set_width(btn, LV_PCT(100));
-        lv_obj_t *lbl = lv_label_create(btn);
-        lv_label_set_text(lbl, buf);
-        surf_style_item(btn, lbl, i == ctx->selected);
-        lv_obj_add_event_cb(btn, list_select_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_t *btn = surf_create_tile(ctx->list,
+                                         ctx->items[i] ? ctx->items[i] : "",
+                                         i, 2, true);
+        lv_obj_add_event_cb(btn, list_select_cb, LV_EVENT_CLICKED,
+                            (void *)(intptr_t)i);
     }
     list_apply_selection(ctx);
+    surf_create_status(ctx->panel, "Tap a tile or press 1-9 - Esc cancels",
+                       theme_current()->text_body);
     lv_obj_t *row = lv_obj_create(ctx->panel);
     lv_obj_set_scrollable(row, false);
     lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
@@ -2543,8 +2629,12 @@ typedef struct {
     int result;
     int focus;
     int count;
+    int cols;
     const char **items;
     const char *title;
+    const char *display;
+    const char *status;
+    const char *hint;
     uint32_t timeout_ms;
     TimerHandle_t timer;
     lv_obj_t *panel;
@@ -2624,31 +2714,30 @@ static bool picker_surface_open(void *ctx_ptr, EventGroupHandle_t eg)
     }
     ctx->panel = surf_create_container(surf);
     surf_create_title(ctx->panel, ctx->title ? ctx->title : "Select");
-    ctx->list = lv_obj_create(ctx->panel);
-    lv_obj_set_width(ctx->list, LV_PCT(100));
-    lv_obj_set_flex_grow(ctx->list, 1);
-    lv_obj_set_flex_flow(ctx->list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_gap(ctx->list, 2, 0);
-    surf_style_list_container(ctx->list);
+    if (ctx->display != NULL && ctx->display[0] != '\0') {
+        surf_create_display(ctx->panel, ctx->display);
+    }
+    ctx->list = surf_create_tile_grid(ctx->panel);
     for (i = 0; i < ctx->count; i++) {
-        char buf[160];
-        lv_obj_t *btn = lv_btn_create(ctx->list);
-        lv_obj_t *lbl = lv_label_create(btn);
-
-        snprintf(buf, sizeof(buf), "%d. %s", i + 1,
-                 ctx->items[i] ? ctx->items[i] : "");
-        lv_obj_set_width(btn, LV_PCT(100));
-        lv_label_set_text(lbl, buf);
-        surf_style_item(btn, lbl, i == ctx->focus);
+        lv_obj_t *btn = surf_create_tile(ctx->list,
+                                         ctx->items[i] ? ctx->items[i] : "",
+                                         i, ctx->cols, ctx->cols <= 1);
         lv_obj_add_event_cb(btn, picker_select_cb, LV_EVENT_CLICKED,
                             (void *)(intptr_t)i);
         lv_obj_add_event_cb(btn, picker_focus_cb, LV_EVENT_FOCUSED,
                             (void *)(intptr_t)i);
     }
     picker_apply_focus(ctx);
-    lv_obj_t *hint = lv_label_create(ctx->panel);
-    lv_label_set_text(hint, "Up/Down move - Enter select - Esc cancel");
-    lv_obj_set_width(hint, LV_PCT(100));
+    if (ctx->status != NULL && ctx->status[0] != '\0') {
+        surf_create_status(ctx->panel, ctx->status, theme_current()->text);
+    }
+    surf_create_status(ctx->panel,
+                       (ctx->hint != NULL && ctx->hint[0] != '\0')
+                           ? ctx->hint
+                           : (ctx->cols > 1
+                                  ? "Arrows move - Enter select - Esc cancel"
+                                  : "Up/Down move - Enter select - Esc cancel"),
+                       theme_current()->text_body);
     windows_refresh_editor_surface();
     lvgl_port_unlock();
     if (ctx->timeout_ms > 0) {
@@ -2703,7 +2792,8 @@ static bool picker_handle_usb_key(void *ctx_ptr, uint8_t key_code,
         surf_request_close(ctx->eg);
         return true;
     }
-    if (modal_focus_move(key_code, ctx->count, ctx->focus, 5, &next)) {
+    if (modal_focus_move_grid(key_code, ctx->count, ctx->cols, ctx->focus,
+                              &next)) {
         ctx->focus = next;
         lvgl_port_lock(0);
         picker_apply_focus(ctx);
@@ -2738,13 +2828,17 @@ static bool picker_handle_serial_line(void *ctx_ptr, const char *line)
         return true;
     }
     if (strcasecmp(line, "up") == 0 || strcasecmp(line, "down") == 0 ||
+        strcasecmp(line, "left") == 0 || strcasecmp(line, "right") == 0 ||
         strcasecmp(line, "home") == 0 || strcasecmp(line, "end") == 0) {
         uint8_t key = strcasecmp(line, "up") == 0 ? MODAL_KEY_UP :
                       strcasecmp(line, "down") == 0 ? MODAL_KEY_DOWN :
+                      strcasecmp(line, "left") == 0 ? MODAL_KEY_LEFT :
+                      strcasecmp(line, "right") == 0 ? MODAL_KEY_RIGHT :
                       strcasecmp(line, "home") == 0 ? MODAL_KEY_HOME : MODAL_KEY_END;
         int next;
 
-        if (modal_focus_move(key, ctx->count, ctx->focus, 5, &next)) {
+        if (modal_focus_move_grid(key, ctx->count, ctx->cols, ctx->focus,
+                                  &next)) {
             ctx->focus = next;
             lvgl_port_lock(0);
             picker_apply_focus(ctx);
@@ -2779,8 +2873,9 @@ static const modal_surface_t picker_surface = {
     .abort_cancels = true,
 };
 
-int modal_picker_run(const char *title, const char **items, int count,
-                     int initial, uint32_t timeout_ms, int *out_selected)
+int modal_picker_run_ex(const char *title, const char **items, int count,
+                        int initial, uint32_t timeout_ms,
+                        const modal_picker_opts_t *opts, int *out_selected)
 {
     picker_ctx_t ctx = {0};
     int errorlevel = 0;
@@ -2794,6 +2889,12 @@ int modal_picker_run(const char *title, const char **items, int count,
     ctx.title = title;
     ctx.items = items;
     ctx.count = count;
+    ctx.cols = (opts != NULL && opts->cols > 0) ? opts->cols : 2;
+    if (ctx.cols > 6) ctx.cols = 6;
+    if (ctx.cols > count) ctx.cols = count;
+    ctx.display = opts != NULL ? opts->display : NULL;
+    ctx.status = opts != NULL ? opts->status : NULL;
+    ctx.hint = opts != NULL ? opts->hint : NULL;
     ctx.focus = modal_focus_clamp(initial, count);
     ctx.timeout_ms = timeout_ms;
     if (modal_surface_run(&picker_surface, &ctx, &errorlevel) != ESP_OK) {
@@ -2803,6 +2904,13 @@ int modal_picker_run(const char *title, const char **items, int count,
         *out_selected = ctx.result;
     }
     return ctx.result >= 0 ? 0 : -1;
+}
+
+int modal_picker_run(const char *title, const char **items, int count,
+                     int initial, uint32_t timeout_ms, int *out_selected)
+{
+    return modal_picker_run_ex(title, items, count, initial, timeout_ms, NULL,
+                                out_selected);
 }
 
 /* ========================================================================

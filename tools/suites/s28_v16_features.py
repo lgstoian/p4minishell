@@ -534,6 +534,11 @@ def _showcase(dev, c):
     s.read_for(2.0)
     s.write_line("7")
     got += s.read_until(b"[M-HYBRID-DONE]", 120.0)
+    # The hybrid leg returns to :screen, which repaints the dashboard and
+    # reopens the list modal. Wait for that repaint (the second READY marker)
+    # before sending the next menu key: a fixed sleep can fire while the
+    # dashboard is still painting and the key would land on the shell.
+    got += s.read_until(b"[M-SHOWCASE-READY]", 60.0)
     # 6: the migrated CONTROL leg, then dismiss its `pause`.
     s.read_for(2.0)
     s.write_line("6")

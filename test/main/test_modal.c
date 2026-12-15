@@ -170,6 +170,32 @@ void test_modal_focus_move_bounds_and_page(void)
     TEST_ASSERT_FALSE(modal_focus_move(0x99, 20, 3, 0, &next));
 }
 
+void test_modal_focus_move_grid(void)
+{
+    int next = 99;
+
+    /* 4-column keypad: left/right step one, up/down step one row. */
+    TEST_ASSERT_TRUE(modal_focus_move_grid(MODAL_KEY_RIGHT, 20, 4, 4, &next));
+    TEST_ASSERT_EQUAL_INT(5, next);
+    TEST_ASSERT_TRUE(modal_focus_move_grid(MODAL_KEY_LEFT, 20, 4, 4, &next));
+    TEST_ASSERT_EQUAL_INT(3, next);
+    TEST_ASSERT_TRUE(modal_focus_move_grid(MODAL_KEY_DOWN, 20, 4, 4, &next));
+    TEST_ASSERT_EQUAL_INT(8, next);
+    TEST_ASSERT_TRUE(modal_focus_move_grid(MODAL_KEY_UP, 20, 4, 8, &next));
+    TEST_ASSERT_EQUAL_INT(4, next);
+    TEST_ASSERT_TRUE(modal_focus_move_grid(MODAL_KEY_PAGE_DOWN, 20, 4, 0, &next));
+    TEST_ASSERT_EQUAL_INT(12, next);
+    TEST_ASSERT_TRUE(modal_focus_move_grid(MODAL_KEY_END, 20, 4, 0, &next));
+    TEST_ASSERT_EQUAL_INT(19, next);
+    TEST_ASSERT_TRUE(modal_focus_move_grid(MODAL_KEY_HOME, 20, 4, 19, &next));
+    TEST_ASSERT_EQUAL_INT(0, next);
+    /* Edge clamp reports no movement; cols <= 1 falls back to a linear list. */
+    TEST_ASSERT_FALSE(modal_focus_move_grid(MODAL_KEY_DOWN, 20, 4, 19, &next));
+    TEST_ASSERT_EQUAL_INT(0, next);   /* false leaves the caller's value untouched */
+    TEST_ASSERT_TRUE(modal_focus_move_grid(MODAL_KEY_DOWN, 7, 1, 1, &next));
+    TEST_ASSERT_EQUAL_INT(2, next);
+}
+
 void test_modal_progress_percent(void)
 {
     TEST_ASSERT_EQUAL_UINT8(0, modal_progress_percent(0, 0));

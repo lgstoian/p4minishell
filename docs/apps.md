@@ -22,7 +22,7 @@ any surface is a red gate).
 | Capture | Origin |
 |---------|--------|
 | `docs/assets/apps-proof/<APP>.png` | **Host-generated proof** rendered from the real 80x25 cell grid by `tools/make_app_screenshots.py` (14 headless DOS dashboards); not a device capture |
-| `docs/assets/apps/<APP>.png` | **Live device captures (v1.7.5, 1280x720 landscape on COM6)** from the `p4diag`/`s25` gallery sweep (24 visual launch apps incl. the 8 COMPANION/PIM modules). `gfxtool.png` is the proof-owned host-generated graphic proof; `web.png` is the latest live Wikipedia capture from `tools/publish_proof.py` |
+| `docs/assets/apps/<APP>.png` | **Live device captures (v1.7.6, 1280x720 landscape on COM6)** from the `p4diag`/`s25` gallery sweep (24 visual launch apps incl. the 8 COMPANION/PIM modules). `gfxtool.png` is the proof-owned host-generated graphic proof; `web.png` is the latest live Wikipedia capture from `tools/publish_proof.py` |
 | `docs/assets/web/*.png` | **Host-generated DOS-presentation proofs** of functional HTML/CSS/JS pages through the real engine (`tools/make_web_screenshots.py`); not device captures |
 | `docs/assets/web/wiki_esp32.png` | **Host-generated first-screen proof** of the saved ESP32 Wikipedia fixture through the real DOM/CSS/sampler |
 | `docs/assets/proof/*.png` | Live device captures staged by `s21_wikipedia` |
@@ -51,7 +51,7 @@ went. The COMPANION and PIM entries are still launch apps (each carries its own
 | `CONTACTS`, `TASKS`, `TODAY`, `AGENDA` | `PIM` hub modules |
 | `MOODSVC`, `SVC`, `MEMLOG` | service payloads (deployed, no APPINFO → not launch apps) |
 
-## Live device captures (v1.7.5)
+## Live device captures (v1.7.6)
 
 These 24 images are real device captures from the **landscape 1280x720**
 Tab5/COM6 gallery run (with the portrait JC1060 orientation still tested by
@@ -360,7 +360,7 @@ DOS contract.
 
 `GFXTOOL` keeps the proof-owned host graphic proof under
 `docs/assets/apps/gfxtool.png` (verified by `tools/make_gfx_proof.py --check`);
-`SNAKE`, `BROWSER` and the other visual apps use the v1.7.5 landscape live
+`SNAKE`, `BROWSER` and the other visual apps use the v1.7.6 landscape live
 device captures above. The latest live Wikipedia capture is
 `docs/assets/apps/web.png` / `docs/assets/proof/wikipedia_live.png`.
 

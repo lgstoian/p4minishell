@@ -197,7 +197,7 @@ All format limits are configurable via `p4minishell_config.h` / `p4minishell_con
 | `P4_CONFIG_IMAGE_MAX_BYTES` | 4 MiB | Max BMP image size (covers the Tab5's 1280x720 screenshot with headroom) |
 | `GFX_IMAGE_MAX_W` / `GFX_IMAGE_MAX_H` | 1280 / 1280 | Fit-to-screen RGB565 target caps (`components/gfx/gfx.h`) |
 | `P4_CONFIG_IMGDEC_MAX_BYTES` | 1 MiB | Max PNG/JPEG file the image path ingests |
-| `P4_CONFIG_IMGDEC_MAX_W` / `P4_CONFIG_IMGDEC_MAX_H` | 512 / 512 | Native PNG/JPEG decode pixel cap |
+| `P4_CONFIG_IMGDEC_MAX_W` / `P4_CONFIG_IMGDEC_MAX_H` | 1280 / 1280 | Native PNG/JPEG decode pixel cap |
 | `P4_CONFIG_VGA_W` / `P4_CONFIG_VGA_H` | 320 / 200 | Indexed Mode 13h canvas geometry |
 | `P4_CONFIG_ARCHIVE_MAX_ENTRIES` | 512 | Max archive members |
 | `P4_CONFIG_ARCHIVE_CHUNK_BYTES` | 4 KiB | Archive I/O chunk size |

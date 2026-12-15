@@ -293,6 +293,7 @@ Every source file's trail (also in `breadcrumbs.json`):
 - `components/gfx/gfx.c` :: module=gfx :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_gfx.c,tools/gfx_toolkit_test.py :: rules=ai-context.md#image-support-rules
 - `components/gfx/gfx.h` :: module=gfx :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_gfx.c,tools/gfx_toolkit_test.py :: rules=ai-context.md#image-support-rules
 - `components/gfx/gfx_font.c` :: module=gfx :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_gfx.c,tools/gfx_toolkit_test.py :: rules=ai-context.md#image-support-rules
+- `components/gfx/gfx_ui.h` :: module=gfx :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_gfx.c,tools/gfx_toolkit_test.py :: rules=ai-context.md#image-support-rules
 - `components/gfx/gfx_view.c` :: module=gfx :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_gfx.c,tools/gfx_toolkit_test.py :: rules=ai-context.md#image-support-rules
 - `components/gfx3d/gfx3d.h` :: module=gfx3d :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_engine3d.c :: rules=ai-context.md#hard-rules
 - `components/gfx3d/gfx3d_core.c` :: module=gfx3d :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_engine3d.c :: rules=ai-context.md#hard-rules

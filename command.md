@@ -2,7 +2,7 @@
 
 Complete reference for all shell commands available in P4MiniShell.
 
-> **Applies to firmware v1.7.5** (ESP-IDF v5.5.6, ESP32-P4 + ESP32-C6). This is
+> **Applies to firmware v1.7.6** (ESP-IDF v5.5.6, ESP32-P4 + ESP32-C6). This is
 > the authoritative command reference; the on-device `help /all` mirrors it.
 > Current verified test baselines live in [`test/README.md`](test/README.md).
 > Hardware-free pre-gates (`tools/host_batch_run.py` for real `.bat` fixtures,
@@ -344,7 +344,7 @@ project's `managed_components/` directories.
 ### Header long-press
 
 Pressing and holding anywhere on the top status bar shows a transient banner
-with the build identity: `P4MiniShell v1.7.5 | built <date> <time> | git
+with the build identity: `P4MiniShell v1.7.6 | built <date> <time> | git
 <hash>`. The same identity is reported by `version`, `about`, and `sysinfo`.
 
 ### header — responsive status bar
@@ -3068,11 +3068,16 @@ first button, `1` for the second button, or `255` for cancel/Esc/timeout. Draw i
 ### list
 
 `list [/t:secs] [/v:NAME] "title" item1 [item2...]` opens a scrollable
-native list selector that fills the live transcript region (`P4_CONFIG_TUI_COLS`×`P4_CONFIG_TUI_ROWS` 100×30 via `windows_enter_editor_mode`; hardware-tested via serial on COM11, including `/t:secs` timeout). Tap an item (or use Up/Down + Enter on a USB keyboard,
-or type the 1-based number on the serial console) to select it. `/t:secs`
-auto-cancels after `secs` seconds (hardware-tested: `list /t:2` → 255). ERRORLEVEL is the 0-based index of the
-selected item, or `255` for cancel/Esc/timeout. With `/v:NAME` the selected
-item's label is stored in the `NAME` environment variable. Fills the transcript region and resizes with rotation/keyboard.
+native list selector that fills the live transcript region. On touch/native
+surfaces the choices render as a two-column numbered tile grid (not
+screen-wide rows) with a footer hint; the tiles are direct children of the
+shared grid helper, and the selection index contract is unchanged. Tap an item
+(or use arrow keys + Enter on a USB keyboard, or type the 1-based number on the
+serial console) to select it. `/t:secs` auto-cancels after `secs` seconds.
+ERRORLEVEL is the 0-based index of the selected item, or `255` for
+cancel/Esc/timeout. With `/v:NAME` the selected item's label is stored in the
+`NAME` environment variable. Fills the transcript region and resizes with
+rotation/keyboard.
 
 ### ask
 
@@ -3111,11 +3116,16 @@ form "Preferences" "Theme=select:default|amber|ice|mono:theme" "Lock=check:lock"
 
 ### mpick — focusable scrollable picker (v1.6)
 
-`mpick /items A|B|C [/title T] [/selected N] [/t:SECS] [/v:VAR]` is a
-focusable picker on the ONE modal runtime (not a second surface). An item is
-selected with the keyboard/touch focus ring; `/selected N` preselects a 0-based
-item. The 0-based index lands in `VAR` (default `MPICK_RESULT`) and becomes the
-ERRORLEVEL; cancel/Esc/timeout sets `255` (usage `2`).
+`mpick /items A|B|C [/title T] [/cols N] [/display TEXT] [/status TEXT] [/hint TEXT] [/selected N] [/t:SECS] [/v:VAR]` is a
+focusable picker on the ONE modal runtime (not a second surface). Items render
+as a tile grid (default 2 columns; `/cols N` or `/grid N` sets 1..6, with 1
+showing the numbered vertical list). `/display TEXT` adds a framed readout
+above the grid, `/status TEXT` a status line below it and `/hint TEXT` replaces
+the footer hint; the same presentation chrome is used by the `list` surface's
+tile grid. Arrow keys move in 2D through `modal_focus_move_grid()`, the click
+on a tile selects its 0-based index, and `/selected N` preselects an item. The
+0-based index lands in `VAR` (default `MPICK_RESULT`) and becomes the ERRORLEVEL;
+cancel/Esc/timeout sets `255` (usage `2`).
 
 ### mprog — async progress surface (v1.6)
 
@@ -5064,11 +5074,13 @@ to `https://`. An `https://` load waits (bounded, 5 s) for a sane clock before
 the TLS handshake, because certificate validation needs one; if the clock never
 syncs the command reports the failure instead of connecting anyway. A page
 larger than the `P4_CONFIG_BROWSER_PAGE_MAX_BYTES` fetch budget is refused with
-that message, and a network image larger than the 64 KB image budget is skipped
-with its alt text.
+that message, and a network image larger than the image fetch cap (base 1 MiB; the cap is raised
+up to the 4 MiB `P4_CONFIG_IMAGE_MAX_BYTES` ceiling only after a real PSRAM
+headroom probe succeeds) is skipped with its alt text.
 The page is parsed into a DOM tree, the `<style>` cascade is applied
 (tag/class/id/attribute selectors, descendant/child combinators, specificity,
-colour/background/alignment/weight/decoration), and **one shared DOM renderer**
+colour/background/alignment/weight/decoration, box width/height/gap,
+flex-direction/wrap/justify/align, borders), and **one shared DOM renderer**
 lays out headings, paragraphs, nested lists, tables, pre, blockquotes, rules,
 links, inline emphasis, and images. Images are fetched/read, decoded through the
 **one image path** (BMP in `components/gfx`, PNG and JPEG in `components/imgdec`),
@@ -5219,9 +5231,10 @@ browser bookmark del bench
 - Navigation history keeps the last `P4_CONFIG_BROWSER_HISTORY_MAX` URLs (150).
 - Bookmarks keep `P4_CONFIG_BROWSER_BOOKMARK_MAX` name/URL pairs (32).
 - Both persist under `sd:/BROWSER.HIST` and `sd:/BROWSER.BOOK`.
-- Image cap `P4_CONFIG_BROWSER_IMAGE_MAX_BYTES` (64 KiB); grid
-  `..._MAX_WIDTH`/`..._MAX_HEIGHT` (80x40 cells); script cap
-  `P4_CONFIG_BROWSER_JS_MAX_BYTES` (16 KiB per page).
+- Image cap base `P4_CONFIG_BROWSER_IMAGE_MAX_BYTES` (1 MiB; probed up to
+  `P4_CONFIG_IMAGE_MAX_BYTES`, 4 MiB); native PNG/JPEG decode cap 1280x1280
+  (`P4_CONFIG_IMGDEC_MAX_W/H`); grid `..._MAX_WIDTH`/`..._MAX_HEIGHT` (80x40
+  cells); script cap `P4_CONFIG_BROWSER_JS_MAX_BYTES` (16 KiB per page).
 - A network fetch requires an active Wi-Fi connection; the failure path prints
   `Failed to fetch URL`. Local paths need no AP.
 - The showcase app `apps/browser/BROWSER.BAT` opens `sd:/WEB/INDEX.HTML` (a

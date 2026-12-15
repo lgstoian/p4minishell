@@ -113,6 +113,42 @@ bool modal_focus_move(uint8_t key_code, int count, int current,
     return true;
 }
 
+bool modal_focus_move_grid(uint8_t key_code, int count, int cols,
+                           int current, int *out)
+{
+    int cur;
+    int next;
+
+    if (out == NULL || count <= 0) {
+        return false;
+    }
+    if (cols <= 1) {
+        return modal_focus_move(key_code, count, current, 1, out);
+    }
+    if (cols > count) {
+        cols = count;
+    }
+    cur = modal_focus_clamp(current, count);
+    next = cur;
+    switch (key_code) {
+    case MODAL_KEY_LEFT:      next = cur - 1; break;
+    case MODAL_KEY_RIGHT:     next = cur + 1; break;
+    case MODAL_KEY_UP:        next = cur - cols; break;
+    case MODAL_KEY_DOWN:      next = cur + cols; break;
+    case MODAL_KEY_PAGE_UP:   next = cur - cols * 3; break;
+    case MODAL_KEY_PAGE_DOWN: next = cur + cols * 3; break;
+    case MODAL_KEY_HOME:      next = 0; break;
+    case MODAL_KEY_END:       next = count - 1; break;
+    default:                  return false;
+    }
+    next = modal_focus_clamp(next, count);
+    if (next == cur) {
+        return false;
+    }
+    *out = next;
+    return true;
+}
+
 uint8_t modal_progress_percent(uint32_t done, uint32_t total)
 {
     uint64_t scaled;

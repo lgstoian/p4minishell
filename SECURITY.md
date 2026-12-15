@@ -4,7 +4,7 @@ How P4MiniShell protects secrets, what the device lock actually enforces,
 and what is still missing. Read this before exposing a device to an
 untrusted network.
 
-- **Version:** v1.7.5 · **License:** MIT (see [`licence.md`](licence.md))
+- **Version:** v1.7.6 · **License:** MIT (see [`licence.md`](licence.md))
 - Related docs: [`command.md`](command.md) (`security`, `crypt`, `httpd`,
   `pkg`), [`ABI.md`](ABI.md) (package signing), [`readme.md`](readme.md),
   [`release.md`](release.md) (release gate and provisioning).
@@ -276,8 +276,9 @@ and keep their contract; prefer `link` for anything destructive.
   header per request through the existing networking caller-header seam, and
   `mcp status` never prints the secret. Treat a remote MCP server as untrusted.
 - **Images** are fetched/read only when `P4_CONFIG_BROWSER_IMAGES=1`, capped at
-  `P4_CONFIG_BROWSER_IMAGE_MAX_BYTES` (64 KiB) and decoded by the existing gfx
-  BMP validator (no shell, no code execution).
+  `P4_CONFIG_BROWSER_IMAGE_MAX_BYTES` (1 MiB base; the cap only rises toward
+  `P4_CONFIG_IMAGE_MAX_BYTES` after a real PSRAM headroom probe) and decoded by
+  the existing gfx/imgdec BMP/PNG/JPEG validators (no shell, no code execution).
 
 ## Known gaps (not bugs)
 

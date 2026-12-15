@@ -12,6 +12,88 @@ release. For the current feature set see [`readme.md`](readme.md), for the
 grouped history and future direction see [`roadmap.md`](roadmap.md), and for
 open bugs see [`bugs.md`](bugs.md).
 
+## [v1.7.6] - 2026-12-15
+
+> **Fuller webpages + touch modal GUI release.** Makes the browser/HTML path
+> render real website images and box/flex/grid pages, adds shared cell-GUI
+> primitives, and replaces the touch list/picker screen-wide rows with tile
+> grids, including a real display + 4-column keypad layout for CALC.
+
+### Added
+- **Shared cell-GUI vocabulary (`components/gfx/gfx_ui.h`).** One header-only
+  painter for boxes, buttons, fields, check/radio, switches, sliders,
+  progress bars, badges and tabs, plus the DOM renderer's adapter over the
+  same `put_cell`/`fill_bg` sink. Browser form controls now use those
+  primitives while the legacy ANSI/HTML reader output stays byte-stable.
+- **Touch modal GUI primitives and picker options.** `modal_surf.c` now has
+  shared themed display, status and flex-wrap tile-grid helpers
+  (`surf_create_display`, `surf_create_status`, `surf_create_tile_grid`,
+  `surf_create_tile`). `modal_picker_opts_t` / `modal_picker_run_ex()` add
+  additive options for columns (1..6), display readout, status line and hint;
+  `modal_picker_run()` remains the legacy wrapper. `modal_focus_move_grid()`
+  adds pure 2D keypad navigation.
+- **`mpick` richer options.** `mpick` accepts `/cols N` (alias `/grid N`),
+  `/display TEXT`, `/status TEXT` and `/hint TEXT`; defaults to a 2-column tile
+  grid and keeps the same 0-based index/ERRORLEVEL contract.
+- **CSS box/flex/grid + border subset.** The DOM/CSS parser now accepts
+  `width`/`height` (cells or percent), `gap`, `flex-direction`, `flex-wrap`,
+  `flex-grow`, `justify-content`, `align-items`, `white-space`, `visibility`
+  and `border`/`border-style`/`border-color`; the shared DOM renderer paints
+  block borders, narrows boxes to widths, lays out flex containers and 2D
+  grid/flex rows, and uses `gfx_ui` for controls. Existing fixture baselines
+  remain byte-identical.
+
+### Fixed
+- **V53 - Website images still rendered as text.** The browser image fetch
+  called `browser_image_fetch_cap()` with only the base value, so the cap
+  never rose above 64 KiB, and the 512x512 native PNG/JPEG probe cap refused
+  ordinary web photos. `P4_CONFIG_BROWSER_IMAGE_MAX_BYTES` is now 1 MiB, the
+  loader passes the 4 MiB `P4_CONFIG_IMAGE_MAX_BYTES` ceiling to the real
+  PSRAM headroom probe, and `P4_CONFIG_IMGDEC_MAX_W/H` raised to 1280x1280
+  (header + YAML in sync). Images that fit the caps now fetch, decode and
+  draw; unsupported formats still degrade honestly to alt text.
+- **V54 - Touch modal menus were screen-wide text rows; CALC was not a
+  calculator.** Native `list` surfaces now render a numbered 2-column tile
+  grid with a footer hint; `mpick` renders tile grids by default; `CALC.BAT`
+  uses `/cols 4` with a framed expression display, result/status line and
+  dedicated numeric and FN keypads. All existing app selections, serial keys
+  and command contracts stay intact.
+
+### Changed
+- `p4minishell_config.h` / `p4minishell_config.yaml`, `command.md`, `web.md`,
+  `file_support.md`, `documentation.md` and `SECURITY.md` document the new
+  browser image caps, picker options and touch GUI behavior.
+- Tests: `test_dom_css_layout_properties` (host + target) and
+  `test_modal_focus_move_grid` (target) added; host runner manifest is now
+  395 cases and Unity count 866. Existing webapp/browser/modal/apps gates
+  remain green. `tools/suites/s28_v16_features.py` now waits for the second
+  `[M-SHOWCASE-READY]` repaint marker before sending the next menu key instead
+  of racing the dashboard repaint with a fixed sleep.
+- `tools/host_browser_gate.py` adds a STATIC wiring check that the image loader
+  requests the probed `P4_CONFIG_IMAGE_MAX_BYTES` ceiling (18 fixtures / 1004
+  assertions / 28 wiring checks after the suite-marker test sync).
+
+### Verification (2026-12-15, final v1.7.6 build)
+- Four-target build (`release_cut.py build`): firmware + test images for both
+  `jc1060p470c` and `m5stack_tab5` complete with **0 compiler warnings**.
+- Host unit lane (WSL2 linux target): **395 tests, 0 failures, 0 ignored**;
+  `green_guard.py --strict`: 866 Unity tests, 0 errors, 0 warnings.
+- On-board Unity: **866 tests, 0 failures, 2 ignored** on COM3 and COM6.
+- COM6 hardware: `s20_website` 13/13; `s21_wikipedia` 21/21 with
+  `P4_WIFI_LIVE=1` (offline PNG/JPG decode + PageDown + live HTTPS proof
+  recaptured); `s28_v16_features` 114/114. Local large-image proof pushed to
+  `sd:/tmp/imgtest/` (800x600 302 KB JPEG + 800x500 PNG) rendered both through
+  `webapp open /no`: `browser.open.images=2:ok=0,resized=2,missing=0` and
+  `webapp images` reported both as `state=resized` (old 64 KiB/512 px limits
+  would have shown alt text).
+- COM6 `s26_portrait` **60/60** and `s27_apps_layout` **57/57** pass with the
+  new tile-modal surfaces in portrait and landscape (88x97 / 100x30 grids).
+- COM6 `s25_apps_gallery` **98/98** recaptured the landscape app gallery; the
+  staged captures publish cleanly (`publish_gallery.py`: 15 changed app PNGs +
+  live proof; `gallery_audit.py` 26 PNGs / 0 shell / 0 duplicates;
+  `gallery_audit_selftest.py` PASS) and `tools/harness/verify.py` reports
+  RESULT OK. Host pre-gates: `host_all_gates.py` **98/98** (46 canaries).
+
 ## [v1.7.5] - 2026-12-15
 
 > **Larger text UI and gallery quality release.** Raises the landscape TUI

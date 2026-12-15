@@ -1520,6 +1520,8 @@ def static_wiring_checks(sources: Optional[Dict[str, str]] = None
             r"browser_image_alias_set\(")
     require("STATIC browser raises image cap only after PSRAM probe", "browsercache",
             r"browser_image_fetch_cap\(")
+    require("STATIC browser requests the probed image ceiling", "engine",
+            r"browser_image_fetch_cap\(\s*P4_CONFIG_IMAGE_MAX_BYTES\s*\)")
     require("STATIC browser vga verb exists", "commands",
             r"shell_text_equals_ignore_case\(argv\[1\], \"vga\"\)")
     require("STATIC images and canvases share one gfx_vga blit", "engine",

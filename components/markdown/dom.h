@@ -102,6 +102,21 @@ typedef struct dom_node {
     int padding_bottom;
     int padding_left;
     int padding_right;
+    /* CSS box/flex/grid subset (cell units; 0 = auto). Percentage widths are
+     * stored separately so a child resolves against its parent's box. */
+    int width;
+    int height;
+    uint8_t width_pct;
+    uint8_t height_pct;
+    int gap;
+    uint8_t flex_dir;       /* 0 row, 1 column */
+    bool flex_wrap;
+    int flex_grow;
+    uint8_t justify;        /* 0 start, 1 center, 2 end, 3 space-between, 4 space-around */
+    uint8_t align_items;    /* 0 start, 1 center, 2 end, 3 stretch */
+    uint8_t border_style;   /* 1 single, 2 double */
+    uint8_t border_fg;      /* 16 = inherit statement foreground */
+    bool nowrap;            /* white-space: nowrap */
     /* Additive HTML5 form/table/visual state. All values are bounded and the
      * visual ones still quantise through css_color_to_dos() (one palette). */
     char input_type[24];  /* <input type>, <button type> (`type` is the node enum) */

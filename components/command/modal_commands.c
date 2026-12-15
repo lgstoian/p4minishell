@@ -750,6 +750,7 @@ bool shell_command_mpick(int argc, char **argv)
     const char *title = NULL;
     const char *var = NULL;
     const char *items[MODAL_VERB_MAX_ITEMS];
+    modal_picker_opts_t opts;
     uint32_t timeout_ms = 0;
     char *copy;
     int initial = 0;
@@ -757,6 +758,7 @@ bool shell_command_mpick(int argc, char **argv)
     int selected = -1;
     int i;
 
+    memset(&opts, 0, sizeof(opts));
     /* argv[0] is the command name; mpick has no subcommand, so its options
      * start at argv[1] (bugs.md V28: the i=2 start skipped `/items` there). */
     for (i = 1; i < argc; i++) {
@@ -766,6 +768,16 @@ bool shell_command_mpick(int argc, char **argv)
             title = argv[++i];
         } else if (shell_text_equals_ignore_case(argv[i], "/selected") && i + 1 < argc) {
             initial = atoi(argv[++i]);
+        } else if ((shell_text_equals_ignore_case(argv[i], "/cols") ||
+                    shell_text_equals_ignore_case(argv[i], "/grid")) &&
+                   i + 1 < argc) {
+            opts.cols = atoi(argv[++i]);
+        } else if (shell_text_equals_ignore_case(argv[i], "/display") && i + 1 < argc) {
+            opts.display = argv[++i];
+        } else if (shell_text_equals_ignore_case(argv[i], "/status") && i + 1 < argc) {
+            opts.status = argv[++i];
+        } else if (shell_text_equals_ignore_case(argv[i], "/hint") && i + 1 < argc) {
+            opts.hint = argv[++i];
         } else if (modal_parse_timeout_arg(argv[i], &timeout_ms)) {
             /* /t: handled by the shared parser. */
         } else if (modal_parse_var_arg(argv[i], &var)) {
@@ -773,7 +785,7 @@ bool shell_command_mpick(int argc, char **argv)
         }
     }
     if (items_arg == NULL || items_arg[0] == '\0') {
-        shell_print_usage("Usage: mpick /items A|B|C [/title T] [/selected N] [/t:SECS] [/v:VAR]");
+        shell_print_usage("Usage: mpick /items A|B|C [/title T] [/cols N] [/display TEXT] [/status TEXT] [/hint TEXT] [/selected N] [/t:SECS] [/v:VAR]");
         batch_set_errorlevel(2);
         return false;
     }
@@ -785,7 +797,14 @@ bool shell_command_mpick(int argc, char **argv)
     }
     strcpy(copy, items_arg);
     count = modal_split_items(copy, items, MODAL_VERB_MAX_ITEMS);
-    (void)modal_picker_run(title, items, count, initial, timeout_ms, &selected);
+    if (opts.cols <= 0 && opts.display == NULL && opts.status == NULL &&
+        opts.hint == NULL) {
+        (void)modal_picker_run(title, items, count, initial, timeout_ms,
+                               &selected);
+    } else {
+        (void)modal_picker_run_ex(title, items, count, initial, timeout_ms,
+                                  &opts, &selected);
+    }
     free(copy);
     modal_verb_set_var(var, selected);
     batch_set_errorlevel(selected >= 0 ? 0 : 1);

@@ -7,7 +7,7 @@ v1.3.0, so it reflects what is **still open**.
 Fixed entries are removed at each reset (their history lives in
 [`changelog.md`](changelog.md) and git).
 
-- **Firmware:** v1.7.5 (ESP-IDF v5.5.6)
+- **Firmware:** v1.7.6 (ESP-IDF v5.5.6)
 - **Boards under test (in parallel):**
   - `jc1060p470c` — ESP32-P4 Function EV Board (COM3), ESP32-C6 co-processor,
     JD9165 1024x600, GT911 touch, SD card present.
@@ -1103,6 +1103,45 @@ covered by the new `s31`-`s34` diagnostics. Commits in the v1.7.3 range
   were refreshed landscape; portrait remains tested.
 - **Verification:** `publish_gallery.py --yes` and `gallery_audit.py` pass;
   every `docs/assets/apps/*.png` is landscape; `visual_proof_gate` passes.
+
+### V53. Website images still rendered as text - **FIXED (2026-12-15, v1.7.6)**
+
+- **Severity:** HIGH (the browser was unusable on photo/article pages: only
+  alt text appeared).
+- **Root causes:** `browser_load_image()` passed `P4_CONFIG_BROWSER_IMAGE_MAX_BYTES`
+  (64 KiB) into `browser_image_fetch_cap()` as both base and requested cap, so
+  the PSRAM-probed raise could never trigger; the 512x512 native PNG/JPEG
+  probe cap refused normal 800-1280px web images.
+- **Fix:** base browser image budget is 1 MiB; the loader probes the 4 MiB
+  `P4_CONFIG_IMAGE_MAX_BYTES` ceiling with the existing real PSRAM headroom
+  alloc, falling back to the base on failure; `P4_CONFIG_IMGDEC_MAX_W/H` is
+  1280x1280 (YAML synchronized). The one imagefile/imgdec path still stays
+  bounded and unsupported formats degrade honestly to alt text.
+- **Verification:** host browser/webapp gates pass (18 fixtures / 1004
+  assertions / 28 wiring checks, 19 fixtures / 1040 assertions), host unit
+  lane 395/0; on COM6 final firmware `s20_website` 13/13, `s21_wikipedia`
+  21/21 (offline image/scroll + live HTTPS), and a pushed 800x600 302 KB JPEG
+  plus 800x500 PNG both rendered (`browser.open.images=2:resized=2,missing=0`).
+
+### V54. Touch modal menus were screen-wide rows; CALC was not a calculator - **FIXED (2026-12-15, v1.7.6)**
+
+- **Severity:** MEDIUM/HIGH (all touch modal app menus looked like a wall of
+  full-width text buttons; CALC's keypad was an unreadable vertical list).
+- **Fix:** `modal_surf.c` now shares themed display, status and flex-wrap tile
+  grid helpers. `list` surfaces render numbered 2-column tiles with a footer
+  hint; `mpick` renders tile grids by default and accepts `/cols N` (1..6),
+  `/display TEXT`, `/status TEXT` and `/hint TEXT`; `modal_picker_run_ex()`
+  carries the additive options while `modal_picker_run()` stays compatible;
+  `modal_focus_move_grid()` adds 2D keypad navigation. `CALC.BAT` uses `/cols 4`
+  with a framed expression readout, result/last/page status and separate
+  numeric/FN keypads.
+- **Verification:** host modal/apps/spreadsheet gates pass; `s28_v16_features`
+  114/114 on COM6 final firmware (after the showcase repaint-marker sync);
+  `s25_apps_gallery` 98/98 recaptured the COM6 landscape app gallery showing
+  the new 2-column tile menus and CALC keypad with display/status bars;
+  `s26_portrait` 60/60 and `s27_apps_layout` 57/57 verify the tile modals in
+  portrait and landscape; `gallery_audit.py` (26 PNGs, clean) and
+  `harness/verify.py` pass after publishing the 15 changed captures.
 
 ### V12 addendum (COM3 boot behaviour, 2026-12-10)
 

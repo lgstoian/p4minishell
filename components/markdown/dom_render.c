@@ -16,6 +16,7 @@
 #include "dom_render.h"
 
 #include "ansi.h" /* ansi_image_glyph / ANSI_IMAGE_RAMP_* */
+#include "gfx_ui.h" /* shared cell widgets: controls, boxes, buttons, fields */
 #include "css_color.h"
 #include "p4minishell_config.h"
 #include "p4heap.h"
@@ -46,6 +47,10 @@ typedef struct {
     int shadow_x;
     int shadow_y;
     uint8_t border_radius;
+    bool border;
+    uint8_t border_style;
+    uint8_t border_fg;
+    bool nowrap;
 } style_t;
 
 /** One coalesced background run: a rectangle of one colour. */
@@ -69,6 +74,9 @@ typedef struct {
     int blank_run;          /* consecutive newline()s on a row nothing touched */
     uint32_t blank_collapsed; /* rows folded away by the blank collapse */
     dom_node_t *reader_heading; /* <main> H1 kept outside the content container */
+    int cols;               /* live column limit (sub-boxes narrow this) */
+    int box_left;           /* 1-based left column of the current box */
+    int box_width;          /* width of the current box (background paint) */
 } render_ctx_t;
 
 /** Deepest block nesting the renderer follows before flattening the rest to
@@ -424,6 +432,10 @@ static style_t style_merge(const dom_node_t *node, const style_t *parent)
         s.shadow_y = node->shadow_y;
     }
     s.border_radius = node->border_radius;
+    s.border = node->border;
+    s.border_style = node->border_style;
+    s.border_fg = node->border_fg;
+    s.nowrap = node->nowrap || s.nowrap;
     return s;
 }
 
@@ -541,7 +553,7 @@ static void emit_text(render_ctx_t *c, const char *text, const style_t *st)
              * is not displayed: the parser keeps run-edge spaces so inline
              * elements stay separated, and this drops the ones that land at a
              * line start (or after a wrap). */
-            if (c->col > c->indent + 1 && c->col <= c->ops->cols) {
+            if (c->col > c->indent + 1 && c->col <= c->cols) {
                 emit_utf8(c, " ", 1, st);
             }
             p++;
@@ -550,8 +562,8 @@ static void emit_text(render_ctx_t *c, const char *text, const style_t *st)
         {
             const char *start = p;
             size_t bytes;
-            if (c->col > 1 &&
-                c->col + utf8_word_cells(p) - 1 > c->ops->cols) {
+            if (!st->nowrap && c->col > 1 &&
+                c->col + utf8_word_cells(p) - 1 > c->cols) {
                 newline(c);
             }
             while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\n') p++;
@@ -724,7 +736,7 @@ static void dom_image_fit(const dom_image_t *img, int avail_w, int avail_h,
 static bool render_packed_image(render_ctx_t *c, const style_t *st,
                                const dom_image_t *img, int max_cell_w)
 {
-    int avail_w = c->ops->cols - c->col - 2;
+    int avail_w = c->cols - c->col - 2;
     int avail_h = c->ops->rows - c->row - 2;
     int cell_w;
     int cell_h;
@@ -739,7 +751,7 @@ static bool render_packed_image(render_ctx_t *c, const style_t *st,
      * the page's content column instead of hugging the left edge. The indent
      * makes newline() restart each row at the box's left cell. */
     if (c->ops->tui && st->align == 1) {
-        c->indent = (c->ops->cols - (cell_w + 2)) / 2;
+        c->indent = (c->cols - (cell_w + 2)) / 2;
         if (c->indent < 0) c->indent = 0;
         c->col = c->indent + 1;
     }
@@ -808,7 +820,7 @@ static void render_image(render_ctx_t *c, dom_node_t *node, const style_t *st)
         int fit_h;
         bool drawn;
 
-        dom_image_fit(&img, c->ops->cols - c->col - 2,
+        dom_image_fit(&img, c->cols - c->col - 2,
                       c->ops->rows - c->row - 2, 32, &fit_w, &fit_h);
         drawn = render_packed_image(c, st, &img, 32);
         free(img.pixels);
@@ -847,7 +859,7 @@ static void render_canvas(render_ctx_t *c, dom_node_t *node, const style_t *st)
         int fit_h;
         bool drawn;
 
-        dom_image_fit(&img, c->ops->cols - c->col - 2,
+        dom_image_fit(&img, c->cols - c->col - 2,
                       c->ops->rows - c->row - 2, 60, &fit_w, &fit_h);
         drawn = render_packed_image(c, st, &img, 60);
         free(img.pixels);
@@ -862,6 +874,47 @@ static void render_canvas(render_ctx_t *c, dom_node_t *node, const style_t *st)
     dom_report_image(c, "canvas", node->id, DOM_IMAGE_FALLBACK, &img,
                      0, 0, NULL);
     render_children(c, node, *st, c->indent);
+}
+
+/* ---- Shared cell-GUI adapter over the current renderer cursor -------------
+ * Controls are painted with components/gfx/gfx_ui.h, the same cell widgets
+ * the batch `draw`/`ui` verbs use. The rest of inline flow (links, emphasis,
+ * images) stays on the renderer's existing cursor/wrap path. */
+typedef struct {
+    render_ctx_t *c;
+} dom_ui_sink_t;
+
+static void dom_ui_put_cell(void *ctx, int col, int row, const char *utf8,
+                            uint8_t fg, uint8_t bg, uint8_t attr)
+{
+    dom_ui_sink_t *sink = (dom_ui_sink_t *)ctx;
+    render_ctx_t *c;
+
+    if (sink == NULL || sink->c == NULL || sink->c->ops->put_cell == NULL) return;
+    c = sink->c;
+    if (col < 1 || col > c->cols || row < 1 || row > c->ops->rows) return;
+    c->ops->put_cell(c->ops->ctx, col, row, utf8, fg, bg, attr);
+    if (row == c->row) c->row_has_content = true;
+}
+
+static bool dom_ui_available(const render_ctx_t *c)
+{
+    return c != NULL && c->ops->tui && c->ops->put_cell != NULL;
+}
+
+static bool dom_ui_begin(render_ctx_t *c, int width, gfx_ui_canvas_t *cv,
+                         dom_ui_sink_t *sink)
+{
+    if (width < 1) width = 1;
+    if (c->col + width - 1 > c->cols) newline(c);
+    if (c->done || c->row > c->ops->rows) return false;
+    if (width > c->cols) width = c->cols;
+    sink->c = c;
+    {
+        gfx_ui_rect_t clip = gfx_ui_rect(1, 1, c->cols, c->ops->rows);
+        gfx_ui_canvas_init(cv, sink, dom_ui_put_cell, NULL, clip);
+    }
+    return true;
 }
 
 static void render_inline_node(render_ctx_t *c, dom_node_t *node, style_t st,
@@ -890,10 +943,54 @@ static void render_inline_node(render_ctx_t *c, dom_node_t *node, style_t st,
     }
     if (strcmp(node->tag, "input") == 0) {
         char label[300];
-        bool toggler = strcmp(node->input_type, "checkbox") == 0 ||
-                       strcmp(node->input_type, "radio") == 0;
+        bool toggle = strcmp(node->input_type, "checkbox") == 0;
+        bool radio = strcmp(node->input_type, "radio") == 0;
+        bool range = strcmp(node->input_type, "range") == 0;
+        uint8_t fg = node->disabled ? 8 : st.fg;
 
-        if (toggler) {
+        if (dom_ui_available(c)) {
+            int x = c->col;
+            int width;
+            gfx_ui_canvas_t cv;
+            dom_ui_sink_t sink;
+
+            if (toggle || radio) width = 3;
+            else if (range) width = 14;
+            else {
+                const char *txt = node->value[0] != '\0' ? node->value :
+                                  (node->placeholder[0] != '\0' ? node->placeholder :
+                                   (node->input_type[0] ? node->input_type : "text"));
+                int n = gfx_ui_text_cells(txt) + 2;
+                width = n < 3 ? 3 : n;
+            }
+            if (!dom_ui_begin(c, width, &cv, &sink)) return;
+            {
+                gfx_ui_rect_t r = gfx_ui_rect(c->col, c->row, width, 1);
+
+                if (toggle) {
+                    gfx_ui_check(&cv, r, NULL, node->checked, false,
+                                 node->disabled, fg, st.bg);
+                } else if (radio) {
+                    /* Inline single-glyph radio keeps the historical [x]/[ ]
+                     * cell width; labeled radios use gfx_ui_radio() below. */
+                    gfx_ui_check(&cv, r, NULL, node->checked, false,
+                                 node->disabled, fg, st.bg);
+                } else if (range) {
+                    gfx_ui_slider(&cv, r, NULL, atoi(node->value), 0, 100,
+                                  false, node->disabled, fg, st.bg);
+                } else {
+                    const char *txt = node->value[0] != '\0' ? node->value :
+                                      (node->placeholder[0] != '\0' ? node->placeholder :
+                                       (node->input_type[0] ? node->input_type : "text"));
+                    gfx_ui_field(&cv, r, txt, NULL, false, node->disabled, fg,
+                                 st.bg);
+                }
+            }
+            render_link_command(c, x, c->row, width, 1, node->id, DOM_LINK_JS);
+            c->col += width;
+            return;
+        }
+        if (toggle || radio) {
             snprintf(label, sizeof(label), "[%c]", node->checked ? 'x' : ' ');
         } else if (node->value[0] != '\0') {
             snprintf(label, sizeof(label), "[%s]", node->value);
@@ -919,6 +1016,19 @@ static void render_inline_node(render_ctx_t *c, dom_node_t *node, style_t st,
             }
         }
         node_plain_text(chosen != NULL ? chosen : node, label, sizeof(label));
+        if (dom_ui_available(c)) {
+            int width = gfx_ui_text_cells(label) + 2;
+            gfx_ui_canvas_t cv;
+            dom_ui_sink_t sink;
+
+            if (width < 3) width = 3;
+            if (!dom_ui_begin(c, width, &cv, &sink)) return;
+            gfx_ui_field(&cv, gfx_ui_rect(c->col, c->row, width, 1), label,
+                         NULL, false, node->disabled,
+                         node->disabled ? (uint8_t)8 : st.fg, st.bg);
+            c->col += width;
+            return;
+        }
         emit_text(c, "[", &st);
         emit_text(c, label, &st);
         emit_text(c, "]", &st);
@@ -930,6 +1040,16 @@ static void render_inline_node(render_ctx_t *c, dom_node_t *node, style_t st,
 
         if (percent < 0) percent = 0;
         if (percent > 100) percent = 100;
+        if (dom_ui_available(c)) {
+            gfx_ui_canvas_t cv;
+            dom_ui_sink_t sink;
+
+            if (!dom_ui_begin(c, 12, &cv, &sink)) return;
+            gfx_ui_progress(&cv, gfx_ui_rect(c->col, c->row, 12, 1), NULL,
+                            percent, 0, 100, st.fg, st.bg);
+            c->col += 12;
+            return;
+        }
         filled = (percent * 10) / 100;
         emit_text(c, "[", &st);
         for (int i = 0; i < 10; i++) emit_text(c, i < filled ? "#" : "-", &st);
@@ -939,6 +1059,28 @@ static void render_inline_node(render_ctx_t *c, dom_node_t *node, style_t st,
     if (strcmp(node->tag, "button") == 0) {
         int start_col = c->col;
         int start_row = c->row;
+        bool plain = node->first_child != NULL &&
+                     (node->first_child->next_sibling == NULL) &&
+                     node->first_child->type == DOM_NODE_TEXT;
+
+        if (dom_ui_available(c) && plain) {
+            char label[256];
+            int width;
+            gfx_ui_canvas_t cv;
+            dom_ui_sink_t sink;
+
+            node_plain_text(node, label, sizeof(label));
+            width = gfx_ui_text_cells(label) + 4;
+            if (width < 4) width = 4;
+            if (!dom_ui_begin(c, width, &cv, &sink)) return;
+            gfx_ui_button(&cv, gfx_ui_rect(c->col, c->row, width, 1), label,
+                          node->disabled ? (uint8_t)8 : st.fg, st.bg, false,
+                          node->disabled);
+            render_link_command(c, c->col, c->row, width, 1, node->id,
+                                DOM_LINK_JS);
+            c->col += width;
+            return;
+        }
         emit_text(c, "[ ", &st);
         for (dom_node_t *ch = node->first_child; ch != NULL; ch = ch->next_sibling) {
             render_inline_node(c, ch, st, depth + 1);
@@ -973,11 +1115,20 @@ static void render_inline_node(render_ctx_t *c, dom_node_t *node, style_t st,
         st.bold = true;
     } else if (strcmp(node->tag, "em") == 0 || strcmp(node->tag, "i") == 0) {
         st.italic = true;
-    } else if (strcmp(node->tag, "u") == 0) {
+    } else if (strcmp(node->tag, "u") == 0 || strcmp(node->tag, "ins") == 0) {
         st.underline = true;
-    } else if (strcmp(node->tag, "code") == 0) {
+    } else if (strcmp(node->tag, "del") == 0 || strcmp(node->tag, "s") == 0) {
+        st.underline = true;
+        st.fg = 8;
+    } else if (strcmp(node->tag, "code") == 0 || strcmp(node->tag, "kbd") == 0 ||
+               strcmp(node->tag, "samp") == 0) {
         st.fg = 14;
         st.bg = 8;
+    } else if (strcmp(node->tag, "mark") == 0) {
+        if (st.bg == 16) st.bg = 14;
+        st.fg = 0;
+    } else if (strcmp(node->tag, "small") == 0) {
+        st.fg = 8;
     }
     for (dom_node_t *ch = node->first_child; ch != NULL; ch = ch->next_sibling) {
         render_inline_node(c, ch, st, depth + 1);
@@ -1142,7 +1293,7 @@ static void render_table(render_ctx_t *c, dom_node_t *node, style_t st, int inde
      * never truncated mid-cell. This is the same one renderer on every
      * surface, so narrow TUI panels and 80-column dumps agree. */
     {
-        int budget = c->ops->cols - 2;
+        int budget = c->cols - 2;
         int inner;
         long sum = 0;
 
@@ -1168,7 +1319,7 @@ static void render_table(render_ctx_t *c, dom_node_t *node, style_t st, int inde
      * to the indent, so setting it once would center only the first row. */
     start = indent + 1;
     if (st.align == 1) {
-        start = 1 + (c->ops->cols - total) / 2;
+        start = 1 + (c->cols - total) / 2;
         if (start < 1) start = 1;
     }
 
@@ -1239,7 +1390,7 @@ static void render_pre(render_ctx_t *c, dom_node_t *node, style_t st, int indent
         }
         {
             size_t n = utf8_seq_len(p);
-            if (c->col <= c->ops->cols) emit_utf8(c, p, n, &code);
+            if (c->col <= c->cols) emit_utf8(c, p, n, &code);
             p += n;
         }
     }
@@ -1346,24 +1497,25 @@ static void render_box_paint(render_ctx_t *c, const dom_node_t *node,
                 css_color_from_dos(st->shadow_dos),
                 css_color_from_dos((uint8_t)(c->ops->base_bg & 15)));
 
-            c->ops->fill_bg(c->ops->ctx, 1 + st->shadow_x, row0 + st->shadow_y,
-                            c->ops->cols, height,
+            c->ops->fill_bg(c->ops->ctx, c->box_left + st->shadow_x,
+                            row0 + st->shadow_y, c->box_width, height,
                             css_color_to_dos(&composited), alpha);
         }
     }
     if (st->gradient_set) {
-        int strips = c->ops->cols < 16 ? c->ops->cols : 16;
-        int step = strips > 0 ? (c->ops->cols + strips - 1) / strips : 1;
+        int strips = c->cols < 16 ? c->cols : 16;
+        int step = strips > 0 ? (c->cols + strips - 1) / strips : 1;
 
         if (step < 1) step = 1;
-        for (int col = 1; col <= c->ops->cols; col += step) {
-            css_rgba_t sample = box_gradient_at(&st->gradient, col - 1, 0,
-                                                 c->ops->cols, height);
+        for (int ox = 0; ox < c->box_width; ox += step) {
+            int col = c->box_left + ox;
+            css_rgba_t sample = box_gradient_at(&st->gradient, ox, 0,
+                                                 c->box_width, height);
             uint8_t alpha = (uint8_t)(((uint32_t)sample.a * st->opacity) / 255u);
             uint8_t dos = css_color_to_dos(&sample);
 
             if (alpha > 0 && dos < 16) {
-                int w = col + step - 1 <= c->ops->cols ? step : c->ops->cols - col + 1;
+                int w = ox + step <= c->box_width ? step : c->box_width - ox;
 
                 c->ops->fill_bg(c->ops->ctx, col, row0, w, height, dos, alpha);
             }
@@ -1372,18 +1524,23 @@ static void render_box_paint(render_ctx_t *c, const dom_node_t *node,
         uint8_t alpha = (uint8_t)(((uint32_t)st->bg_alpha * st->opacity) / 255u);
 
         if (alpha > 0) {
-            c->ops->fill_bg(c->ops->ctx, 1, row0, c->ops->cols, height,
-                            st->bg, alpha);
+            c->ops->fill_bg(c->ops->ctx, c->box_left, row0, c->box_width,
+                            height, st->bg, alpha);
         }
     }
-    if (st->border_radius > 0 && c->ops->cols > 2) {
+    if (st->border_radius > 0 && c->box_width > 2) {
         uint8_t cut = (uint8_t)(c->ops->base_bg & 15);
         int r = st->border_radius;
 
-        c->ops->fill_bg(c->ops->ctx, 1, row0, r, 1, cut, 255);
-        c->ops->fill_bg(c->ops->ctx, c->ops->cols - r + 1, row0, r, 1, cut, 255);
-        c->ops->fill_bg(c->ops->ctx, 1, row1, r, 1, cut, 255);
-        c->ops->fill_bg(c->ops->ctx, c->ops->cols - r + 1, row1, r, 1, cut, 255);
+        if (r > c->box_width / 2) r = c->box_width / 2;
+        if (r > 0) {
+            c->ops->fill_bg(c->ops->ctx, c->box_left, row0, r, 1, cut, 255);
+            c->ops->fill_bg(c->ops->ctx, c->box_left + c->box_width - r, row0,
+                            r, 1, cut, 255);
+            c->ops->fill_bg(c->ops->ctx, c->box_left, row1, r, 1, cut, 255);
+            c->ops->fill_bg(c->ops->ctx, c->box_left + c->box_width - r, row1,
+                            r, 1, cut, 255);
+        }
     }
 }
 
@@ -1399,7 +1556,7 @@ static void render_grid(render_ctx_t *c, dom_node_t *node, style_t st,
 
     if (columns < 1) columns = 1;
     if (flex) columns = 1;
-    width = c->ops->cols / columns;
+    width = c->cols / columns;
     if (width < 8) width = 8;
     newline(c);
     for (dom_node_t *ch = node->first_child; ch != NULL && !c->done;
@@ -1441,7 +1598,7 @@ static void render_textarea(render_ctx_t *c, dom_node_t *node, style_t st,
                                   ? node->first_child->text : "");
     size_t len = strlen(text);
     size_t pos = 0;
-    int width = c->ops->cols - indent - 4;
+    int width = c->cols - indent - 4;
     int col0 = indent + 1;
     int row0;
     int rows = 0;
@@ -1499,6 +1656,235 @@ static void render_textarea(render_ctx_t *c, dom_node_t *node, style_t st,
                         DOM_LINK_JS);
 }
 
+/* ---- CSS box / flex / grid flow for block children ------------------------
+ * Inline-only grid containers keep the historical inline render_grid path so
+ * existing pages remain byte-stable. Containers with block children, explicit
+ * gaps, wrapping or widths use a bounded 2D cell layout: children are rendered
+ * into independent column slots with their own clip/indent and the row cursor
+ * advances to the tallest cell. That makes real <div>/<section> flex and grid
+ * pages line up instead of collapsing into a single vertical text stream. */
+static bool child_is_block_box(const dom_node_t *ch)
+{
+    if (ch == NULL || ch->type != DOM_NODE_ELEMENT || render_skip_node(ch)) {
+        return false;
+    }
+    if (is_block_tag(ch->tag)) return true;
+    return ch->display == DOM_DISPLAY_BLOCK ||
+           ch->display == DOM_DISPLAY_GRID ||
+           ch->display == DOM_DISPLAY_FLEX;
+}
+
+static bool node_wants_box_flow(const dom_node_t *node)
+{
+    if (node == NULL) return false;
+    /* Flex row/column containers use the 2D box flow (the old inline
+     * render_grid collapsed every flex container into one column). Grid keeps
+     * the historical inline path for plain fixture grids unless the page asks
+     * for explicit gap/alignment/box declarations. */
+    if (node->display == DOM_DISPLAY_GRID) {
+        return node->gap > 0 || node->justify != 0 || node->align_items != 0 ||
+               node->flex_dir != 0 || node->flex_wrap;
+    }
+    return node->display == DOM_DISPLAY_FLEX;
+}
+
+typedef struct {
+    int row, col, indent, cols, depth, box_left, box_width, blank_run;
+    bool row_has_content;
+} dom_flow_save_t;
+
+static void dom_flow_save(const render_ctx_t *c, dom_flow_save_t *s)
+{
+    s->row = c->row; s->col = c->col; s->indent = c->indent;
+    s->cols = c->cols; s->depth = c->depth;
+    s->box_left = c->box_left; s->box_width = c->box_width;
+    s->blank_run = c->blank_run; s->row_has_content = c->row_has_content;
+}
+
+static void dom_flow_restore(render_ctx_t *c, const dom_flow_save_t *s)
+{
+    c->row = s->row; c->col = s->col; c->indent = s->indent;
+    c->cols = s->cols; c->depth = s->depth;
+    c->box_left = s->box_left; c->box_width = s->box_width;
+    c->blank_run = s->blank_run; c->row_has_content = s->row_has_content;
+}
+
+/** Render one child into a fixed cell slot starting at row_top. Returns the
+ *  next row after the child's content (exclusive). */
+static int render_child_in_box(render_ctx_t *c, dom_node_t *ch, style_t st,
+                               int left, int width, int row_top)
+{
+    dom_flow_save_t save;
+    int next;
+
+    if (width < 1) width = 1;
+    dom_flow_save(c, &save);
+    c->row = row_top > 1 ? row_top - 1 : 0;
+    c->col = left;
+    c->indent = left - 1;
+    c->cols = left + width - 1;
+    c->box_left = left;
+    c->box_width = width;
+    c->row_has_content = true;
+    c->blank_run = 0;
+    if (child_is_block_box(ch)) {
+        if (c->depth >= DOM_RENDER_MAX_DEPTH) {
+            render_record_drop(1, 0, 0, 0, 0);
+            render_flat_text(c, ch, style_merge(ch, &st), 64);
+            if (c->row <= row_top) c->row = row_top + 1;
+        } else {
+            c->depth++;
+            render_block(c, ch, st, left - 1);
+            c->depth--;
+        }
+    } else {
+        style_t child = style_merge(ch, &st);
+        render_inline_node(c, ch, child, 0);
+        if (c->row <= row_top) c->row = row_top + 1;
+    }
+    next = c->row;
+    dom_flow_restore(c, &save);
+    return next;
+}
+
+static bool render_box_flow_layout(render_ctx_t *c, dom_node_t *node,
+                                   style_t st, int columns)
+{
+    dom_node_t *kids[32];
+    int n = 0;
+    int gap = node->gap;
+    int avail = c->cols - c->indent;
+    int cols;
+    int cell_w;
+    int i = 0;
+    bool grid = node->display == DOM_DISPLAY_GRID;
+    bool col_flex = node->display == DOM_DISPLAY_FLEX && node->flex_dir == 1;
+    bool wrap_rows;
+
+    for (dom_node_t *ch = node->first_child; ch != NULL; ch = ch->next_sibling) {
+        if (ch->type == DOM_NODE_TEXT) {
+            /* Non-whitespace direct text is an anonymous flex/grid item. The
+             * 2D slot layout only handles element items, so let the normal
+             * inline flow render this container instead of dropping text. */
+            const char *tp = ch->text;
+            if (tp != NULL) {
+                while (*tp == ' ' || *tp == '\t' || *tp == '\n' || *tp == '\r') tp++;
+                if (*tp != '\0') return false;
+            }
+            continue;
+        }
+        if (ch->type == DOM_NODE_ELEMENT && !render_skip_node(ch)) {
+            if (n >= 32) return false;   /* keep all children: use normal flow */
+            kids[n++] = ch;
+        }
+    }
+    if (n == 0) return false;
+    if (avail < 4) avail = 4;
+    if (gap < 0) gap = 0;
+    if (gap > 32) gap = 32;
+    if (grid) {
+        cols = columns > 0 ? columns : 2;
+    } else if (col_flex) {
+        cols = 1;
+    } else if (node->flex_wrap) {
+        cols = n;
+        while (cols > 1 && (avail + gap) / (cols + gap) < 12) cols--;
+    } else {
+        cols = n;
+    }
+    if (cols > n) cols = n;
+    if (cols < 1) cols = 1;
+    if (grid && cols > 12) cols = 12;
+    if (cols * 4 + gap * (cols - 1) > avail) {
+        cols = (avail + gap) / (4 + gap);
+        if (cols < 1) cols = 1;
+    }
+    cell_w = (avail - gap * (cols - 1)) / cols;
+    if (cell_w < 3) cell_w = 3;
+    /* Grid and wrapped flex flow rows; a single-row flex shares one row. */
+    wrap_rows = grid || col_flex || node->flex_wrap || (int)cols >= n;
+    if (!grid && !col_flex && !node->flex_wrap) wrap_rows = true;
+    (void)wrap_rows;
+    while (i < n && !c->done) {
+        int row_items = n - i;
+        int row_width;
+        int row_left;
+        int max_next = c->row;
+
+        if (grid || col_flex || node->flex_wrap) {
+            if (row_items > cols) row_items = cols;
+        }
+        row_width = row_items * cell_w + gap * (row_items - 1);
+        row_left = c->indent + 1;
+        if (row_items < cols && grid) {
+            /* CSS default grid packs tracks from the start; justify moves the
+             * partial last row only when explicitly requested. */
+        }
+        if (node->justify == 1) row_left += (avail - row_width) / 2;
+        else if (node->justify == 2 || node->justify == 3) row_left += avail - row_width;
+        if (row_left < c->indent + 1) row_left = c->indent + 1;
+        for (int j = 0; j < row_items; j++) {
+            dom_node_t *ch = kids[i + j];
+            int left = row_left + j * (cell_w + gap);
+            int next;
+
+            if (left + cell_w - 1 > c->cols) {
+                left = c->cols - cell_w + 1;
+                if (left < c->indent + 1) left = c->indent + 1;
+            }
+            next = render_child_in_box(c, ch, st, left, cell_w, c->row);
+            if (next > max_next) max_next = next;
+        }
+        i += row_items;
+        if (i < n) {
+            c->row = max_next + gap;
+        } else {
+            c->row = max_next;
+        }
+        if (c->row > c->ops->rows) c->done = true;
+    }
+    c->col = c->indent + 1;
+    c->row_has_content = false;
+    c->blank_run = 0;
+    return true;
+}
+
+static void render_border_chars(render_ctx_t *c, int row, int left, int width,
+                                bool top, bool double_line, uint8_t fg,
+                                uint8_t bg)
+{
+    if (!dom_ui_available(c) || width < 2) return;
+    for (int x = 0; x < width; x++) {
+        const char *glyph;
+        bool corner = (x == 0 || x == width - 1);
+        if (!corner) {
+            if (top) glyph = double_line ? SH_BOX_H2 : SH_BOX_H;
+            else glyph = double_line ? SH_BOX_H2 : SH_BOX_H;
+        } else if (top) {
+            if (double_line) glyph = (x == 0) ? SH_BOX_TL2 : SH_BOX_TR2;
+            else glyph = (x == 0) ? SH_BOX_TL : SH_BOX_TR;
+        } else {
+            if (double_line) glyph = (x == 0) ? SH_BOX_BL2 : SH_BOX_BR2;
+            else glyph = (x == 0) ? SH_BOX_BL : SH_BOX_BR;
+        }
+        c->ops->put_cell(c->ops->ctx, left + x, row, glyph, fg, bg, 0);
+    }
+    c->row_has_content = true;
+}
+
+static void render_border_sides(render_ctx_t *c, int top, int bottom, int left,
+                                int width, bool double_line, uint8_t fg,
+                                uint8_t bg)
+{
+    if (!dom_ui_available(c) || width < 2) return;
+    for (int row = top + 1; row < bottom; row++) {
+        c->ops->put_cell(c->ops->ctx, left, row,
+                         double_line ? SH_BOX_V2 : SH_BOX_V, fg, bg, 0);
+        c->ops->put_cell(c->ops->ctx, left + width - 1, row,
+                         double_line ? SH_BOX_V2 : SH_BOX_V, fg, bg, 0);
+    }
+}
+
 static void render_block(render_ctx_t *c, dom_node_t *node, style_t st, int indent)
 {
     if (node == NULL || c->done) return;
@@ -1518,7 +1904,7 @@ static void render_block(render_ctx_t *c, dom_node_t *node, style_t st, int inde
         len = (int)node_plain_text_len(node);
         newline(c);
         if (st.align == 1) {
-            start = 1 + (c->ops->cols - len) / 2;
+            start = 1 + (c->cols - len) / 2;
             if (start < 1) start = 1;
             c->col = start;
         }
@@ -1543,12 +1929,55 @@ static void render_block(render_ctx_t *c, dom_node_t *node, style_t st, int inde
         strcmp(node->tag, "details") == 0 || strcmp(node->tag, "summary") == 0 ||
         strcmp(node->tag, "dialog") == 0 || strcmp(node->tag, "caption") == 0 ||
         strcmp(node->tag, "legend") == 0 || strcmp(node->tag, "figure") == 0 ||
-        strcmp(node->tag, "figcaption") == 0) {
-        /* Responsive grid/flex mapping: the computed track count is clamped
-         * to the live page width so a 2-column layout still fits 80 cells. */
-        if (node->display == DOM_DISPLAY_GRID || node->display == DOM_DISPLAY_FLEX) {
+        strcmp(node->tag, "figcaption") == 0 || strcmp(node->tag, "fieldset") == 0 ||
+        strcmp(node->tag, "address") == 0 || strcmp(node->tag, "dl") == 0) {
+        bool tui_cells = dom_ui_available(c);
+        int saved_indent = c->indent;
+        int saved_cols = c->cols;
+        int saved_box_left = c->box_left;
+        int saved_box_width = c->box_width;
+        int avail = c->cols - indent;
+        int box_w = avail;
+        int box_left = indent + 1;
+        int pad_l = node->padding_left;
+        int pad_r = node->padding_right;
+        bool bordered = st.border && tui_cells && (node->border_style != 0);
+        int inner_left;
+        int inner_w;
+        int box_top;
+
+        if (avail < 4) avail = 4;
+        if (node->width > 0) box_w = node->width;
+        else if (node->width_pct > 0) box_w = avail * node->width_pct / 100;
+        if (box_w > avail) box_w = avail;
+        if (box_w < 2) box_w = 2;
+        if ((node->width > 0 || node->width_pct > 0) && tui_cells) {
+            if (st.align == 1) box_left += (avail - box_w) / 2;
+            else if (st.align == 2) box_left += avail - box_w;
+            if (box_left < indent + 1) box_left = indent + 1;
+        }
+        if (bordered && box_w < 3) bordered = false;
+        if (bordered) { pad_l += 1; pad_r += 1; }
+        if (pad_l < 0) pad_l = 0;
+        if (pad_r < 0) pad_r = 0;
+        if (pad_l + pad_r + 1 > box_w) {
+            pad_l = bordered ? 1 : 0;
+            pad_r = bordered ? 1 : 0;
+        }
+        inner_left = box_left + pad_l;
+        inner_w = box_w - pad_l - pad_r;
+        if (inner_w < 1) inner_w = 1;
+        c->indent = inner_left - 1;
+        c->cols = inner_left + inner_w - 1;
+        c->box_left = box_left;
+        c->box_width = box_w;
+        /* A grid/flex container with block content uses the 2D box flow;
+         * inline-only legacy grids keep render_grid for byte-stable pages. */
+        bool use_flow = tui_cells && node_wants_box_flow(node) &&
+                        (node->display == DOM_DISPLAY_GRID || node->display == DOM_DISPLAY_FLEX);
+        if (!use_flow && (node->display == DOM_DISPLAY_GRID || node->display == DOM_DISPLAY_FLEX)) {
             int columns = node->grid_columns > 0 ? node->grid_columns : 2;
-            int max_columns = c->ops->cols / 8;
+            int max_columns = c->cols / 8;
 
             if (max_columns < 1) max_columns = 1;
             if (columns > max_columns) columns = max_columns;
@@ -1557,28 +1986,79 @@ static void render_block(render_ctx_t *c, dom_node_t *node, style_t st, int inde
             return;
         }
         newline(c);
-        for (int pad = 0; pad < node->padding_top; pad++) {
+        box_top = c->row;
+        if (bordered) {
+            uint8_t bfg = st.border_fg != 16 ? st.border_fg : st.fg;
+            uint8_t bbg = st.bg;
+            render_border_chars(c, box_top, box_left, box_w, true,
+                                st.border_style == 2, bfg, bbg);
+            c->row++;
+            if (c->row > c->ops->rows) c->done = true;
+            c->col = inner_left;
+            c->row_has_content = false;
+        }
+        for (int pad = 0; pad < node->padding_top && !c->done; pad++) {
             newline(c);
         }
         {
-            int bg_row = c->row;
+            int bg_row = bordered ? box_top : c->row;
 
-            if (st.align == 1) {
-                int len = (int)node_plain_text_len(node);
-                int start = 1 + (c->ops->cols - len) / 2;
+            if (use_flow) {
+                int columns = node->display == DOM_DISPLAY_GRID
+                                  ? (node->grid_columns > 0 ? node->grid_columns : 2) : 0;
+                if (node->display == DOM_DISPLAY_GRID && columns > c->cols / 4) {
+                    columns = c->cols / 4;
+                    if (columns < 1) columns = 1;
+                }
+                if (!render_box_flow_layout(c, node, st, columns)) {
+                    render_children(c, node, st, inner_left - 1);
+                }
+            } else {
+                if (st.align == 1) {
+                    int len = (int)node_plain_text_len(node);
+                    int start = inner_left + (inner_w - len) / 2;
 
-                if (start < 1) start = 1;
-                c->col = start;
+                    if (start < inner_left) start = inner_left;
+                    c->col = start;
+                }
+                render_children(c, node, st, inner_left - 1);
             }
-            render_children(c, node, st, indent);
-            for (int pad = 0; pad < node->padding_bottom; pad++) {
+            for (int pad = 0; pad < node->padding_bottom && !c->done; pad++) {
                 newline(c);
             }
-            /* One box-paint path for solid colours, gradients, box-shadow
-             * opacity composition and the border-radius corner subset. */
-            render_box_paint(c, node, &st, bg_row, c->row);
+            if (bordered) {
+                if (c->row == box_top || c->col > inner_left) {
+                    newline(c);
+                }
+                int box_bottom = c->row;
+                {
+                    uint8_t bfg = st.border_fg != 16 ? st.border_fg : st.fg;
+                    uint8_t bbg = st.bg;
+                    render_border_chars(c, box_bottom, box_left, box_w, false,
+                                        st.border_style == 2, bfg, bbg);
+                    render_border_sides(c, box_top, box_bottom, box_left, box_w,
+                                        st.border_style == 2, bfg, bbg);
+                }
+                render_box_paint(c, node, &st, box_top, box_bottom);
+                c->row++;
+                if (c->row > c->ops->rows) c->done = true;
+                c->col = saved_indent + 1;
+            } else {
+                /* One box-paint path for solid colours, gradients, box-shadow
+                 * opacity composition and the border-radius corner subset. */
+                render_box_paint(c, node, &st, bg_row, c->row);
+                newline(c);
+            }
         }
-        newline(c);
+        c->indent = saved_indent;
+        c->cols = saved_cols;
+        c->box_left = saved_box_left;
+        c->box_width = saved_box_width;
+        if (!c->done) {
+            c->col = saved_indent + 1;
+            c->row_has_content = false;
+            c->blank_run = 0;
+        }
         return;
     }
     if (strcmp(node->tag, "ul") == 0 || strcmp(node->tag, "ol") == 0) {
@@ -1618,7 +2098,7 @@ static void render_block(render_ctx_t *c, dom_node_t *node, style_t st, int inde
     }
     if (strcmp(node->tag, "hr") == 0) {
         newline(c);
-        for (int x = 1; x < c->ops->cols && !c->done; x++) {
+        for (int x = 1; x < c->cols && !c->done; x++) {
             emit_text(c, "-", &st);
         }
         newline(c);
@@ -1758,6 +2238,9 @@ void dom_render_tree(dom_tree_t *tree, const dom_render_ops_t *ops)
     ctx.row = 1;
     ctx.col = 1;
     ctx.indent = 0;
+    ctx.cols = ops->cols;
+    ctx.box_left = 1;
+    ctx.box_width = ops->cols;
     ctx.depth = 0;
     ctx.list_depth = 0;
     ctx.done = false;

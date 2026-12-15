@@ -285,6 +285,16 @@ int modal_focus_clamp(int index, int count);
 bool modal_focus_move(uint8_t key_code, int count, int current,
                       int page_step, int *out);
 
+/**
+ * @brief Move a focus index in a tile grid (cols > 1 uses 2D movement).
+ *
+ * Left/Right step one tile, Up/Down step one row (clamped), PageUp/PageDown
+ * step three rows. With cols <= 1 this is the linear modal_focus_move() with
+ * page_step = 1, so existing callers keep their vertical behaviour.
+ */
+bool modal_focus_move_grid(uint8_t key_code, int count, int cols,
+                           int current, int *out);
+
 /** Progress percentage, clamped to 0..100. total == 0 returns 0. */
 uint8_t modal_progress_percent(uint32_t done, uint32_t total);
 
@@ -366,10 +376,25 @@ const char *modal_session_next_name(const modal_session_stack_t *st, int step);
  * belongs to the batch verb layer, which reuses modal_parse_var_arg().
  */
 
+/** Optional presentation for the picker surface. Zero-initialised fields use
+ *  the defaults: cols = 2 (a tile grid), no display/status bars, stock hint. */
+typedef struct {
+    int cols;            /**< 1..6 tile columns; 1 shows a vertical list */
+    const char *display; /**< optional framed display/header readout */
+    const char *status;  /**< optional status line above the hint */
+    const char *hint;    /**< optional footer hint (borrowed text) */
+} modal_picker_opts_t;
+
 /** Scrollable picker with focus navigation. @return selected 0-based index,
  *  or -1 on cancel/Esc/timeout. @p initial is clamped to [0,count). */
 int modal_picker_run(const char *title, const char **items, int count,
                      int initial, uint32_t timeout_ms, int *out_selected);
+
+/** Extended picker: same contract as modal_picker_run() plus optional tile
+ *  grid / display / status chrome. NULL @p opts matches modal_picker_run(). */
+int modal_picker_run_ex(const char *title, const char **items, int count,
+                        int initial, uint32_t timeout_ms,
+                        const modal_picker_opts_t *opts, int *out_selected);
 
 /**
  * @brief Progress surface driven by async event bits.

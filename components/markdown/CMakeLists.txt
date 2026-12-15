@@ -6,6 +6,7 @@ idf_component_register(
     REQUIRES
         esp_system
         ansi
+        gfx
         p4heap
         strutil
         expat

@@ -130,7 +130,7 @@ python tools/make_web_screenshots.py --check  # verify the committed DOS proofs
 python tools/make_webapp_proof.py --update    # DOS feature + form proofs (--check / --self-test too)
 python tools/visual_proof_gate.py --check     # DOS palette, box borders, ink bands, distinct signatures
 python tools/visual_proof_gate.py --self-test # 9 canaries: blank/blue/palette/border/tofu/duplicate + clean control
-python tools/host_browser_gate.py --check     # real renderer on wiki + 4 DOS + 10 common + 3 XML/XHTML (18 fixtures, 1003 assertions)
+python tools/host_browser_gate.py --check     # real renderer on wiki + 4 DOS + 10 common + 3 XML/XHTML (18 fixtures, 1004 assertions)
 python tools/host_browser_gate.py --self-test # 111 red canaries, no board
 ```
 
@@ -194,11 +194,11 @@ background jobs, and a C app ABI included.
 
 ---
 
-## Current state (v1.7.5)
+## Current state (v1.7.6)
 
-v1.7.5 is frozen on **ESP-IDF v5.5.6**. It is the **diagnostics and renderer
+v1.7.6 is frozen on **ESP-IDF v5.5.6**. It is the **diagnostics and renderer
 integrity release** on top of the verified v1.7.0–v1.7.2 line: the on-board
-Unity suite is green (**864 tests, 0 failures, 2 ignored** on each board), the
+Unity suite is green (**866 tests, 0 failures, 2 ignored** on each board), the
 v1.7.0 line passed three consecutive clean full `p4test` sweeps on both boards
 plus dogfood and 20/20 boot soaks (F27 closed), v1.7.1 fixed cold power-on on
 the JC1060P470C (the runtime GDB stub config), and v1.7.2 closed the last open
@@ -285,8 +285,8 @@ drivers.
   or report an honest "not implemented".
 - **Verification.** `tools/host_all_gates.py` runs **98 gates / 46 canaries**
   (94/44 at v1.7.0 before the v1.7.3 diagnostics/coverage gates);
-  `green_guard.py --strict` reports **864 tests, 0 errors, 0 warnings**; the host
-  Unity lane has **394 cases**; the app proof gate covers **21 apps / 659 host
+  `green_guard.py --strict` reports **866 tests, 0 errors, 0 warnings**; the host
+  Unity lane has **395 cases**; the app proof gate covers **21 apps / 659 host
   assertions / 47 honest SKIPs**. All are board-free pre-gates; no hardware
   sign-off is claimed.
 

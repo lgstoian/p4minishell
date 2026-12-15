@@ -385,7 +385,7 @@ holder per port.
   host subset of the same Unity sources on ESP-IDF's `linux` target, parses the
   same summaries, and (with `--static`) enforces `host_test_manifest.json`:
   every `test_*.c` included or excluded-with-reason, and the case count
-  regenerated (394 cases in the v1.7 tree). The lane compiles the **real**
+  regenerated (395 cases in the v1.7 tree). The lane compiles the **real**
   batch interpreter (`batch.c`, `batch_trap.c`, `batch_dim.c`, `batch_str.c`,
   `batch_map.c`, `error_strings.c`), not a second implementation;
   `test/host/main/host_batch_bridge.c` supplies the firmware/board symbols it
@@ -416,7 +416,7 @@ holder per port.
   fixtures — `wiki_esp32.html` (H1, infobox, bright-cyan `Espressif Systems`
   anchor, `240 MHz`, both image outcomes), the four DOS showcase pages and the
   ten common-webpage pages.
-  `--check` asserts 1003 exact renderer baselines plus 27 labelled STATIC
+  `--check` asserts 1004 exact renderer baselines plus 28 labelled STATIC
   wiring checks; `--self-test` runs 111 red canaries; `--renderer PATH` overrides
   the ELF. The wiki PNG is a first-25-rows host proof, not live HTTPS or the
   full 2000-row device page; live input and glass taps are DEVICE-ONLY. Gate ids

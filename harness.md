@@ -9,7 +9,7 @@
 > rules live in [`ai-context.md`](ai-context.md); open bugs in
 > [`bugs.md`](bugs.md).
 
-- **Version:** v1.7.5 · **Targets:** ESP32-P4 + ESP32-C6
+- **Version:** v1.7.6 · **Targets:** ESP32-P4 + ESP32-C6
 - **Boards:** `jc1060p470c` (reference, e.g. COM3) and `m5stack_tab5` (COM6)
 
 ---
@@ -97,7 +97,7 @@ python tools/host_modal_gate.py --check    # v1.6: focus/progress/session transi
 python tools/gfx_toolkit_test.py --host    # v1.6: gfx wiring/RGB565 contract
 python tools/host_batch_run.py --check     # v1.7: real .bat fixtures
 python tools/host_webapp_gate.py --check   # v1.7: shared DOM/CSS render path
-python tools/host_browser_gate.py --check  # real renderer: 18 fixtures / 1003 assertions / 27 static wiring
+python tools/host_browser_gate.py --check  # real renderer: 18 fixtures / 1004 assertions / 28 static wiring
 python tools/host_browser_app_gate.py --check # browser app scene + 15 wiring checks
 python tools/host_apps_gate.py --check     # 21 apps, 659 host assertions, 47 honest SKIPs
 python tools/host_app_coverage_gate.py --check # 29 launch apps + APPLIB / 14 rendered proofs / 16 documented non-headless
@@ -136,8 +136,8 @@ the RGB565 constants shared with `test/main/test_gfx.c` against
 fixtures, reporting the 47 hardware-only surfaces as
 honest SKIPs (never simulated). `host_browser_gate.py --check` discovers the
 shipped `host_webapp_render.elf` and **executes** the real DOM renderer on 18
-fixtures (the ESP32 wiki proof, four DOS pages and ten common-webpage pages): 1003 assertions against
-exact baselines captured from that renderer, plus 27 labelled STATIC wiring
+fixtures (the ESP32 wiki proof, four DOS pages and ten common-webpage pages): 1004 assertions against
+exact baselines captured from that renderer, plus 28 labelled STATIC wiring
 checks; `--self-test` runs 111 red canaries. It proves no device behaviour:
 live HTTPS, the full 2000-row page, real LVGL input and glass taps remain
 DEVICE-ONLY. `host_all_gates.py` now runs **98 gates / 46 canaries** (the gate
@@ -216,7 +216,7 @@ python tools/host_webapp_gate.py --check  # webapp render pre-gate (separate; no
 python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate; no board)
 ```
 
-- **Coverage today: 394 generated cases** (manifest count for v1.7; refresh
+- **Coverage today: 395 generated cases** (manifest count for v1.7; refresh
   the last-run count with `tools/host_unit_run.py --build`) - the leaf components with no board
   dependency (`ansi`, `json`, `markdown`/`html`, `gfx`, `filetype`, plus the
   `strutil`/`p4heap` helpers they use), the hardware-free halves of the shell
@@ -280,7 +280,7 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   fixtures: the ESP32 wiki page (H1, infobox, bright-cyan `Espressif Systems`
   link, `240 MHz`, both image outcomes), the four DOS showcase pages and the ten
   common-webpage pages.
-  `--check` reports 1003 assertions plus 27 labelled STATIC wiring checks;
+  `--check` reports 1004 assertions plus 28 labelled STATIC wiring checks;
   `--self-test` runs 111 red canaries. The wiki PNG is a first-25-rows host proof,
   not live HTTPS or the full 2000-row device page; touch/mouse/keyboard-on-glass
   is device-only. Board-free pre-gate only, never hardware sign-off.
@@ -300,7 +300,7 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   discovered under the repo build dirs and POSIX ELFs run through WSL on Windows.
   Verified: now **3 fixtures / 40 assertions** (the added `REGISTRY.BAT`
   fixture covers `reg`/`lib`/`try`/`finally`) plus 11 red canaries; the Unity
-  host lane is 394/0/0. This is a pre-gate only — never hardware sign-off; the
+  host lane is 395/0/0. This is a pre-gate only — never hardware sign-off; the
   on-device suites remain authoritative (§0).
 - **TUI render pre-gate (v1.6):** `tools/host_tui_gate.py` compiles the **one**
   cell renderer (`components/tui/tui_frame.h`), the one DOS palette and the one

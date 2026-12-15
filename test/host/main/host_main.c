@@ -385,6 +385,7 @@ extern void test_html_long_attribute_does_not_leak(void);
 extern void test_dom_raw_text_script_style(void);
 extern void test_css_comments_are_skipped(void);
 extern void test_dom_html5_form_controls(void);
+extern void test_dom_css_layout_properties(void);
 extern void test_dom_html5_semantic_and_grid(void);
 extern void test_css_visual_subset(void);
 extern void test_css_extended_selectors(void);
@@ -864,6 +865,7 @@ void app_main(void)
     RUN_TEST(test_dom_raw_text_script_style);
     RUN_TEST(test_css_comments_are_skipped);
     RUN_TEST(test_dom_html5_form_controls);
+    RUN_TEST(test_dom_css_layout_properties);
     RUN_TEST(test_dom_html5_semantic_and_grid);
     RUN_TEST(test_css_visual_subset);
     RUN_TEST(test_css_extended_selectors);

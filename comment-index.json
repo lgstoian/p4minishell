@@ -880,6 +880,7 @@
       "requires": [
         "esp_system",
         "ansi",
+        "gfx",
         "p4heap",
         "strutil",
         "expat"

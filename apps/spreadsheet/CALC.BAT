@@ -33,12 +33,16 @@ echo [M-SHEET-CALC-HISTORY] n=%N% last=%LAST%
 echo [M-DOS-CALC] screen=CALC-KEYPAD panels=2 head="FX-870P" theme=ice bars=0 table=N spark=0 status=Y
 
 if "%PAGE%"=="FN" goto :fnkeys
-mpick /items 7^|8^|9^|/^|4^|5^|6^|*^|1^|2^|3^|-^|0^|.^|+^|(^|)^|=^|DEL^|AC^|FN^|Q /title "FX-870P NUM" /v:KEY
+set DISP=%EXPR%
+if "%DISP%"=="" set DISP=0
+mpick /items 7^|8^|9^|/^|4^|5^|6^|*^|1^|2^|3^|-^|0^|.^|+^|(^|)^|=^|DEL^|AC^|FN^|Q /title "FX-870P NUM" /cols 4 /display "%DISP%" /status "RESULT %R%  LAST %LAST%  PAGE %PAGE%" /hint "Tap a key - AC clears - FN functions - Q quits" /v:KEY
 if errorlevel 1 goto :quit
 on %KEY%+1 goto :n7,:n8,:n9,:ndiv,:n4,:n5,:n6,:nmul,:n1,:n2,:n3,:nsub,:n0,:ndot,:nadd,:nlparen,:nrparen,:keq,:kdel,:kac,:kfn,:kquit
 
 :fnkeys
-mpick /items SIN(^|COS(^|TAN(^|PI^|SQR(^|LN(^|LOG(^|ABS(^|INT(^|FIX(^|FRAC(^|ROUND(^|EXP(^|ASN(^|ACS(^|ATN(^|RAN#^|MOD^|=^|DEL^|NUM^|Q /title "FX-870P FN" /v:KEY
+set DISP=%EXPR%
+if "%DISP%"=="" set DISP=0
+mpick /items SIN(^|COS(^|TAN(^|PI^|SQR(^|LN(^|LOG(^|ABS(^|INT(^|FIX(^|FRAC(^|ROUND(^|EXP(^|ASN(^|ACS(^|ATN(^|RAN#^|MOD^|=^|DEL^|NUM^|Q /title "FX-870P FN" /cols 4 /display "%DISP%" /status "RESULT %R%  LAST %LAST%  PAGE %PAGE%" /hint "Tap a function - NUM returns to numbers - Q quits" /v:KEY
 if errorlevel 1 goto :quit
 on %KEY%+1 goto :fsin,:fcos,:ftan,:fpi,:fsqr,:fln,:flog,:fabs,:fint,:ffix,:ffrac,:fround,:fexp,:fasn,:facs,:fatn,:fran,:fmod,:keq,:kdel,:knum,:kquit
 

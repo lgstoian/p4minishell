@@ -835,6 +835,44 @@ void test_dom_html5_form_controls(void)
 }
 
 /** Semantic blocks and the responsive grid mapping use the shared renderer. */
+/** Computed CSS box/flex/grid subset used by real webpage layouts. */
+void test_dom_css_layout_properties(void)
+{
+    dom_tree_t *tree = dom_parse(
+        "<html><body><div id=\"box\" style=\"display:flex;width:50%;"
+        "height:120px;gap:1em;flex-direction:column;flex-wrap:wrap;"
+        "justify-content:space-between;align-items:center;white-space:nowrap;"
+        "border:2px double #00ffff\">x</div></body></html>");
+    dom_node_t *box;
+
+    TEST_ASSERT_NOT_NULL(tree);
+    box = dom_find_by_id(tree, "box");
+    TEST_ASSERT_NOT_NULL(box);
+    dom_set_style(box, "display", "flex");
+    dom_set_style(box, "width", "50%");
+    dom_set_style(box, "height", "120px");
+    dom_set_style(box, "gap", "1em");
+    dom_set_style(box, "flex-direction", "column");
+    dom_set_style(box, "flex-wrap", "wrap");
+    dom_set_style(box, "justify-content", "space-between");
+    dom_set_style(box, "align-items", "center");
+    dom_set_style(box, "white-space", "nowrap");
+    dom_set_style(box, "border", "2px double #00ffff");
+    TEST_ASSERT_EQUAL_INT(DOM_DISPLAY_FLEX, box->display);
+    TEST_ASSERT_EQUAL_UINT8(50, box->width_pct);
+    TEST_ASSERT_EQUAL_INT(15, box->height);
+    TEST_ASSERT_EQUAL_INT(1, box->gap);
+    TEST_ASSERT_EQUAL_UINT8(1, box->flex_dir);
+    TEST_ASSERT_TRUE(box->flex_wrap);
+    TEST_ASSERT_EQUAL_UINT8(3, box->justify);
+    TEST_ASSERT_EQUAL_UINT8(1, box->align_items);
+    TEST_ASSERT_TRUE(box->nowrap);
+    TEST_ASSERT_TRUE(box->border);
+    TEST_ASSERT_EQUAL_UINT8(2, box->border_style);
+    TEST_ASSERT_EQUAL_UINT8(11, box->border_fg);
+    dom_free(tree);
+}
+
 void test_dom_html5_semantic_and_grid(void)
 {
     dom_tree_t *tree = dom_parse(

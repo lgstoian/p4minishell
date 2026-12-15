@@ -7,7 +7,7 @@ every detail. This file is deliberately **views, not details**: it never
 restates a module's feature list, a C prototype, a command's syntax, or a
 config value. Those live in the docs named below.
 
-- **Version:** v1.7.5 — **Status:** release line verified on both boards (unit 864/0/2, three consecutive clean full
+- **Version:** v1.7.6 — **Status:** release line verified on both boards (unit 864/0/2, three consecutive clean full
   sweeps, v1.7.3 diagnostics layer green; see [`bugs.md`](bugs.md) and [`release.md`](release.md)); host gates are
   pre-gates only. Additive expansion: no existing feature was removed or replaced throughout v1.7.
 
