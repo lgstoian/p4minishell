@@ -5144,6 +5144,18 @@ bool shell_execute_command_core(char *command)
         return true;
     }
 
+    /* ---- Encrypted password vault; int return becomes ERRORLEVEL. */
+    if (shell_text_equals_ignore_case(argv[0], "vault")) {
+        batch_set_errorlevel(shell_command_vault(argc, argv));
+        return true;
+    }
+
+    /* ---- Shared HID typing (BLE/USB sink). */
+    if (shell_text_equals_ignore_case(argv[0], "hid")) {
+        batch_set_errorlevel(shell_command_hid(argc, argv));
+        return true;
+    }
+
     /* ---- Screenshot command ---- */
     if (shell_text_equals_ignore_case(argv[0], "screenshot") ||
         shell_text_equals_ignore_case(argv[0], "scr") ||

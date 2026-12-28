@@ -7,7 +7,7 @@ v1.3.0, so it reflects what is **still open**.
 Fixed entries are removed at each reset (their history lives in
 [`changelog.md`](changelog.md) and git).
 
-- **Firmware:** v1.7.6 (ESP-IDF v5.5.6)
+- **Firmware:** v1.8.0 (ESP-IDF v5.5.7)
 - **Boards under test (in parallel):**
   - `jc1060p470c` — ESP32-P4 Function EV Board (COM3), ESP32-C6 co-processor,
     JD9165 1024x600, GT911 touch, SD card present.
@@ -2234,12 +2234,176 @@ is halted in the panic gdb stub, which blocks serial writes).
   emitting when the run was killed). `usb msc` can drop its experimental label
   in v1.7.2.
 
+### F46. `vault create/open` panicked the task watchdog — **FIXED, verified on hardware**
+
+- **Severity:** CRITICAL (board panic + gdb stub; serial wedged until a power-cycle)
+- **Component:** `components/p4crypto/p4crypto.c`
+- **Found on:** 2026-12-27, v1.8.0 vault smoke on COM3/COM6.
+- **Symptom:** `vault create` / `vault open` ran PBKDF2-HMAC-SHA256 with 100 000
+  iterations on the shell task; the task never yielded, so IDLE1 starved and
+  `CONFIG_ESP_TASK_WDT_TIMEOUT_S` (5 s) panicked the board (`task_wdt: IDLE1 …
+  Aborting`). The crash wedged the USB-Serial-JTAG link, so even esptool got a
+  write timeout until the board was physically replugged.
+- **Root cause:** `mbedtls_pkcs5_pbkdf2_hmac_ext()` is a single black-box call with
+  no watchdog feed or scheduling point.
+- **Fix:** `p4crypto_pbkdf2_sha256()` now implements PBKDF2 itself and calls
+  `esp_task_wdt_reset()` + `vTaskDelay(1)` every 1 000 iterations. The derived
+  key is unchanged; `vault open` completes on both boards without a panic.
+- **Status:** FIXED — verified on COM3/COM6 (create, open, passwd both ways).
+
+### F47. Prompt input over 16 characters lost its terminator — **FIXED, verified on hardware**
+
+- **Severity:** HIGH (`vault add` URL/notes silently merged with the next line)
+- **Component:** `p4minishell_config.h` (`P4_CONFIG_KEY_QUEUE_DEPTH`), `components/shell/shell.c`
+- **Symptom:** a URL longer than 16 chars (`https://example.com/...`) was stored as
+  `https://github.cdemo` and the next prompt consumed the following command.
+- **Root cause:** the UART console forwards a whole line into the 16-entry key
+  queue during a key wait; the overflow dropped the trailing `\r`, so the line
+  reader blocked until the next line arrived.
+- **Fix:** queue depth 16 → 256 (the largest prompt field is
+  `P4_CONFIG_VAULT_NOTES_BYTES`), so a full line always fits.
+- **Status:** FIXED — verified with a 40-char URL and 62-char notes on COM6.
+
+### F48. Vault files written to the raw `sd:/VAULT` path — **FIXED, verified on hardware**
+
+- **Severity:** HIGH (`vault create` returned `ESP_FAIL` on a fresh vault)
+- **Component:** `components/vault/vault.c`
+- **Symptom:** `vault create` reached "Confirm password" then failed; only the
+  directory was created at the resolved mount point, while the header/index
+  writes still used the literal `sd:/VAULT/...` string.
+- **Root cause:** the path fix only covered `vault_paths()`/`vault_record_path()`;
+  `vault_save_header`, `vault_load_header`, `vault_load_index`, `vault_save_index`,
+  `vault_exists` and `vault_update_header_count` still built raw paths.
+- **Fix:** all header/index writes go through `vault_file_path()`, which resolves
+  `sd:/…` to the board mount point first.
+- **Status:** FIXED — `vault create/add/list/get/rm/passwd/gen` green on COM3 and COM6.
+
+### F49. Tab5 transcript rendered entirely uncoloured — **FIXED, verified on hardware**
+
+- **Severity:** MEDIUM (help/dense listings lost all ANSI colour on the wide panel)
+- **Component:** `p4minishell_config.h`, `components/windows/windows.c`
+- **Symptom:** the JC1060 transcript was coloured, but the 1280x720 Tab5 showed a
+  completely white `help` page until a scroll changed the window.
+- **Root cause:** the wider panel materializes more logical rows in the same
+  `WINDOW_ROWS` window; `help` emits up to ~6 colour runs per row, so the window
+  exceeded `P4_CONFIG_TRANSCRIPT_MAX_SPANS` (128) and fell back to one plain span.
+- **Fix:** window 32 → 64 rows, margin 96 → 192 px, span cap 128 → 384. Measured
+  internal heap after `help`: 120 668 B free on Tab5 (was 115 144 B).
+- **Status:** FIXED — Tab5 transcript now has 21 448 coloured pixels (was 0).
+
+### F50. Tab5 transcript scrolling was jerky — **FIXED, verified on hardware**
+
+- **Severity:** MEDIUM (UX; the JC1060 was noticeably smoother)
+- **Component:** `components/windows/windows.c`, `sdkconfig.*`, `p4minishell_config.h`
+- **Symptom:** a fling stuttered on the Tab5; the JC1060 was much better.
+- **Root cause:** (a) LVGL's default 33 ms refresh capped the UI at 30 fps while
+  the P4 software-rotates every flush; (b) a 32-row window was barely larger than
+  the viewport, so a fling rebuilt the span window every row; (c) every rebuild
+  re-parsed and re-allocated a span per colour run.
+- **Fix:** `CONFIG_LV_DEF_REFR_PERIOD=16`; window 64 rows with a 192 px margin;
+  SCROLL rebuilds throttled to 16 ms with the trailing rebuild on the apply timer;
+  and a plain-during-scroll fast path (one span per row) that restores full colour
+  after 150 ms of scroll idle.
+- **Status:** FIXED in firmware — synthetic swipes on Tab5 show no blank bands and
+  colours return at rest; the reporter's subjective smoothness check is pending the
+  next reflash.
+
+### F51. P4Sync had no flash/update verb — **FIXED, verified on hardware**
+
+- **Severity:** LOW (workflow; `idf.py flash` was the only path)
+- **Component:** `tools/p4sync/`, `tools/make_release.py`
+- **Symptom:** flashing a new build required leaving P4Sync and running `idf.py`
+  or a raw esptool command.
+- **Fix:** added `p4sync flash` (bridge + CLI + GUI registry + parity). It reuses
+  `make_release.BOARD_FLASH`/`BOARD_BUILD_DIR` and the build's own `flash_args`,
+  drops any bridge-owned serial client, writes with esptool, then proves the shell
+  came back (`data.booted`). `--build-dir` and `--no-verify` are supported.
+- **Status:** FIXED — `p4sync flash` reflashed COM6 (`m5stack_tab5`/`build-tab5`)
+  and COM3 (`jc1060p470c`/`build`), both booted.
+
+### F52. Shared CSV record parser dropped field separators — **FIXED, verified on hardware**
+
+- **Severity:** HIGH (`vault import-csv` reported success but added no records;
+  any multiline CSV importer would misparse)
+- **Component:** `components/storage/storage_csv.c` (`csv_next_record`)
+- **Symptom:** `vault import-csv sd:/VAULT.CSV /replace` returned success but the
+  record count did not change.
+- **Root cause:** the per-field NUL was written at `scratch[used]` but `used`
+  was not advanced past it, so the next field overwrote the previous
+  terminator; `fields[0]` then read as the concatenation of later fields.
+- **Fix:** `scratch[used++] = '\0'`; added `test_csv_next_record_multiline`
+  (quoted newline, CRLF, empty field, EOF).
+- **Status:** FIXED — `vault import-csv` restored `csvtest` on COM6; suite
+  876/0/2.
+
+### F53. Encrypted import aborted on a duplicate name — **FIXED, verified on hardware**
+
+- **Severity:** MEDIUM (restoring a full archive failed on the first existing
+  record)
+- **Component:** `components/vault/vault.c` (`vault_import`, `vault_import_csv`)
+- **Symptom:** `vault import` returned `ESP_ERR_INVALID_STATE` when the archive
+  contained a record that already existed.
+- **Root cause:** `vault_add()` returns `ESP_ERR_INVALID_STATE` for a duplicate
+  name; the loop treated that as fatal.
+- **Fix:** skip duplicates unless `/replace` is given (then `vault_update`).
+- **Status:** FIXED — encrypted import restored `tmp2` with `github` present.
+
+### F54. `p4sync flash` trusted the running firmware and misflashed the Tab5 — **FIXED, verified on hardware**
+
+- **Severity:** CRITICAL (wrote the JC image to the Tab5; recoverable by
+  reflash, but a brick risk)
+- **Component:** `tools/p4sync/handlers.py` (`cmd_flash`)
+- **Symptom:** after a busy probe, `flash` fell back to `jc1060p470c` and wrote
+  `build` to COM6 (the Tab5).
+- **Root cause:** the board slug was probed from the running firmware, and a
+  silent board defaulted to the reference profile.
+- **Fix:** prefer the USB-serial binding in `tools/board_ports.json`; if neither
+  `--board` nor the binding identifies the board, refuse instead of guessing
+  (mock keeps the reference default).
+- **Status:** FIXED — COM6 reflashed with `build-tab5`; `vault` status/backup/
+  restore verified.
+
+### F55. `vault edit` cleared a kept field — **FIXED, verified on hardware**
+
+- **Severity:** MEDIUM (URL/notes silently lost when the user pressed Enter)
+- **Component:** `components/command/vault_commands.c` (`vault_read_default`)
+- **Root cause:** `current` and `out` aliased the same record field; the read
+  overwrote `current` before the keep copy.
+- **Fix:** snapshot `current` into a local buffer before reading.
+- **Status:** FIXED — editing `edittest` changed the username and preserved
+  `https://keep.example` / `keepnote`.
+
+### F56. Vault CSV import used the raw `sd:/...` path — **FIXED, verified on hardware**
+
+- **Severity:** MEDIUM (`vault import-csv sd:/...` returned `not found`)
+- **Component:** `components/vault/vault.c` (`vault_import_csv`)
+- **Root cause:** `vault_read_file()` needs the VFS mount path, not the shell
+  `sd:/` spelling.
+- **Fix:** resolve with `shell_fs_resolve_path()` before reading.
+- **Status:** FIXED — `vault import-csv sd:/VAULT.CSV` restored the record.
+
 ---
 
 ## Known quirks / by design
 
 These are intentional design decisions, not bugs. Check here before "fixing"
 one.
+
+- **JC1060P470C input line is narrower than the prompt.** The portrait
+  layout gives the textarea 172 px (148 px content) while `PS /sdcard>`
+  renders 176 px, so the inline ghost completion is hidden by design
+  (`shell_input_line_ghost_refresh` hides it when the typed text fills the
+  line). `s10_input_ui` now asserts the suppression on narrow layouts and the
+  completion on wide ones; the Tab5 (292 px) shows the hint. Not a defect.
+- **Windows WinRT GATT enumeration stops at 5 services.** `bleak`/WinRT lists
+  GAP, GATT, DIS, status and chat, but not the BLE HID service (`0x1812`), even
+  after clearing the host GATT cache and using a fresh address. The board's
+  local DB has the HID service at handles 32..43 (`bluetooth status`). Pair
+  through Windows Settings (the OS keyboard driver uses the HID UUID directly)
+  for the manual `vault type` test; the generic GATT-browser test cannot see the
+  service on this host. The device->host path itself is verified without
+  Windows: COM3 (`bluetooth hid on`) typed into COM6 (`bluetooth connect`, the
+  BLE HID central path), which reproduced the key order exactly.
 
 - **`pwd` is not a command.** Use `cd` with no argument (the prompt shows cwd).
 - **Serial keys need Enter.** UART console is line-buffered; USB delivers raw.

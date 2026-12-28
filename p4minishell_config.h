@@ -55,8 +55,8 @@
  * The boot message and all version commands read from these macros.
  */
 #define P4_CONFIG_VERSION_MAJOR             1
-#define P4_CONFIG_VERSION_MINOR             7
-#define P4_CONFIG_VERSION_PATCH             6
+#define P4_CONFIG_VERSION_MINOR             8
+#define P4_CONFIG_VERSION_PATCH             0
 
 /** Full version string assembled from the components above. */
 #define P4_CONFIG_VERSION_STRING             "v" STR(P4_CONFIG_VERSION_MAJOR) "." STR(P4_CONFIG_VERSION_MINOR) "." STR(P4_CONFIG_VERSION_PATCH)
@@ -146,24 +146,49 @@
  * whole scrollback), so the apply cost is O(new bytes) and the draw cost is
  * O(viewport), not O(all history). A dense window that fragments into more
  * spans than the cap falls back to one plain span for the same rows, so the
- * internal-heap budget holds without dropping any text.
+ * internal-heap budget holds without dropping any text. The v1.8.0 cap is
+ * 384: a 64-row window of the curated `help` page (up to ~6 colour runs per
+ * row) needs ~320 spans, and a 128 cap made the whole Tab5 transcript render
+ * plain until a scroll changed the window.
  */
-#define P4_CONFIG_TRANSCRIPT_MAX_SPANS      64
+#define P4_CONFIG_TRANSCRIPT_MAX_SPANS      384
 
 /**
  * Maximum transcript rows materialized as LVGL spans at once. The window
  * rebuild stays bounded to this many rows regardless of the viewport, so a
- * pathological wrap/scroll cannot trip the LVGL task watchdog.
+ * pathological wrap/scroll cannot trip the LVGL task watchdog. It must be
+ * comfortably larger than the viewport (the Tab5 view is ~30 rows) or the
+ * window changes on every scroll row and each rebuild stutters the UI.
  */
-#define P4_CONFIG_TRANSCRIPT_WINDOW_ROWS    40
+#define P4_CONFIG_TRANSCRIPT_WINDOW_ROWS    64
 
 /**
  * Extra pixels of rows kept materialized above and below the transcript
  * viewport. The window is rebuilt only when a scroll moves the visible range
  * out of the materialized rows, so a margin trades a little more span memory
- * for far fewer scroll-time rebuilds.
+ * for far fewer scroll-time rebuilds. 192 px (~8-10 rows) gives a fling a
+ * screenful of headroom before the next rebuild.
  */
-#define P4_CONFIG_TRANSCRIPT_WINDOW_MARGIN_PX 96
+#define P4_CONFIG_TRANSCRIPT_WINDOW_MARGIN_PX 192
+
+/**
+ * Minimum interval between scroll-time span-window rebuilds. LVGL emits many
+ * SCROLL events per frame during a fling; rebuilding the span window for each
+ * one blocks the LVGL task. Rebuilds are throttled to this interval and the
+ * trailing rebuild runs from the 10 ms apply timer, so a fling stays smooth
+ * and the window still catches up when the finger lifts.
+ */
+#define P4_CONFIG_TRANSCRIPT_SCROLL_REBUILD_MS 16
+
+/**
+ * While the transcript is scrolling, materialize the window as ONE plain span
+ * instead of a span per colour run. A fling then costs one span per row (no
+ * SGR parse, no per-run allocation), which keeps the frame inside the LVGL
+ * period even on the 1280x720 Tab5. Full colour is restored once scrolling has
+ * been idle for this many milliseconds, so the resting transcript still shows
+ * coloured command labels.
+ */
+#define P4_CONFIG_TRANSCRIPT_SCROLL_COLOR_MS 150
 
 /**
  * Maximum rows retained in the transcript window row table. The oldest rows
@@ -2430,8 +2455,12 @@
  *  as a HOSTNAME= line in CONFIG.SYS and reloads at boot). */
 #define P4_CONFIG_HOSTNAME_DEFAULT           "p4minishell"
 
-/** Depth of the interactive keypress queue used by `pause`, `choice`, `more`. */
-#define P4_CONFIG_KEY_QUEUE_DEPTH            16
+/** Depth of the interactive keypress queue used by `pause`, `choice`, `more`
+ *  and the line prompts (`set /p`, `crypt /ask`, `vault`). A complete line is
+ *  forwarded into this queue, so it must hold the longest prompt field
+ *  (P4_CONFIG_VAULT_NOTES_BYTES = 256) or a long URL/notes line loses its
+ *  terminator and the prompt merges with the next line. */
+#define P4_CONFIG_KEY_QUEUE_DEPTH            256
 
 /**
  * Timeout in milliseconds for a single blocking keypress wait. Prevents a
@@ -3270,6 +3299,62 @@
  *  once through software. Sized for two cache-aligned chunk buffers plus the
  *  tiny GDMA descriptor array with margin (see bugs.md F23). */
 #define P4_CONFIG_CRYPT_DMA_MIN_BYTES        4096
+
+
+/* -----------------------------------------------------------------------
+ * VAULT (encrypted password/secret store on SD)
+ * ----------------------------------------------------------------------- */
+
+/** Vault directory on the SD card. */
+#define P4_CONFIG_VAULT_DIR                  "sd:/VAULT"
+
+/** Vault header file name inside the vault directory. */
+#define P4_CONFIG_VAULT_HEADER_FILE          "HEADER.BIN"
+
+/** Vault index file name inside the vault directory. */
+#define P4_CONFIG_VAULT_INDEX_FILE           "INDEX.BIN"
+
+/** Maximum vault record name length (bytes, incl. NUL). */
+#define P4_CONFIG_VAULT_NAME_BYTES           32
+
+/** Maximum username field length (bytes, incl. NUL). */
+#define P4_CONFIG_VAULT_USER_BYTES           64
+
+/** Maximum password/secret field length (bytes, incl. NUL). */
+#define P4_CONFIG_VAULT_PASS_BYTES           128
+
+/** Maximum URL field length (bytes, incl. NUL). */
+#define P4_CONFIG_VAULT_URL_BYTES            128
+
+/** Maximum notes field length (bytes, incl. NUL). */
+#define P4_CONFIG_VAULT_NOTES_BYTES          256
+
+/** Maximum TOTP secret field length (bytes, incl. NUL). */
+#define P4_CONFIG_VAULT_TOTP_BYTES           64
+
+/** Maximum number of vault records. */
+#define P4_CONFIG_VAULT_MAX_RECORDS          128
+
+/** PBKDF2-HMAC-SHA256 iterations for vault KEK derivation. */
+#define P4_CONFIG_VAULT_PBKDF2_ITERS         100000
+
+/** Salt size for vault KEK derivation. */
+#define P4_CONFIG_VAULT_SALT_BYTES           16
+
+/** Auto-lock timeout in seconds (0 disables; default 5 minutes). */
+#define P4_CONFIG_VAULT_AUTOLOCK_SECS        300
+
+/** Minimum master password length. */
+#define P4_CONFIG_VAULT_PASS_MIN_BYTES       12
+
+/** Maximum master password length accepted. */
+#define P4_CONFIG_VAULT_MASTER_MAX_BYTES     128
+
+/** Default generated password length. */
+#define P4_CONFIG_VAULT_GEN_DEFAULT_LEN      20
+
+/** Maximum generated password length. */
+#define P4_CONFIG_VAULT_GEN_MAX_LEN          64
 
 /* ========================================================================
  * DATABASE (`db`) — Palm-OS-style SD-backed record store

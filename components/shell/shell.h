@@ -666,6 +666,19 @@ bool shell_link_pending_get(char *command_out, size_t command_size,
  */
 void shell_key_wait_begin(void);
 
+/**
+ * Begin a non-blocking polling key wait without discarding keys already
+ * queued. Used by batch game loops (`choice /T:key,0`), which are called once
+ * per frame: a key arriving between frames must survive until the next poll.
+ */
+void shell_key_wait_begin_poll(void);
+
+/** Refresh the polling key-wait activity window (called every poll iteration). */
+void shell_key_wait_poll_keepalive(void);
+
+/** Cancel a stale polling key wait and restore normal input-line handling. */
+void shell_key_wait_poll_tick(void);
+
 /** End an interactive keypress wait and restore normal input routing. */
 void shell_key_wait_end(void);
 

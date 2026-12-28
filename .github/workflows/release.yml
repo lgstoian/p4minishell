@@ -18,7 +18,7 @@ jobs:
   # the Windows runner below because it publishes a win-x64 WPF GUI.
   firmware:
     runs-on: ubuntu-latest
-    container: espressif/idf:v5.5.6
+    container: espressif/idf:v5.5.7
     strategy:
       fail-fast: false
       matrix:
@@ -41,7 +41,7 @@ jobs:
 
   c6:
     runs-on: ubuntu-latest
-    container: espressif/idf:v5.5.6
+    container: espressif/idf:v5.5.7
     steps:
       - uses: actions/checkout@v4
       - name: Build ESP32-C6 slave images
@@ -64,7 +64,7 @@ jobs:
   # database). A pass is never hardware sign-off (harness.md §0/§2.2).
   host-gates:
     runs-on: ubuntu-latest
-    container: espressif/idf:v5.5.6
+    container: espressif/idf:v5.5.7
     steps:
       - uses: actions/checkout@v4
       - name: Install host gate dependencies

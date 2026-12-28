@@ -30,6 +30,7 @@
 #include "esp_timer.h"
 #include "esp_random.h"
 #include "esp_err.h"
+#include "vault.h"
 
 /* Internal buffer sizes (mirrors the crypt primitive's salt/key lengths). */
 #ifndef P4_CONFIG_SECURITY_OWNER_BYTES
@@ -199,6 +200,7 @@ bool security_command_allowed(const char *command)
     size_t i;
 
     security_autolock_tick();
+    vault_autolock_tick();
     if (!s_locked) {
         sec_touch_activity();
         return true;
@@ -218,6 +220,9 @@ bool security_command_allowed(const char *command)
 void security_engage_boot_lock(void)
 {
     s_locked = s_has_pass && s_bootlock;
+    if (s_locked) {
+        vault_close();
+    }
     sec_touch_activity();
 }
 
@@ -228,6 +233,7 @@ void security_autolock_tick(void)
     }
     if (esp_timer_get_time() - s_last_activity_us >= (int64_t)s_autolock_secs * 1000000LL) {
         s_locked = true;
+        vault_close();
     }
 }
 
@@ -448,6 +454,7 @@ void shell_command_security(int argc, char **argv)
             return;
         }
         s_locked = true;
+        vault_close();
         shell_print_ok("security: locked");
         batch_set_errorlevel(0);
         return;

@@ -789,6 +789,12 @@ size_t import_json_unescape(const char *src, size_t len, char *dst, size_t dst_s
  *  print. Returns 0 ok, 1 crypto/IO failure, 2 usage. */
 int shell_command_crypt(int argc, char **argv);
 
+/** Encrypted password/secret vault (`vault status|create|open|...`). */
+int shell_command_vault(int argc, char **argv);
+
+/** Shared HID typing (`hid status|select <ble|usb>|type <text>`). */
+int shell_command_hid(int argc, char **argv);
+
 /** USB CDC-ACM serial verbs (`usb userial ...`, userial_commands.c) over the
  *  byte API in components/usb. Expects argv[0]=="usb", argv[1]=="userial",
  *  argv[2]=verb. Returns 0 ok, 1 state/IO failure, 2 usage. */

@@ -25,6 +25,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <time.h>
 
 /* Shared SHELL_* compat aliases (moved here in v0.35.6). */
@@ -357,6 +358,40 @@ typedef struct {
  */
 int csv_split_line(const char *line, char *scratch, size_t scratch_size,
                    csv_field_t *fields, int max_fields);
+
+/**
+ * RFC-4180 field quoting: returns the bytes needed (including the NUL) and,
+ * when @p out is non-NULL, writes the quoted field. This is the ONE quoting
+ * implementation; `csv_format_field()` (command layer) and the vault/browser
+ * CSV exporters all delegate here.
+ */
+size_t csv_quote_field(const char *text, char *out, size_t out_size);
+
+/**
+ * Write one quoted CSV field to @p file. Returns the bytes written (excluding
+ * the terminator), or 0 on allocation failure.
+ */
+size_t csv_write_field(FILE *file, const char *text);
+
+/**
+ * Read one logical CSV record from @p file into @p row. Quoted fields may
+ * contain commas and newlines; CRLF is accepted. The trailing newline is not
+ * stored. Returns false at EOF with no bytes. @p capped is set when the
+ * record did not fit in @p row (the rest is drained, so the next call starts
+ * at the following record).
+ */
+bool csv_read_record(FILE *file, char *row, size_t row_size, bool *capped);
+
+/**
+ * Parse one logical record from an in-memory buffer. On return @p cursor is
+ * advanced past the record terminator and @p fields[i] point at NUL-
+ * terminated dequoted fields inside @p scratch. Returns the field count (0 at
+ * end of buffer). This is the multi-line-capable companion to
+ * csv_split_line(); use it for whole-file imports (vault CSV, browser CSV).
+ */
+int csv_next_record(const char **cursor, const char *end,
+                    char *scratch, size_t scratch_size,
+                    char *fields[], int max_fields);
 
 /* ========================================================================
  * SD COMMAND FAMILY

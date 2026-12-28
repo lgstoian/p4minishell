@@ -22,8 +22,15 @@
  *  in the host gates, never a per-node stack local. Raising it from 64 to 96
  *  adds ~15 KB to that one block and 128 B to css_apply's order[] scratch -
  *  both bounded and off the command worker's hot stack. The browser ruleset is
- *  allocated through p4heap first, so the larger cap stays PSRAM-safe. */
+ *  allocated through p4heap first, so the larger cap stays PSRAM-safe.
+ *
+ *  The on-board test project overrides this to 64: test_html.c keeps seven
+ *  css_ruleset_t fixtures, so the 96-rule size (~44 KB each) filled internal
+ *  SRAM and made ld discard newlib's .sbss sections. 64 is still far above any
+ *  test stylesheet. */
+#ifndef CSS_MAX_RULES
 #define CSS_MAX_RULES 96
+#endif
 #define CSS_MAX_SELECTOR_LEN 128
 #define CSS_MAX_PROPERTY_LEN 64
 #define CSS_MAX_VALUE_LEN 256

@@ -10,7 +10,7 @@ code, see [`SDK.md`](SDK.md); for the command surface, see
 [`command.md`](command.md); for the API, see [`API.md`](API.md); for the
 working rules, see [`ai-context.md`](ai-context.md).
 
-- **Version:** v1.7.6 · **Target:** ESP32-P4 + ESP32-C6 · **ESP-IDF:** v5.5.6
+- **Version:** v1.8.0 · **Target:** ESP32-P4 + ESP32-C6 · **ESP-IDF:** v5.5.7
 - **UI:** LVGL 9.6.0~1 / esp_lvgl_port 2.9.0, JD9165 1024x600 + GT911 touch
 - **License:** MIT (see [`licence.md`](licence.md))
 
@@ -50,7 +50,7 @@ components/shell/               Shell core (transcript, history, debug log, UART
 components/storage/             SD sessions, path resolution, FATFS conversion, cwd, DOS file/volume commands
   storage_nav.c / storage_files.c / storage_disk.c / storage_text.c / storage_fam.c
   storage_ini.c                 Shared INI/settings + temp-file core
-  storage_csv.c                 RFC-4180-subset CSV parser (shared by `csv` and `export`)
+  storage_csv.c                 Shared RFC-4180 CSV core (split/quote/read/next/write; `csv`, `import`/`export`, spreadsheet and vault)
   trash.c                       Recycle bin
 components/batch/               Batch engine (labels, for/for /f, pipes, env, PATH, aliases, binds)
   batch_expr.c / calc.c         Integer-expression evaluator + floating-point calculator
@@ -293,6 +293,7 @@ cannot answer reports `unavailable` rather than inventing a value.
 | `gfx vga`, `draw vga`, `image /vga`, `video /vga`, `gfx3d vga`, `browser vga` | `components/gfx/gfx.c` (`gfx_vga_*`), `components/command/{gfx,tui,image,video,engine3d}_commands.c`, `components/modal/modal_surf.c`, `vga_adapter.h` | ONE 320x200 8bpp VRAM plane + ONE 256-entry palette (CGA 0-15, then the existing cube/gray ramp) inside the ONE `gfx_surface` raster path; the same `gfx_vga_blit_rgb565` quantiser serves every surface. No second rasterizer, palette or decoder. |
 | `pim contact\|task\|today\|init` | `components/command/pim_commands.c`, `components/pim/` | The one PIM store and vCard/iCalendar codecs; `pim today` merges alarm/cal/tasks/notes into one DOS panel. No second store. |
 | `csv … /eval`, SHEET/CALC | `components/storage/storage_csv.c`, `components/batch/calc.c`, `components/command/csv_commands.c` | The ONE CSV parser and the ONE `calc` evaluator; A1 refs and bounded recalculation with `#CYCLE!`/`#VALUE!` cells, no second spreadsheet engine. |
+| `vault …` | `components/vault/`, `components/p4crypto/`, `components/command/vault_commands.c`, `components/storage/storage_csv.c` | The ONE encrypted vault (AES-256-GCM records, PBKDF2-SHA256 KEK, header/index/record integrity) and the ONE CSV import/export path; `export-csv` is the explicit, YES-gated plaintext escape hatch. |
 | QuickJS host (`host_js`) + firmware JS | `components/jsengine/`, `tools/host_js_gate.py` | The ONE QuickJS engine; the host tier runs real inline scripts/click handlers/timers/canvas in CI, and the firmware gains repeating `setInterval`, one Promise `fetch`, single-fire document listeners and the missing Canvas 2D methods. No second JS runtime. |
 | `mcp …`, power/sleep extensions, USB MSC host | `components/mcp/`, `components/command/power_commands.c`, `components/usb/` | MCP sends one Bearer header through the existing networking caller-header seam; power/USB use the existing power arming and USB host state model. Physical USB attach is an explicit SKIP, never a fake PASS. |
 | CAS/ZIP/math stub cleanup | `components/cas/`, `components/zip/`, `components/math_disp/` | Bounded series + linear solving, a real ZIP writer through the ONE zip core, all ANSI math render node kinds, and an honest "not implemented" LVGL math path. No second implementation. |
@@ -431,6 +432,15 @@ header is part of the public API (`shell.h` is unchanged).
   `windows_transcript_sync_apply()` under the port lock and
   see a current screen. Hidden-state checks (`windows_transcript_is_hidden()`) read a shadow
   flag maintained by `windows_shell_spans_set_hidden()`, never raw LVGL object state.
+- **Windowed span materialization and scroll fast path**: only the rows overlapping the viewport
+  (± `P4_CONFIG_TRANSCRIPT_WINDOW_MARGIN_PX`, capped at `P4_CONFIG_TRANSCRIPT_WINDOW_ROWS`) are
+  materialized as spans; a full-height invisible spacer keeps the scroll extent. A dense window that
+  would exceed `P4_CONFIG_TRANSCRIPT_MAX_SPANS` is re-rendered as one plain span, so the internal-heap
+  budget holds without dropping rows. During a fling the window is drawn as one plain span per row
+  (SCROLL events are throttled to `P4_CONFIG_TRANSCRIPT_SCROLL_REBUILD_MS` and the trailing rebuild runs
+  from the apply timer); full colour is restored after `P4_CONFIG_TRANSCRIPT_SCROLL_COLOR_MS` of scroll
+  idle. LVGL's refresh period is 16 ms (`CONFIG_LV_DEF_REFR_PERIOD`) instead of the 33 ms default,
+  because the P4 software-rotates every flush and the 30 fps cap made scrolling feel jerky.
 - **Memory-pressure auto-trim**: the LVGL span objects that render the scrollback carry
   per-span overhead in the internal (DMA-capable) heap, which is shared with the WiFi/SDIO
   transport. When free internal RAM drops below
@@ -1815,7 +1825,7 @@ A new component under `components/` must be added to BOTH the root `CMakeLists.t
 - FATFS: LFN heap-backed, 255 chars, UTF-8 encoding
 - Power: Light sleep enabled (`CONFIG_PM_ENABLE`)
 - Console: USB-Serial-JTAG
-- **ESP-IDF**: v5.5.6
+- **ESP-IDF**: v5.5.7
 
 ## Runtime Constraints
 

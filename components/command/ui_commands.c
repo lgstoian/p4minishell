@@ -41,6 +41,9 @@
 #include "esp_heap_caps.h"
 #include "p4heap.h"
 #include "lvgl.h"
+/* LVGL 9.6.1 removed the public buttonmatrix get_button_area() API; the
+ * ui target dump still needs the real row/column rectangles for the OSK. */
+#include "widgets/buttonmatrix/lv_buttonmatrix_private.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -219,18 +222,16 @@ static void ui_collect_targets(lv_obj_t *parent)
 
         if (lv_obj_has_class(child, &lv_buttonmatrix_class)) {
             lv_area_t base;
+            lv_buttonmatrix_t *btnm = (lv_buttonmatrix_t *)child;
             uint32_t b;
 
             /* Button areas are object-local; make them absolute. */
             lv_obj_get_coords(child, &base);
-            for (b = 0; ; b++) {
-                lv_area_t area;
+            for (b = 0; b < btnm->btn_cnt && btnm->button_areas != NULL; b++) {
+                lv_area_t area = btnm->button_areas[b];
                 char name[48];
                 const char *text;
 
-                if (!lv_buttonmatrix_get_button_area(child, b, &area)) {
-                    break;
-                }
                 area.x1 += base.x1;
                 area.x2 += base.x1;
                 area.y1 += base.y1;
@@ -287,16 +288,14 @@ static bool ui_key_center(const char *label, int *x_out, int *y_out)
     }
     if (lv_obj_has_class(kb, &lv_buttonmatrix_class)) {
         lv_area_t base;
+        lv_buttonmatrix_t *btnm = (lv_buttonmatrix_t *)kb;
         uint32_t b;
 
         lv_obj_get_coords(kb, &base);
-        for (b = 0; ; b++) {
-            lv_area_t area;
+        for (b = 0; b < btnm->btn_cnt && btnm->button_areas != NULL; b++) {
+            lv_area_t area = btnm->button_areas[b];
             const char *text;
 
-            if (!lv_buttonmatrix_get_button_area(kb, b, &area)) {
-                break;
-            }
             text = lv_buttonmatrix_get_button_text(kb, b);
             if (text != NULL && strcmp(text, label) == 0) {
                 *x_out = base.x1 + area.x1 + (area.x2 - area.x1) / 2;

@@ -60,6 +60,8 @@ python tools/p4sync [--port COM3 | --board jc1060p470c] [--json] [--mock]
 | `browser` | `--action open\|links\|css\|back\|forward [--url U]` | Drives the on-device browser. |
 | `harness` | `TOOL [ARGS...]` | Wraps an existing host harness tool (`HARNESS_TOOLS`); never reimplements it. |
 | `diag` | `--action probes\|run\|report [--profile full] [--probe NAME] [--out DIR]` | Typed diagnostics workbench over the lazy `tools/p4diag` package: list probes, run one probe (reusing the bridge session `Device`) or run a profile (`report`). Prints a compact pass/fail table; `--json` prints the bridge `data` object. |
+| `flash` | [`--build-dir DIR`] [`--no-verify`] | Writes the current IDF build with esptool (`flash_args`), resolves the board slug and default build dir, then proves the shell came back. |
+| `vault` | `--action status\|backup\|restore [--dir DIR] [--replace]` | Encrypted vault status/backup/restore. The mirror holds only `HEADER.BIN`, `INDEX.BIN` and `R*.VLT`; no plaintext, DEK or master password crosses the wire. Restore is refused while the vault is open or when one exists without `--replace`. |
 
 `--json` prints **one JSON object** on stdout using exactly the bridge's `data`
 schema; progress and diagnostics go to stderr. Without `--json`, the original
@@ -76,7 +78,22 @@ python tools/p4sync --port COM3 --json plan C:\sync /sdcard --apply
 python tools/p4sync --port COM3 pull /sdcard/NOTES.TXT C:\sync\NOTES.TXT
 python tools/p4sync --port COM3 verify /sdcard/NOTES.TXT --crc32 90e37ea3
 python tools/p4sync --port COM3 pkg list
+python tools/p4sync --port COM6 flash
+python tools/p4sync --board m5stack_tab5 flash --build-dir build-tab5
+python tools/p4sync --port COM6 vault --action status
+python tools/p4sync --port COM6 vault --action backup --dir C:\vault-backup
+python tools/p4sync --port COM6 vault --action restore --dir C:\vault-backup --replace
 ```
+
+**Flashing (`flash`).** Host-side only (no firmware handshake): esptool writes
+the build's own `flash_args` from `make_release.BOARD_BUILD_DIR` (or
+`--build-dir`), so it cannot drift from `idf.py flash`/`make_release bins`. The
+board slug comes from `--board`, else the USB-serial binding in
+`tools/board_ports.json`; if neither identifies it, `flash` refuses rather than
+guessing, because a board running the wrong image must not choose its own next
+image. After a successful write it opens the port once and checks for a shell
+prompt; the verdict is `data.booted` (the flash itself is `data.ok`).
+`--no-verify` skips that probe.
 
 `--port` wins over `--board`; `--board` uses `board_ports.resolve_port()`;
 otherwise `P4SYNC_PORT` is used. Credentials are **never** stored in this repo
@@ -126,6 +143,8 @@ events; human diagnostics and tracebacks go to stderr only.
 | `store` | `port,action` (`list`) | `port,action,rows,apps,launch,ok` |
 | `browser` | `port,action,url?` | `port,action,rows,ok,output,errorlevel` |
 | `harness` | `port?,tool,args?` | `tool,args,ok,rc,output` |
+| `flash` | `port,board?,build_dir?,verify?` | `port,board,chip,build_dir,ok,rc,output,booted?,boot_output?` |
+| `vault` | `port,action,dir?,replace?` | `port,action,ok,state,files` |
 | `diag` | `action` (`probes`\|`run`\|`report`), `profile?` (default `full`), `probe?`, `out?`, `port?` | `ok,action,result,artifacts`, optional `probes` (probes), `probe`/`port`/`out` (run), `port`/`profile`/`artifacts_dir` (report) |
 | `cancel` *(control)* | `id` | `cancelled:true` (sets the cooperative cancel flag) |
 

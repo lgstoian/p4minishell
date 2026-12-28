@@ -1,4 +1,4 @@
-# P4MiniShell Application ABI & Package Trust (firmware v1.7.6)
+# P4MiniShell Application ABI & Package Trust (firmware v1.8.0)
 
 > **The contract between firmware and applications.** Read this before
 > shipping an app bundle or changing the native-app entry points. It freezes
@@ -9,7 +9,7 @@
 > in [`docs/native_packaging.md`](docs/native_packaging.md).
 
 - **Version:** `applib-1` (the `P4_CONFIG_NATIVE_ABI` tag)
-- **Target:** ESP32-P4 + ESP32-C6 · **ESP-IDF:** v5.5.6
+- **Target:** ESP32-P4 + ESP32-C6 · **ESP-IDF:** v5.5.7
 - **Related:** [`command.md`](command.md) (`pkg`, `launch`, `asset`),
   [`API.md`](API.md) (applib API), [`roadmap.md`](roadmap.md).
 

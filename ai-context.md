@@ -104,10 +104,10 @@ ADR-15..17.
 | Field | Value |
 |-------|-------|
 | Name | P4MiniShell |
-| Version | **v1.7.6** (`p4minishell_config.h` version macros; config header/yaml are updated by the build owner, not the docs pass) |
+| Version | **v1.8.0** (`p4minishell_config.h` version macros; config header/yaml are updated by the build owner, not the docs pass) |
 | Type | Embedded shell + application framework (palmtop / PDA / writerdeck) |
 | Target | ESP32-P4 (host) + ESP32-C6 (co-processor over ESP-Hosted SDIO) |
-| Framework | ESP-IDF v5.5.6 |
+| Framework | ESP-IDF v5.5.7 |
 | UI | LVGL 9.6.0~1 / esp_lvgl_port 2.9.0; reference: JD9165 1024x600 + GT911; Tab5: ILI9881C/ST7123 720x1280 + integrated touch |
 | License | MIT (Copyright (c) 2026 Stoian Alexandru); vendored Tab5 BSP and `tools/font_subset.py` are Apache-2.0 (see `licence.md`) |
 | Boards | `boards/jc1060p470c/` (reference, ESP32-P4 Function EV Board) and `boards/m5stack_tab5/` (M5Stack Tab5); serial port `<COM_PORT>` (e.g. `COM3`/`COM6` during development) |
@@ -504,7 +504,7 @@ The only upward dependencies are inverted through registration tables
 
 ```powershell
 # One-time per shell: source ESP-IDF (adjust the path to your install)
-$env:IDF_PATH = "<path-to-esp-idf-v5.5.6>"
+$env:IDF_PATH = "<path-to-esp-idf-v5.5.7>"
 . $env:IDF_PATH\export.ps1
 
 # Keep the build warning-free on a fresh configure: the reference board BSP is

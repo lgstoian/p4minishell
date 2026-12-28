@@ -5,10 +5,12 @@ documentation: https://docs.espressif.com/projects/esp-usb/en/latest/esp32p4/usb
 files:
   exclude:
   - test/**/*
+  include:
+  - idf_component.yml
 issues: https://github.com/espressif/esp-usb/issues
 repository: git://github.com/espressif/esp-usb.git
 repository_info:
-  commit_sha: 7d9431146f9078ebe4f0ac94e9a69e88cee64deb
+  commit_sha: bf321133e72613d27186ae71a176a8109ed28326
   path: host/usb
 tags:
 - usb
@@ -21,4 +23,4 @@ targets:
 - esp32h4
 - linux
 url: https://github.com/espressif/esp-usb/tree/master/host/usb
-version: 1.6.1
+version: 1.7.0

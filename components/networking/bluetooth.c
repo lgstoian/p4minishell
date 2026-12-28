@@ -12,6 +12,8 @@
 
 #include "esp_err.h"
 #include "strutil.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "esp_hosted.h"
 #include "esp_hosted_host_fw_ver.h"
 #include "esp_hosted_misc.h"
@@ -29,6 +31,7 @@
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "services/gap/ble_svc_gap.h"
+#include "services/gatt/ble_svc_gatt.h"
 #endif
 
 #include "bluetooth.h"
@@ -81,6 +84,7 @@ static bluetooth_state_t s_bluetooth_state;
  * explicit without a second BLE stack or a forked parser; a patch request asks
  * the integrator to declare `usb` in this component's REQUIRES. */
 #include "../usb/usb_hid_layout.h"
+#include "../usb/hid_type.h"
 
 static esp_err_t bluetooth_start_scan(void);
 static esp_err_t bluetooth_start_advertising_ex(bool connectable);
@@ -167,6 +171,20 @@ static bt_chat_state_t s_chat;
 static bt_link_role_t s_bt_link_role;
 static uint16_t s_chat_server_tx_handle;  /* 0xFFF4 value handle, set at registration */
 static const ble_uuid16_t s_chat_svc_uuid = BLE_UUID16_INIT(BT_CHAT_SVC_UUID);
+
+/* Private NimBLE helper (declared in ble_gatt_priv.h) used only for the
+ * `bluetooth status` GATT-database dump. */
+void ble_gatts_lcl_svc_foreach(ble_gatt_svc_foreach_fn cb, void *arg);
+
+/* ---- BLE HID device (peripheral boot keyboard) ----------------------- *
+ * The board advertises the standard HID service (0x1812) with a boot-keyboard
+ * report map, so a phone/PC can pair with it as a keyboard. `vault type` and
+ * `bluetooth hid type` send reports through this link. */
+static const ble_uuid16_t s_hid_svc_uuid = BLE_UUID16_INIT(0x1812);
+static bool s_hid_device_enabled;
+static bool s_hid_device_connected;
+static uint16_t s_hid_device_conn;
+static uint16_t s_hid_report_handle;
 
 static int bluetooth_gatt_chat_rx(uint16_t conn_handle, uint16_t attr_handle,
                                   struct ble_gatt_access_ctxt *ctxt, void *arg);
@@ -408,6 +426,7 @@ static void bluetooth_on_reset(int reason)
 
 static bool s_bluetooth_gatt_enabled;
 static bool s_bluetooth_gatt_registered;
+static int s_gatt_init_rc;
 
 static int bluetooth_gatt_read_str(uint16_t conn_handle, uint16_t attr_handle,
                                    struct ble_gatt_access_ctxt *ctxt, void *arg)
@@ -503,6 +522,81 @@ static int bluetooth_gatt_chat_rx(uint16_t conn_handle, uint16_t attr_handle,
     return 0;
 }
 
+/* Standard boot-keyboard report map: 8-byte input report
+ * (modifier, reserved, key1..key6). */
+static const uint8_t s_hid_report_map[] = {
+    0x05, 0x01,             /* Usage Page (Generic Desktop) */
+    0x09, 0x06,             /* Usage (Keyboard) */
+    0xA1, 0x01,             /* Collection (Application) */
+    0x05, 0x07,             /*   Usage Page (Key Codes) */
+    0x19, 0xE0,             /*   Usage Minimum (224) */
+    0x29, 0xE7,             /*   Usage Maximum (231) */
+    0x15, 0x00,             /*   Logical Minimum (0) */
+    0x25, 0x01,             /*   Logical Maximum (1) */
+    0x75, 0x01,             /*   Report Size (1) */
+    0x95, 0x08,             /*   Report Count (8) */
+    0x81, 0x02,             /*   Input (Data,Var,Abs) */
+    0x95, 0x01, 0x75, 0x08, 0x81, 0x01, /* Reserved byte */
+    0x95, 0x05, 0x75, 0x01,             /* LED report count/size */
+    0x05, 0x08, 0x19, 0x01, 0x29, 0x05, /* LED usages */
+    0x91, 0x02,             /* Output (Data,Var,Abs) */
+    0x95, 0x01, 0x75, 0x03, 0x91, 0x01, /* LED padding */
+    0x95, 0x06, 0x75, 0x08,             /* 6 key bytes */
+    0x15, 0x00, 0x25, 0x65,             /* Logical 0..101 */
+    0x05, 0x07, 0x19, 0x00, 0x29, 0x65, /* Key usages */
+    0x81, 0x00,             /* Input (Data,Array,Abs) */
+    0xC0                    /* End Collection */
+};
+
+static int bluetooth_hid_read_report_map(uint16_t conn_handle, uint16_t attr_handle,
+                                         struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    (void)conn_handle;
+    (void)attr_handle;
+    (void)arg;
+    os_mbuf_append(ctxt->om, s_hid_report_map, sizeof(s_hid_report_map));
+    return 0;
+}
+
+static int bluetooth_hid_read_info(uint16_t conn_handle, uint16_t attr_handle,
+                                   struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    /* bcdHID 1.1, country 0, flags: remote wake + normally connectable. */
+    static const uint8_t info[4] = { 0x01, 0x01, 0x00, 0x02 };
+
+    (void)conn_handle;
+    (void)attr_handle;
+    (void)arg;
+    os_mbuf_append(ctxt->om, info, sizeof(info));
+    return 0;
+}
+
+static int bluetooth_hid_protocol(uint16_t conn_handle, uint16_t attr_handle,
+                                  struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    uint8_t mode = 1; /* Report protocol */
+
+    (void)conn_handle;
+    (void)attr_handle;
+    (void)arg;
+    if (ctxt->op == BLE_GATT_ACCESS_OP_WRITE_CHR) {
+        /* Accept Boot (0) or Report (1); the boot report shape is the same. */
+        return 0;
+    }
+    os_mbuf_append(ctxt->om, &mode, 1);
+    return 0;
+}
+
+static int bluetooth_hid_control(uint16_t conn_handle, uint16_t attr_handle,
+                                 struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    (void)conn_handle;
+    (void)attr_handle;
+    (void)ctxt;
+    (void)arg;
+    return 0;
+}
+
 static const struct ble_gatt_svc_def g_bluetooth_gatt_svcs[] = {
     {
         .type = BLE_GATT_SVC_TYPE_PRIMARY,
@@ -546,6 +640,46 @@ static const struct ble_gatt_svc_def g_bluetooth_gatt_svcs[] = {
               .val_handle = &s_chat_server_tx_handle },
             { 0 },
         },
+    },
+    {
+        .type = BLE_GATT_SVC_TYPE_PRIMARY,
+        .uuid = BLE_UUID16_DECLARE(0x1812),       /* HID Service */
+        .characteristics = (struct ble_gatt_chr_def[]) {
+            { .uuid = BLE_UUID16_DECLARE(0x2A4E), /* Protocol Mode */
+              .access_cb = bluetooth_hid_protocol,
+              .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE },
+            { .uuid = BLE_UUID16_DECLARE(0x2A4B), /* Report Map */
+              .access_cb = bluetooth_hid_read_report_map,
+              .flags = BLE_GATT_CHR_F_READ },
+            { .uuid = BLE_UUID16_DECLARE(0x2A4A), /* HID Information */
+              .access_cb = bluetooth_hid_read_info,
+              .flags = BLE_GATT_CHR_F_READ },
+            { .uuid = BLE_UUID16_DECLARE(0x2A4D), /* Report (keyboard input) */
+              .access_cb = bluetooth_gatt_read_none,
+              .flags = BLE_GATT_CHR_F_NOTIFY,
+              .val_handle = &s_hid_report_handle },
+            { .uuid = BLE_UUID16_DECLARE(0x2A4C), /* HID Control Point */
+              .access_cb = bluetooth_hid_control,
+              .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP },
+            { 0 },
+        },
+    },
+    { 0 },
+};
+
+/* NimBLE counts the GAP service separately, and the main table's 4th service
+ * (HID) is otherwise rejected when the GAP slot is consumed. Counting one
+ * extra (never-added) service reserves that slot without adding it to the DB. */
+static const struct ble_gatt_svc_def s_gatt_reserve_defs[] = {
+    {
+        .type = BLE_GATT_SVC_TYPE_PRIMARY,
+        .uuid = BLE_UUID16_DECLARE(0xFFF9),
+        .characteristics = NULL,
+    },
+    {
+        .type = BLE_GATT_SVC_TYPE_PRIMARY,
+        .uuid = BLE_UUID16_DECLARE(0xFFFA),
+        .characteristics = NULL,
     },
     { 0 },
 };
@@ -617,6 +751,115 @@ void bluetooth_gatt(bool enable)
     (void)enable;
     bluetooth_report_not_available(ESP_ERR_NOT_SUPPORTED);
 #endif
+}
+
+void bluetooth_hid_device(bool enable)
+{
+#if CONFIG_BT_NIMBLE_ENABLED
+    if (!enable) {
+        s_hid_device_enabled = false;
+        if (s_hid_device_connected) {
+            (void)ble_gap_terminate(s_hid_device_conn, BLE_ERR_REM_USER_CONN_TERM);
+        }
+        if (!s_chat.server_enabled && !s_bluetooth_gatt_enabled) {
+            if (s_bluetooth_state.advertising_active) {
+                (void)ble_gap_adv_stop();
+                s_bluetooth_state.advertising_active = false;
+            }
+        } else {
+            (void)bluetooth_start_advertising_ex(true);
+        }
+        bluetooth_appendf(SH_MUTE "bluetooth:" SH_RST " HID device disabled\n");
+        return;
+    }
+
+    if (bluetooth_ensure_ready() != ESP_OK) {
+        bluetooth_report_not_available(s_bluetooth_state.last_error);
+        return;
+    }
+    s_hid_device_enabled = true;
+    s_bluetooth_gatt_enabled = true;
+    hid_type_select("ble");
+    if (s_bluetooth_state.synced) {
+        if (!bluetooth_gatt_register()) {
+            bluetooth_appendf(SH_ERR "bluetooth:" SH_RST " HID GATT registration failed\n");
+            return;
+        }
+        s_bluetooth_state.advertising_requested = true;
+        if (bluetooth_start_advertising_ex(true) == ESP_OK) {
+            bluetooth_appendf(SH_OK "bluetooth:" SH_RST
+                              " HID keyboard advertising (pair from the host)\n");
+        } else {
+            bluetooth_appendf(SH_WARN "bluetooth:" SH_RST
+                              " HID registered; advertising failed\n");
+        }
+    } else {
+        s_bluetooth_state.advertising_requested = true;
+        bluetooth_appendf(SH_PROMPT "bluetooth:" SH_RST
+                          " waiting for BLE host sync before advertising the HID keyboard\n");
+    }
+#else
+    (void)enable;
+    bluetooth_report_not_available(ESP_ERR_NOT_SUPPORTED);
+#endif
+}
+
+bool bluetooth_hid_ready(void)
+{
+    return s_hid_device_enabled && s_hid_device_connected;
+}
+
+static esp_err_t bluetooth_hid_send_report(const uint8_t *data, size_t len)
+{
+    struct os_mbuf *om;
+    int rc;
+
+    if (!s_hid_device_connected || s_hid_report_handle == 0) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    om = ble_hs_mbuf_from_flat(data, len);
+    if (om == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    rc = ble_gatts_notify_custom(s_hid_device_conn, s_hid_report_handle, om);
+    if (rc != 0) {
+        os_mbuf_free_chain(om);
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+esp_err_t bluetooth_hid_type_text(const char *text)
+{
+    if (text == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!s_hid_device_enabled) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (!s_hid_device_connected) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    for (const char *p = text; *p != '\0'; p++) {
+        hid_type_key_t key;
+        uint8_t report[8] = {0};
+
+        if (!hid_ascii_to_key(*p, &key)) {
+            continue;
+        }
+        report[0] = key.modifiers;
+        report[2] = key.keycode;
+        if (bluetooth_hid_send_report(report, sizeof(report)) != ESP_OK) {
+            return ESP_FAIL;
+        }
+        vTaskDelay(pdMS_TO_TICKS(6));
+        memset(report, 0, sizeof(report));
+        if (bluetooth_hid_send_report(report, sizeof(report)) != ESP_OK) {
+            return ESP_FAIL;
+        }
+        vTaskDelay(pdMS_TO_TICKS(6));
+    }
+    return ESP_OK;
 }
 
 static void bluetooth_on_sync(void)
@@ -700,7 +943,15 @@ static esp_err_t bluetooth_start_advertising_ex(bool connectable)
     fields.name = (uint8_t *)advertise_name;
     fields.name_len = strlen(advertise_name);
     fields.name_is_complete = 1;
-    if (s_chat.server_enabled) {
+    if (s_hid_device_enabled) {
+        /* Advertise as a keyboard: the HID service UUID plus the keyboard
+         * appearance, so a phone/PC offers it as a typing target. */
+        fields.uuids16 = &s_hid_svc_uuid;
+        fields.num_uuids16 = 1;
+        fields.uuids16_is_complete = 1;
+        fields.appearance_is_present = 1;
+        fields.appearance = 0x03C1;
+    } else if (s_chat.server_enabled) {
         /* Advertise the chat service so a scanning peer can identify the
          * board before connecting (and so this is not mistaken for the
          * status-only GATT server). */
@@ -710,7 +961,7 @@ static esp_err_t bluetooth_start_advertising_ex(bool connectable)
     }
 
     rc = ble_gap_adv_set_fields(&fields);
-    if (rc == BLE_HS_EMSGSIZE && s_chat.server_enabled) {
+    if (rc == BLE_HS_EMSGSIZE && (s_hid_device_enabled || s_chat.server_enabled)) {
         /* A long session name plus the UUID can exceed the 31-byte advert;
          * keep the name (it is what a human scans for) and drop the UUID. */
         fields.uuids16 = NULL;
@@ -927,6 +1178,13 @@ static int bluetooth_gap_event(struct ble_gap_event *event, void *arg)
              * exchange adds no value and would start a second GATT procedure
              * while discovery is queued. */
             bluetooth_start_hid_discovery(event->connect.conn_handle);
+        } else if (s_hid_device_enabled) {
+            /* Inbound connection: a phone/PC paired with us as a keyboard. */
+            s_hid_device_connected = true;
+            s_hid_device_conn = event->connect.conn_handle;
+            bluetooth_appendf(SH_OK "bluetooth:" SH_RST " HID host connected "
+                              "(handle %u)\n", event->connect.conn_handle);
+            bluetooth_notify_headerf(4000, "Bluetooth HID connected");
         } else if (s_chat.server_enabled) {
             /* Inbound connection: this board is the chat server. */
             s_chat.peer_connected = true;
@@ -959,6 +1217,17 @@ static int bluetooth_gap_event(struct ble_gap_event *event, void *arg)
 
     case BLE_GAP_EVENT_DISCONNECT: {
         /* A BLE connection was terminated. */
+        if (s_hid_device_connected &&
+            event->disconnect.conn.conn_handle == s_hid_device_conn) {
+            s_hid_device_connected = false;
+            s_hid_device_conn = 0;
+            bluetooth_appendf(SH_MUTE "bluetooth:" SH_RST " HID host disconnected "
+                              "(reason=%d)\n", event->disconnect.reason);
+            bluetooth_notify_headerf(4000, "Bluetooth HID disconnected");
+            if (s_hid_device_enabled) {
+                (void)bluetooth_start_advertising_ex(true);
+            }
+        }
         if (s_ble_hid.connected &&
             event->disconnect.conn.conn_handle == s_ble_hid.conn_handle) {
             bluetooth_appendf(SH_MUTE "bluetooth:" SH_RST " BLE HID device disconnected (reason=%d)\n",
@@ -1147,6 +1416,7 @@ static esp_err_t bluetooth_ensure_ready_once(void)
         ble_hs_cfg.reset_cb = bluetooth_on_reset;
         ble_hs_cfg.sync_cb = bluetooth_on_sync;
         ble_svc_gap_init();
+        (void)ble_svc_gatt_init();
         rc = ble_svc_gap_device_name_set(BLUETOOTH_DEVICE_NAME);
         if (rc != 0) {
             s_bluetooth_state.last_error = ESP_FAIL;
@@ -1164,10 +1434,14 @@ static esp_err_t bluetooth_ensure_ready_once(void)
          * no handles and a peer discovers nothing. Registering every service
          * here costs a few bytes and makes `gatt on`/`chat on` work whenever
          * they are issued. */
-        rc = ble_gatts_count_cfg(g_bluetooth_gatt_svcs);
+        rc = ble_gatts_count_cfg(s_gatt_reserve_defs);
+        if (rc == 0) {
+            rc = ble_gatts_count_cfg(g_bluetooth_gatt_svcs);
+        }
         if (rc == 0) {
             rc = ble_gatts_add_svcs(g_bluetooth_gatt_svcs);
         }
+        s_gatt_init_rc = rc;
         if (rc != 0) {
             bluetooth_record_errorf(ESP_FAIL, "GATT registration at init failed (rc=%d)", rc);
         } else {
@@ -1240,6 +1514,7 @@ void bluetooth_init(const networking_host_ops_t *ops)
     if (ops != NULL) {
         s_host_ops = *ops;
     }
+    hid_type_register("ble", bluetooth_hid_type_text);
 }
 
 /** Append a "label: coloured value" line. The colour is placed into the
@@ -1251,6 +1526,17 @@ static void bluetooth_append_coloured(const char *label, const char *colour, con
 
     snprintf(fmt, sizeof(fmt), "  " SH_LBL "%%s:" SH_RST " %s%%s%s\n", colour, SH_RST);
     bluetooth_appendf(fmt, label, value);
+}
+
+static void bluetooth_gatt_dump_svc(const struct ble_gatt_svc_def *svc,
+                                    uint16_t handle, uint16_t end, void *arg)
+{
+    (void)arg;
+    if (svc != NULL && svc->uuid != NULL && svc->uuid->type == BLE_UUID_TYPE_16) {
+        bluetooth_appendf("  " SH_LBL "  svc:" SH_RST " 0x%04x [%u..%u]\n",
+                          (unsigned)((const ble_uuid16_t *)svc->uuid)->value,
+                          (unsigned)handle, (unsigned)end);
+    }
 }
 
 void bluetooth_status(void)
@@ -1280,6 +1566,15 @@ void bluetooth_status(void)
     } else {
         bluetooth_appendf("  " SH_LBL "advertising:" SH_RST " " SH_MUTE "off" SH_RST "\n");
     }
+    if (s_hid_device_enabled) {
+        bluetooth_appendf("  " SH_LBL "hid device:" SH_RST " " SH_BT "%s" SH_RST "\n",
+                          s_hid_device_connected ? "connected" : "advertising");
+    } else {
+        bluetooth_appendf("  " SH_LBL "hid device:" SH_RST " " SH_MUTE "off" SH_RST "\n");
+    }
+    bluetooth_appendf("  " SH_LBL "gatt init rc:" SH_RST " %d\n", s_gatt_init_rc);
+    bluetooth_appendf("  " SH_LBL "gatt db:" SH_RST "\n");
+    ble_gatts_lcl_svc_foreach(bluetooth_gatt_dump_svc, NULL);
     if (s_bluetooth_state.fw_version_valid) {
         bluetooth_appendf("  " SH_LBL "C6 firmware:" SH_RST " " SH_NUM "%u.%u.%u" SH_RST "\n",
                           s_bluetooth_state.fw_version.major1,
@@ -2367,6 +2662,8 @@ void bluetooth_handle_command(char *command)
         bluetooth_appendf("  " SH_CMD "bluetooth chat join" SH_RST " <addr>     Join another board's chat server\n");
         bluetooth_appendf("  " SH_CMD "bluetooth chat send" SH_RST " <text>     Send a message to the peer\n");
         bluetooth_appendf("  " SH_CMD "bluetooth chat off|status" SH_RST "       Stop the server / show the link\n");
+        bluetooth_appendf("  " SH_CMD "bluetooth hid on|off|status" SH_RST "  BLE HID keyboard device (pair from the host)\n");
+        bluetooth_appendf("  " SH_CMD "bluetooth hid type <text>" SH_RST "    Type text to the connected HID host\n");
         bluetooth_appendf("  " SH_CMD "bt ..." SH_RST "                      Alias for the bluetooth family\n");
         return;
     }
@@ -2458,6 +2755,44 @@ void bluetooth_handle_command(char *command)
             bluetooth_advertise(false, NULL);
             return;
         }
+    }
+
+    if (strutil_text_equals_ignore_case(argv[1], "hid") && argc >= 3) {
+        if (strutil_text_equals_ignore_case(argv[2], "on")) {
+            bluetooth_hid_device(true);
+            return;
+        }
+        if (strutil_text_equals_ignore_case(argv[2], "off")) {
+            bluetooth_hid_device(false);
+            return;
+        }
+        if (strutil_text_equals_ignore_case(argv[2], "status")) {
+            bluetooth_appendf(SH_LBL "hid:" SH_RST " %s%s\n",
+                              s_hid_device_enabled ? "on" : "off",
+                              s_hid_device_connected ? " (host connected)" : "");
+            return;
+        }
+        if (strutil_text_equals_ignore_case(argv[2], "type") && argc >= 4) {
+            char text[128];
+            size_t used = 0;
+            esp_err_t error;
+
+            text[0] = '\0';
+            for (int i = 3; i < argc; i++) {
+                int written = snprintf(text + used, sizeof(text) - used, "%s%s",
+                                       i > 3 ? " " : "", argv[i]);
+                if (written < 0 || (size_t)written >= sizeof(text) - used) break;
+                used += (size_t)written;
+            }
+            error = bluetooth_hid_type_text(text);
+            if (error != ESP_OK) {
+                bluetooth_appendf(SH_ERR "bluetooth:" SH_RST " hid type failed (%s)\n",
+                                  esp_err_to_name(error));
+            }
+            return;
+        }
+        bluetooth_appendf(SH_USAGE "Usage: bluetooth hid <on|off|status|type <text>>" SH_RST "\n");
+        return;
     }
 
     if (strutil_text_equals_ignore_case(argv[1], "gatt") && argc >= 3) {

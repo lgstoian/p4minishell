@@ -50,6 +50,13 @@ static networking_wifi_known_entry_t s_known[P4_CONFIG_WIFI_KNOWN_MAX];
 static int s_known_count;
 
 static SemaphoreHandle_t s_known_mutex;
+/* Serialises the whole WIFI.KNOWN rewrite (open/write/rename). The array lock
+ * alone is not enough: the connect autosave and a manual `wifi save` can both
+ * call save() and interleave on the shared .tmp path, leaving a header-only
+ * file. */
+static SemaphoreHandle_t s_save_mutex;
+
+static esp_err_t networking_wifi_known_save_locked(void);
 
 /* ========================================================================
  * INTERNAL HELPERS
@@ -312,6 +319,21 @@ esp_err_t networking_wifi_known_load(void)
 
 esp_err_t networking_wifi_known_save(void)
 {
+    esp_err_t err;
+
+    if (s_save_mutex == NULL) {
+        return networking_wifi_known_save_locked();
+    }
+    if (xSemaphoreTake(s_save_mutex, portMAX_DELAY) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+    err = networking_wifi_known_save_locked();
+    xSemaphoreGive(s_save_mutex);
+    return err;
+}
+
+static esp_err_t networking_wifi_known_save_locked(void)
+{
     shell_sd_session_t session;
     char path[128];
     char tmp[160];
@@ -525,6 +547,36 @@ bool networking_wifi_known_get(int index, networking_wifi_known_entry_t *out)
     return ok;
 }
 
+bool networking_wifi_known_preferred(networking_wifi_known_entry_t *out)
+{
+    bool ok = false;
+    int index;
+
+    if (out == NULL) {
+        return false;
+    }
+    if (s_known_count == 0) {
+        /* The cache is only populated by an explicit load (boot auto-connect,
+         * `wifi known`, `wifi save`); an explicit `wifi connect` may be the
+         * first caller after boot. */
+        (void)networking_wifi_known_load();
+    }
+    known_lock();
+    for (index = 0; index < s_known_count; index++) {
+        if (s_known[index].preferred) {
+            *out = s_known[index];
+            ok = true;
+            break;
+        }
+    }
+    if (!ok && s_known_count > 0) {
+        *out = s_known[0];
+        ok = true;
+    }
+    known_unlock();
+    return ok;
+}
+
 int networking_wifi_known_pick_visible(const wifi_ap_record_t *records, uint16_t count)
 {
     int best = -1;
@@ -657,6 +709,9 @@ void networking_wifi_known_init(const networking_host_ops_t *ops)
     }
     if (s_known_mutex == NULL) {
         s_known_mutex = xSemaphoreCreateMutex();
+    }
+    if (s_save_mutex == NULL) {
+        s_save_mutex = xSemaphoreCreateMutex();
     }
     known_lock();
     known_reset_cache();

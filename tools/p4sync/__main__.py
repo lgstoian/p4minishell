@@ -171,7 +171,8 @@ LEGACY = ("status", "push", "pull", "shot", "full-image")
 NEW_COMMANDS = (
     "devices", "shell", "screenshot", "verify", "plan", "pkg",
     "provision", "pim", "sysinfo", "logs", "config", "wifi", "batch",
-    "gallery", "tasks", "store", "browser", "harness", "diag",
+    "gallery", "tasks", "store", "browser", "harness", "diag", "flash",
+    "vault",
 )
 
 
@@ -245,6 +246,13 @@ def build_request(args: argparse.Namespace, verb: str) -> dict:
     elif verb == "diag":
         req.update({"action": args.action, "profile": args.profile,
                     "probe": args.probe, "out": args.out})
+    elif verb == "flash":
+        req.update({"board": getattr(args, "board", None),
+                    "build_dir": getattr(args, "build_dir", None),
+                    "verify": not bool(getattr(args, "no_verify", False))})
+    elif verb == "vault":
+        req.update({"action": args.action, "dir": args.dir,
+                    "replace": bool(args.replace)})
     return req
 
 
@@ -287,6 +295,23 @@ def human_summary(verb: str, data: dict) -> None:
                                          " CONFLICT" if action.get("conflict") else ""))
     elif verb == "diag":
         _human_diag(data)
+    elif verb == "flash":
+        print("flash %s on %s from %s: %s"
+              % (data.get("board"), data.get("port"), data.get("build_dir"),
+                 "OK" if data.get("ok") else "FAILED"))
+        if data.get("booted") is False:
+            print("warning: no prompt after flashing (board may be latched; "
+                  "reset or re-run with --no-verify to silence)")
+        print(data.get("output", ""),
+              end="" if str(data.get("output", "")).endswith("\n") else "\n")
+    elif verb == "vault":
+        state = data.get("state") or {}
+        files = data.get("files") or []
+        print("vault %s on %s: %s (records=%s, files=%d)"
+              % (data.get("action"), data.get("port"),
+                 state.get("name", "?"), state.get("records", "?"), len(files)))
+        for item in files:
+            print("  %-24s %s bytes" % (item.get("name"), item.get("bytes", 0)))
     else:
         print(json.dumps(data, indent=2))
 
@@ -492,6 +517,19 @@ def main(argv=None) -> int:
     diag.add_argument("--profile", default="full")
     diag.add_argument("--probe", default=None)
     diag.add_argument("--out", default=None)
+    flash = sub.add_parser("flash", help="write the current build with esptool")
+    flash.add_argument("--build-dir", default=None,
+                       help="IDF build dir (default: build for the reference "
+                            "board, build-tab5 for Tab5)")
+    flash.add_argument("--no-verify", action="store_true",
+                       help="skip the post-flash boot probe")
+    vault = sub.add_parser("vault", help="encrypted vault status/backup/restore")
+    vault.add_argument("--action", default="status",
+                       choices=("status", "backup", "restore"))
+    vault.add_argument("--dir", default=None,
+                       help="host mirror directory for backup/restore")
+    vault.add_argument("--replace", action="store_true",
+                       help="allow restoring over an existing vault")
     args = parser.parse_args(argv)
 
     verb = args.verb

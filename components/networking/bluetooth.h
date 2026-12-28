@@ -90,6 +90,23 @@ bool bluetooth_is_device_connected(void);
  */
 void bluetooth_gatt(bool enable);
 
+/**
+ * Enable (true) or disable (false) the BLE HID *device* role: advertise a
+ * boot-keyboard (HID service 0x1812, keyboard appearance) so a phone/PC can
+ * pair with the board as a typing target.
+ */
+void bluetooth_hid_device(bool enable);
+
+/** True when the HID device is enabled and a host is connected. */
+bool bluetooth_hid_ready(void);
+
+/**
+ * Type @p text to the connected HID host as a boot-keyboard report sequence.
+ * Returns ESP_ERR_NOT_SUPPORTED when the HID device is not enabled and
+ * ESP_ERR_INVALID_STATE when no host is connected.
+ */
+esp_err_t bluetooth_hid_type_text(const char *text);
+
 /** Returns true when hosted controller and NimBLE host are initialized. */
 bool bluetooth_is_enabled(void);
 

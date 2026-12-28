@@ -69,61 +69,13 @@
  * ======================================================================== */
 
 /** Format one field with RFC-4180 quoting (`"a""b"`), for files and pipes.
- *  Pure, unit-tested, shared with the `export` command (single quoting
- *  implementation). With @p out NULL (or @p out_size 0) returns the bytes
- *  needed including the terminator. */
+ *  Thin wrapper over the ONE shared implementation in components/storage
+ *  (`csv_quote_field`), so the `csv`, `export`, spreadsheet and vault/browser
+ *  writers can never drift. With @p out NULL (or @p out_size 0) returns the
+ *  bytes needed including the terminator. */
 size_t csv_format_field(const char *text, char *out, size_t out_size)
 {
-    bool needs_quotes;
-    size_t need = 1;
-    const char *p;
-
-    if (text == NULL) {
-        text = "";
-    }
-    needs_quotes = (strchr(text, ',') != NULL) || (strchr(text, '"') != NULL) ||
-                   (strchr(text, '\n') != NULL) || (strchr(text, '\r') != NULL);
-    for (p = text; *p != '\0'; p++) {
-        need++;
-        if (*p == '"') {
-            need++;
-        }
-    }
-    if (needs_quotes) {
-        need += 2;
-    }
-    if (out == NULL || out_size == 0) {
-        return need;
-    }
-    {
-        size_t used = 0;
-        if (needs_quotes) {
-            if (used + 1 >= out_size) {
-                out[0] = '\0';
-                return need;
-            }
-            out[used++] = '"';
-        }
-        for (p = text; *p != '\0'; p++) {
-            if (*p == '"') {
-                if (used + 2 >= out_size) {
-                    break;
-                }
-                out[used++] = '"';
-                out[used++] = '"';
-            } else {
-                if (used + 1 >= out_size) {
-                    break;
-                }
-                out[used++] = *p;
-            }
-        }
-        if (needs_quotes && used + 1 < out_size) {
-            out[used++] = '"';
-        }
-        out[(used < out_size) ? used : out_size - 1] = '\0';
-    }
-    return need;
+    return csv_quote_field(text, out, out_size);
 }
 
 #ifndef P4_CSV_PURE_CORE

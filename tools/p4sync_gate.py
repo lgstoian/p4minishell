@@ -472,6 +472,8 @@ def check_cli_smoke(c: Checklist) -> None:
             ("shot alias", ["shot"], ("out", "png_base64", "sha256")),
             ("full-image", ["full-image", "--mirror", mirror, "--db", "p4sync"],
              ("manifest", "manifest_path", "stale_manifest", "rebuilt", "ok")),
+            ("flash", ["flash"], ("port", "board", "build_dir", "ok")),
+            ("vault", ["vault"], ("port", "action", "state", "files")),
         ]
         for label, tail, keys in cases:
             proc = subprocess.run(

@@ -1,6 +1,6 @@
 # P4MiniShell CI: firmware + unit-test builds across board profiles.
 #
-# Uses the ESP-IDF v5.5.6 container. Every matrix leg must build with zero
+# Uses the ESP-IDF v5.5.7 container. Every matrix leg must build with zero
 # errors and zero warnings. Add a board by adding its profile under boards/
 # (see PORTING.md): the matrix below discovers it automatically, so no
 # workflow edit is needed. The `host-unit` job runs the hardware-free Unity
@@ -42,7 +42,7 @@ jobs:
   firmware:
     needs: boards
     runs-on: ubuntu-latest
-    container: espressif/idf:v5.5.6
+    container: espressif/idf:v5.5.7
     strategy:
       fail-fast: false
       matrix:
@@ -67,7 +67,7 @@ jobs:
   # still governs, and the on-target suites remain the release gate.
   host-unit:
     runs-on: ubuntu-latest
-    container: espressif/idf:v5.5.6
+    container: espressif/idf:v5.5.7
     steps:
       - uses: actions/checkout@v4
       - name: Install host gate dependencies

@@ -12,7 +12,7 @@
   ],
   "phase": 1,
   "target": "linux",
-  "expected_cases": 395,
+  "expected_cases": 402,
   "prelude": [
     {
       "name": "batch_env_pool_init",
@@ -55,7 +55,8 @@
     "test_css_color.c",
     "test_emoji.c",
     "test_js_canvas.c",
-    "test_shell_debug_proto.c"
+    "test_shell_debug_proto.c",
+    "test_shell_key_fifo.c"
   ],
   "excluded": {
     "test_alarm.c": "data store: REQUIRES storage + board_bsp for its on-disk backend",
@@ -81,6 +82,7 @@
     "test_findstr.c": "command layer: components/command REQUIRES shell, storage, USB and display",
     "test_gfind.c": "command layer: components/command REQUIRES shell, storage, USB and display",
     "test_hardware.c": "command layer: components/command REQUIRES shell, storage, USB and display",
+    "test_hid.c": "HID typing map/registry: links the usb component (host HID headers); on-target only",
     "test_httpget.c": "networking/radio: REQUIRES ESP-Hosted C6 transport (no emulated radio)",
     "test_imgdec.c": "UI model lives in LVGL-coupled translation units (editor_view.c, tui_fonts.c, header.c)",
     "test_import.c": "command layer: components/command REQUIRES shell, storage, USB and display",
@@ -90,6 +92,7 @@
     "test_mcp.c": "command layer: REQUIRES storage, display and networking at link time",
     "test_modal.c": "modal: REQUIRES shell, storage, windows, keyboard and LVGL",
     "test_netsvc.c": "networking/radio: REQUIRES ESP-Hosted C6 transport (no emulated radio)",
+    "test_p4crypto.c": "p4crypto: REQUIRES mbedtls, FreeRTOS (watchdog-safe PBKDF2) and esp_hw_support; no host backend",
     "test_pim.c": "data store: REQUIRES storage + board_bsp for its on-disk backend",
     "test_pim_carddav.c": "data store: REQUIRES storage + board_bsp for its on-disk backend",
     "test_pkg.c": "command layer: components/command REQUIRES shell, storage, USB and display",
@@ -109,6 +112,7 @@
     "test_tmgr.c": "command layer: components/command REQUIRES shell, storage, USB and display",
     "test_tui.c": "UI model lives in LVGL-coupled translation units (editor_view.c, tui_fonts.c, header.c)",
     "test_userial.c": "command layer: components/command REQUIRES shell, storage, USB and display",
+    "test_vault.c": "vault: REQUIRES storage + shell (SD-backed encrypted store; no host backend)",
     "test_video.c": "video/epub/archive pure cores are compiled and driven by tools/host_video_gate.py; components/video, epub and archive are not staged on the host lane",
     "test_engine3d.c": "gfx3d pure 3D core is compiled and rendered by tools/host_engine3d_gate.py; components/gfx3d (REQUIRES gfx/p4heap/ansi) is not staged on the host lane",
     "test_wifi_state.c": "networking/radio: REQUIRES ESP-Hosted C6 transport (no emulated radio)",

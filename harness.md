@@ -9,7 +9,7 @@
 > rules live in [`ai-context.md`](ai-context.md); open bugs in
 > [`bugs.md`](bugs.md).
 
-- **Version:** v1.7.6 · **Targets:** ESP32-P4 + ESP32-C6
+- **Version:** v1.8.0 · **Targets:** ESP32-P4 + ESP32-C6
 - **Boards:** `jc1060p470c` (reference, e.g. COM3) and `m5stack_tab5` (COM6)
 
 ---
@@ -38,8 +38,8 @@ backend, and none requires or replaces a board.
 ## 1. Prerequisites and environment
 
 ```powershell
-# 1. Source the matching ESP-IDF in every new shell (v5.5.6)
-$env:IDF_PATH = "C:\esp\v5.5.6\esp-idf"      # adjust to your install
+# 1. Source the matching ESP-IDF in every new shell (v5.5.7)
+$env:IDF_PATH = "C:\esp\v5.5.7\esp-idf"      # adjust to your install
 . $env:IDF_PATH\export.ps1
 
 # 2. Keep a fresh configure warning-free: the reference board BSP is vendored
@@ -56,7 +56,7 @@ python -m pip install pyserial cryptography opencv-python Pillow
 ```
 
 - **Do not** use a different IDF major for the build (the vendored
-  `managed_components/` and `sdkconfig` are pinned to 5.5.6).
+  `managed_components/` and `sdkconfig` are pinned to 5.5.7).
 - The unit-test app has its own partition table (`test/partitions.csv`, 3M
   factory partition); it is built and flashed separately from the firmware.
 
@@ -203,7 +203,7 @@ honest "unavailable" for board-only calls; it lives exclusively in `test/host`
 and is never part of a firmware image.
 
 ```powershell
-# Linux or WSL2 (the "linux" target is a POSIX host target), IDF 5.5.6 sourced:
+# Linux or WSL2 (the "linux" target is a POSIX host target), IDF 5.5.7 sourced:
 cd test/host
 idf.py build
 ./build/p4minishell_host_tests.elf
@@ -216,7 +216,7 @@ python tools/host_webapp_gate.py --check  # webapp render pre-gate (separate; no
 python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate; no board)
 ```
 
-- **Coverage today: 395 generated cases** (manifest count for v1.7; refresh
+- **Coverage today: 402 generated cases** (manifest count; refresh
   the last-run count with `tools/host_unit_run.py --build`) - the leaf components with no board
   dependency (`ansi`, `json`, `markdown`/`html`, `gfx`, `filetype`, plus the
   `strutil`/`p4heap` helpers they use), the hardware-free halves of the shell
@@ -300,7 +300,8 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
   discovered under the repo build dirs and POSIX ELFs run through WSL on Windows.
   Verified: now **3 fixtures / 40 assertions** (the added `REGISTRY.BAT`
   fixture covers `reg`/`lib`/`try`/`finally`) plus 11 red canaries; the Unity
-  host lane is 395/0/0. This is a pre-gate only — never hardware sign-off; the
+  host lane generates 402 cases (the last recorded run was 395/0/0, before the
+  v1.8.0 additions). This is a pre-gate only — never hardware sign-off; the
   on-device suites remain authoritative (§0).
 - **TUI render pre-gate (v1.6):** `tools/host_tui_gate.py` compiles the **one**
   cell renderer (`components/tui/tui_frame.h`), the one DOS palette and the one
@@ -410,12 +411,14 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
 ## 3. Layer 1 — on-target unit tests (Unity)
 
 Pure/headless logic runs on the P4 in `test/` (Unity; the static case count is
-**864** in the current tree - the v1.4.3 browser-cache, grid-resolve and
+**888** in the current tree - the v1.4.3 browser-cache, grid-resolve and
 interactive-`for` cases, the `trap` cases in `test/main/test_trap.c`, the
 v1.6 native-payload/loader, gfx toolkit, TUI frame/widget, modal, HTML/CSS/JS
-and batch-expression cases, and the v1.7.0 PIM db-key sanitizer case in
-`test_pim.c` - refresh the hardware count with `tools/unit_run.py`;
-includes the software AES-256-GCM vectors in `test_sw_gcm.c`).
+and batch-expression cases, the v1.7.0 PIM db-key sanitizer case in
+`test_pim.c`, and the v1.8.0 crypto/vault, shared-CSV multiline and HID
+map/registry cases in `test_p4crypto.c`, `test_vault.c`, `test_csv.c` and
+`test_hid.c` - refresh the hardware count with `tools/unit_run.py`; includes
+the software AES-256-GCM vectors in `test_sw_gcm.c`).
 
 ```powershell
 cd test
@@ -427,8 +430,10 @@ python tools/unit_run.py COM3 COM6          # both boards concurrently
 
 - The test app drives **no UI**: the screen stays black and only serial speaks.
   That is expected.
-- **Reflash the main firmware afterwards** (`idf.py -DP4_BOARD=jc1060p470c
-  -p COM3 flash`).
+- **Reflash the main firmware afterwards** (`python tools/p4sync --port COM3
+  flash`, or `idf.py -DP4_BOARD=jc1060p470c -p COM3 flash`). `p4sync flash`
+  writes the main build's `flash_args` with esptool and proves the shell came
+  back; pass `--build-dir build-test` to write the test app instead.
 - What belongs here: pure parsers, classifiers, evaluators, formatters, and
   math (e.g. `test_gfind.c`, `test_screen.c`, `test_pkg.c`, `test_calc.c`).
   Anything touching LVGL, the SD card, or the display is hardware-verified

@@ -13,7 +13,7 @@ For the concepts and the full command list, see [`readme.md`](readme.md) and
 
 - **Hardware:** the ESP32-P4 board with its C6 co-processor and a FAT32
   microSD card (any size; class 10 recommended).
-- **Software:** [ESP-IDF v5.5.6](https://docs.espressif.com/projects/esp-idf/)
+- **Software:** [ESP-IDF v5.5.7](https://docs.espressif.com/projects/esp-idf/)
   and Python 3 with `pyserial` (the host tools use it).
 - **Ports:** the shell console is the native USB-Serial-JTAG port. Note your
   serial port (e.g. `COM3` on Windows, `/dev/ttyACM0` on Linux). Host tools
@@ -23,7 +23,7 @@ For the concepts and the full command list, see [`readme.md`](readme.md) and
 
 ```powershell
 # Source ESP-IDF (adjust the path to your install)
-$env:IDF_PATH = "<path-to-esp-idf-v5.5.6>"
+$env:IDF_PATH = "<path-to-esp-idf-v5.5.7>"
 . $env:IDF_PATH\export.ps1
 
 # From the repository root (replace <COM_PORT> with your port)

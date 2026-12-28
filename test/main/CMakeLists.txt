@@ -23,6 +23,7 @@ idf_component_register(
         test_shell_variables.c
         test_shell_debug_log.c
         test_shell_debug_proto.c
+        test_shell_key_fifo.c
         test_findstr.c
         test_comp.c
         test_task_sort.c
@@ -68,6 +69,9 @@ idf_component_register(
         test_native_payload.c
         test_native_exec.c
         test_crypt.c
+        test_p4crypto.c
+        test_vault.c
+        test_hid.c
         test_sw_gcm.c
         test_tcpterm.c
         test_netsvc.c
@@ -162,6 +166,8 @@ idf_component_register(
         imu
         power_monitor
         imagefmt
+        p4crypto
+        vault
         swgcm
         header
         json

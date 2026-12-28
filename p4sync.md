@@ -43,6 +43,8 @@ was attached when they were taken. See [`harness.md`](harness.md) §0.
 | Connectivity | `wifi` (status/scan/connect/disconnect/forget/setup) and `browser` (open/links/css/back/forward) |
 | Batch & media | `batch` (run a `.bat` or inline text), `gallery` (list/shot), `tasks` (today/list), `store` (apps + launch inventory) |
 | Host tooling | `harness` — wraps an existing host harness tool (`HARNESS_TOOLS`); never reimplements it |
+| Flash | `flash` — writes the current IDF build with esptool from the build's own `flash_args`, resolves the board slug from `--board` or the USB-serial binding (never the running firmware), then proves the shell came back (`--no-verify` skips the probe) |
+| Vault backup | `vault --action status\|backup\|restore` — copies only the encrypted `HEADER.BIN`/`INDEX.BIN`/`R*.VLT` files; restore is refused while the vault is open or when one exists without `--replace` |
 | Credentials | Windows Credential Manager with DPAPI fallback; passed only as child-process environment variables (`P4SYNC_CRED_*`, consumed by `wifi`), never stored in the repo |
 
 ---
@@ -57,6 +59,7 @@ non-zero.
 python tools/p4sync devices --json
 python tools/p4sync status --json --port COM3
 python tools/p4sync shell --port COM3 --command "ver" --timeout 25 --settle 4000 --json
+python tools/p4sync flash --port COM6 --json
 python tools/p4sync push --port COM3 --local sd:/APPS/HELLO.BAT --remote sd:/APPS/HELLO.BAT --json
 python tools/p4sync pull --port COM3 --remote sd:/APPS/HELLO.BAT --local .\HELLO.BAT --json
 python tools/p4sync plan --mirror .\mirror --dry-run --json

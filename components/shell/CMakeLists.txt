@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Stoian Alexandru
 # SPDX-License-Identifier: MIT
 idf_component_register(
-    SRCS "shell.c" "shell_core.c" "shell_print.c" "shell_log.c" "shell_debug.c" "shell_transcript.c" "locale.c"
+    SRCS "shell.c" "shell_core.c" "shell_print.c" "shell_log.c" "shell_debug.c" "shell_transcript.c" "shell_key_fifo.c" "locale.c"
     INCLUDE_DIRS "." "${CMAKE_SOURCE_DIR}"
     REQUIRES
         ansi

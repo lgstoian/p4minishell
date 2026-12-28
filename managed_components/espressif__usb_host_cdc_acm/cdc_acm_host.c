@@ -13,6 +13,7 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include "freertos/event_groups.h"
+#include "esp_private/critical_section.h"
 #include "soc/soc_caps.h"
 #include "esp_log.h"
 #include "esp_check.h"
@@ -36,9 +37,9 @@ static const char *TAG = "cdc_acm";
 #endif // CONFIG_IDF_TARGET_LINUX
 
 // CDC-ACM spinlock
-static portMUX_TYPE cdc_acm_lock = portMUX_INITIALIZER_UNLOCKED;
-#define CDC_ACM_ENTER_CRITICAL()   portENTER_CRITICAL(&cdc_acm_lock)
-#define CDC_ACM_EXIT_CRITICAL()    portEXIT_CRITICAL(&cdc_acm_lock)
+DEFINE_CRIT_SECTION_LOCK_STATIC(cdc_acm_lock);
+#define CDC_ACM_ENTER_CRITICAL()           esp_os_enter_critical(&cdc_acm_lock)
+#define CDC_ACM_EXIT_CRITICAL()            esp_os_exit_critical(&cdc_acm_lock)
 
 // CDC-ACM events
 #define CDC_ACM_TEARDOWN          BIT0
@@ -54,6 +55,15 @@ typedef struct {
 } cdc_acm_obj_t;
 
 static cdc_acm_obj_t *p_cdc_acm_obj = NULL;
+
+static inline bool cdc_uses_common_client_event_handling(void)
+{
+#if CONFIG_USB_HOST_CLIENT_EVENT_HANDLING_ALL_CLIENTS
+    return true;
+#else
+    return false;
+#endif
+}
 
 /**
  * @brief Default CDC-ACM driver configuration
@@ -124,7 +134,7 @@ static void cdc_acm_reset_in_transfer(cdc_dev_t *cdc_dev)
 }
 
 /**
- * @brief CDC-ACM driver handling task
+ * @brief CDC-ACM driver handling task in per-client mode
  *
  * USB host client registration and deregistration is handled here.
  *
@@ -391,11 +401,16 @@ esp_err_t cdc_acm_host_install(const cdc_acm_host_driver_config_t *driver_config
     EventGroupHandle_t event_group = xEventGroupCreate();
     SemaphoreHandle_t mutex = xSemaphoreCreateMutex();
     TaskHandle_t driver_task_h = NULL;
-    xTaskCreatePinnedToCore(
-        cdc_acm_client_task, "USB-CDC", driver_config->driver_task_stack_size, NULL,
-        driver_config->driver_task_priority, &driver_task_h, driver_config->xCoreID);
+    // Create the background task only in per-client mode
+    if (!cdc_uses_common_client_event_handling()) {
+        xTaskCreatePinnedToCore(
+            cdc_acm_client_task, "USB-CDC", driver_config->driver_task_stack_size, NULL,
+            driver_config->driver_task_priority, &driver_task_h, driver_config->xCoreID);
+    }
 
-    if (cdc_acm_obj == NULL || driver_task_h == NULL || event_group == NULL || mutex == NULL) {
+    // The install is valid only if all resources required by the selected handling mode exist
+    if (cdc_acm_obj == NULL || event_group == NULL || mutex == NULL ||
+            (!cdc_uses_common_client_event_handling() && driver_task_h == NULL)) {
         ret = ESP_ERR_NO_MEM;
         goto err;
     }
@@ -430,8 +445,10 @@ esp_err_t cdc_acm_host_install(const cdc_acm_host_driver_config_t *driver_config
     }
     CDC_ACM_EXIT_CRITICAL();
 
-    // Everything OK: Start CDC-Driver task and return
-    xTaskNotifyGive(driver_task_h);
+    // Everything OK: start the background task when this mode uses one, then return
+    if (!cdc_uses_common_client_event_handling()) {
+        xTaskNotifyGive(driver_task_h);
+    }
     return ESP_OK;
 
 client_err:
@@ -471,12 +488,24 @@ esp_err_t cdc_acm_host_uninstall()
     }
     CDC_ACM_EXIT_CRITICAL();
 
-    // Signal to CDC task to stop, unblock it and wait for its deletion
-    xEventGroupSetBits(cdc_acm_obj->event_group, CDC_ACM_TEARDOWN);
-    usb_host_client_unblock(cdc_acm_obj->cdc_acm_client_hdl);
-    ESP_GOTO_ON_FALSE(
-        xEventGroupWaitBits(cdc_acm_obj->event_group, CDC_ACM_TEARDOWN_COMPLETE, pdFALSE, pdFALSE, pdMS_TO_TICKS(100)),
-        ESP_ERR_NOT_FINISHED, unblock, TAG,);
+    // Common mode deregisters directly; per-client mode stops and waits for the task first
+    if (cdc_uses_common_client_event_handling()) {
+        ret = usb_host_client_deregister(cdc_acm_obj->cdc_acm_client_hdl);
+        // Restore the published driver if common-mode deregistration fails
+        if (ret != ESP_OK) {
+            CDC_ACM_ENTER_CRITICAL();
+            p_cdc_acm_obj = cdc_acm_obj;
+            CDC_ACM_EXIT_CRITICAL();
+            goto unblock;
+        }
+    } else {
+        // Signal the CDC task to stop, unblock it and wait until it reaches the teardown point
+        xEventGroupSetBits(cdc_acm_obj->event_group, CDC_ACM_TEARDOWN);
+        usb_host_client_unblock(cdc_acm_obj->cdc_acm_client_hdl);
+        ESP_GOTO_ON_FALSE(
+            xEventGroupWaitBits(cdc_acm_obj->event_group, CDC_ACM_TEARDOWN_COMPLETE, pdFALSE, pdFALSE, pdMS_TO_TICKS(100)),
+            ESP_ERR_NOT_FINISHED, unblock, TAG,);
+    }
 
     // Free remaining resources and return
     vEventGroupDelete(cdc_acm_obj->event_group);
@@ -576,7 +605,7 @@ static esp_err_t cdc_acm_transfers_allocate(cdc_dev_t *cdc_dev, const usb_ep_des
 
     // 2. Setup control transfer
     ESP_GOTO_ON_ERROR(
-        usb_host_transfer_alloc(CDC_ACM_CTRL_TRANSFER_SIZE, 0, &cdc_dev->ctrl_transfer),
+        usb_host_transfer_alloc(CDC_ACM_CTRL_TRANSFER_SIZE + USB_SETUP_PACKET_SIZE, 0, &cdc_dev->ctrl_transfer),
         err, TAG,);
     cdc_dev->ctrl_transfer->timeout_ms = 1000;
     cdc_dev->ctrl_transfer->bEndpointAddress = 0;
@@ -589,13 +618,16 @@ static esp_err_t cdc_acm_transfers_allocate(cdc_dev_t *cdc_dev, const usb_ep_des
 
     // 3. Setup IN data transfer (if it is required (in_buf_len > 0))
     if (in_buf_len != 0) {
+        // Round the IN buffer size and transfer length to a multiple of the EP's MPS: the host IN checks require
+        // an MPS-aligned transfer length, Buffer DMA requires the MPS-aligned buffer headroom
+        const int rounded_len = usb_round_up_to_mps(in_buf_len, USB_EP_DESC_GET_MPS(in_ep_desc));
         ESP_GOTO_ON_ERROR(
-            usb_host_transfer_alloc(in_buf_len, 0, &cdc_dev->data.in_xfer),
+            usb_host_transfer_alloc(rounded_len, 0, &cdc_dev->data.in_xfer),
             err, TAG,
         );
         assert(cdc_dev->data.in_xfer);
         cdc_dev->data.in_xfer->callback = in_xfer_cb;
-        cdc_dev->data.in_xfer->num_bytes = in_buf_len;
+        cdc_dev->data.in_xfer->num_bytes = rounded_len;
         cdc_dev->data.in_xfer->bEndpointAddress = in_ep_desc->bEndpointAddress;
         cdc_dev->data.in_xfer->device_handle = cdc_dev->dev_hdl;
         cdc_dev->data.in_xfer->context = cdc_dev;
@@ -839,7 +871,7 @@ static void in_xfer_cb(usb_transfer_t *transfer)
         // In this case, the next received data must be appended to the existing buffer.
         // Since the data_buffer in usb_transfer_t is a constant pointer, we must cast away to const qualifier.
         if (!data_processed) {
-#if !SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE
+#if !SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE && !CONFIG_IDF_TARGET_ESP32S31
             // In case the received data was not processed, the next RX data must be appended to current buffer
             uint8_t **ptr = (uint8_t **)(&(transfer->data_buffer));
             *ptr += transfer->actual_num_bytes;
@@ -865,10 +897,10 @@ static void in_xfer_cb(usb_transfer_t *transfer)
                 cdc_dev->serial_state.bOverRun = false;
             }
 #else
-            // For targets that must sync internal memory through L1CACHE, we cannot change the data_buffer
-            // because it would lead to unaligned cache sync, which is not allowed
+            // For targets that must sync internal memory through L1CACHE, and for esp32s31, we cannot change
+            // the data_buffer because it would lead to unaligned cache sync, which is not allowed
             ESP_LOGW(TAG, "RX buffer append is not supported on this target!");
-#endif
+#endif // !SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE && !CONFIG_IDF_TARGET_ESP32S31
         } else {
             cdc_acm_reset_in_transfer(cdc_dev);
         }

@@ -159,78 +159,6 @@ size_t import_json_unescape(const char *src, size_t len, char *dst, size_t dst_s
 
 /* (iCalendar DATE-TIME parsing lives in components/pim: pim_ics_datetime.) */
 
-/* ========================================================================
- * Line plumbing (non-blank physical lines, quote balancing)
- * ======================================================================== */
-
-/** True when every double-quote in @p text is closed (`""` counts as one). */
-static bool import_quotes_balanced(const char *text)
-{
-    bool open = false;
-
-    for (; *text != '\0'; text++) {
-        if (*text == '"') {
-            if (open && *(text + 1) == '"') {
-                text++; /* escaped pair inside a quoted field */
-            } else {
-                open = !open;
-            }
-        }
-    }
-    return !open;
-}
-
-/**
- * Read one logical CSV row, joining physical lines while a quoted field
- * dangles (export quotes fields holding commas/quotes). @return true with a
- * balanced row in @p row, false at EOF (@p capped reports a row that hit the
- * buffer cap and must be skipped, never truncated).
- */
-static bool import_read_csv_row(FILE *file, char *row, size_t size, bool *capped)
-{
-    size_t used = 0;
-    char *line;
-
-    *capped = false;
-    row[0] = '\0';
-    line = import_alloc(P4_CONFIG_TEXT_LINE_BYTES);
-    if (line == NULL) {
-        return false;
-    }
-    while (pim_next_line(file, line, P4_CONFIG_TEXT_LINE_BYTES)) {
-        size_t len = strlen(line);
-        if (used + len + 1 > size) {
-            /* Too big for one row: skip it whole (a multi-line payload
-             * belongs in json/native instead). When mid-row, drain to the
-             * next balanced boundary so the following row still parses:
-             * quote parity adds mod 2, so the running balance flips per
-             * odd-quoted line. An oversize line on an empty row needs no
-             * drain — it is dropped and reading resumes after it. */
-            *capped = true;
-            if (!import_quotes_balanced(row)) {
-                bool balanced = false;
-                /* Drain following lines until quote parity closes (the row was
-                 * already oversized/unbalanced; never stop on an unbalanced
-                 * line). */
-                while (!balanced &&
-                       pim_next_line(file, line, P4_CONFIG_TEXT_LINE_BYTES)) {
-                    balanced = import_quotes_balanced(line);
-                }
-            }
-            heap_caps_free(line);
-            return true;
-        }
-        memcpy(row + used, line, len + 1);
-        used += len;
-        if (import_quotes_balanced(row)) {
-            heap_caps_free(line);
-            return true;
-        }
-    }
-    heap_caps_free(line);
-    return used > 0;
-}
-
 /** Case-insensitive header-row match for the `export` shapes. */
 static bool import_is_header4(const char *a, const char *b, const char *c, const char *d,
                               const char *ea, const char *eb, const char *ec, const char *ed)
@@ -285,7 +213,7 @@ static int import_db_csv(const char *resolved, const char *name, pim_count_t *co
         if (count->ok + count->skipped >= P4_CONFIG_DB_EXPORT_MAX_RECORDS) {
             break;
         }
-        if (!import_read_csv_row(file, row, IMPORT_ROW_BYTES, &capped)) {
+        if (!csv_read_record(file, row, IMPORT_ROW_BYTES, &capped)) {
             break;
         }
         if (capped) {
@@ -681,7 +609,7 @@ static int import_alarms_csv(const char *resolved, pim_count_t *count)
         if (count->ok + count->skipped >= P4_CONFIG_ALARM_MAX_EVENTS) {
             break;
         }
-        if (!import_read_csv_row(file, row, IMPORT_ROW_BYTES, &capped)) {
+        if (!csv_read_record(file, row, IMPORT_ROW_BYTES, &capped)) {
             break;
         }
         if (capped) {

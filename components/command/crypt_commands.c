@@ -41,6 +41,7 @@
 #include "p4minishell_config.h"
 #include "esp_heap_caps.h"
 #include "p4heap.h"
+#include "p4crypto.h"
 #include "sw_gcm.h"
 #include "esp_random.h"
 #include "mbedtls/gcm.h"
@@ -90,15 +91,8 @@ int crypt_derive_key(const char *pass, const uint8_t *salt, uint8_t *key_out)
     if (pass_len == 0 || pass_len >= (size_t)P4_CONFIG_CRYPT_PASS_BYTES) {
         return 1;
     }
-    /* The `_ext` form is the non-deprecated entry point on this IDF port. */
-    if (mbedtls_pkcs5_pbkdf2_hmac_ext(MBEDTLS_MD_SHA256,
-                                      (const unsigned char *)pass, pass_len,
-                                      salt, P4_CONFIG_CRYPT_SALT_BYTES,
-                                      (unsigned int)P4_CONFIG_CRYPT_PBKDF2_ITERS,
-                                      CRYPT_KEY_LEN, key_out) != 0) {
-        return 1;
-    }
-    return 0;
+    return p4crypto_pbkdf2_sha256(pass, pass_len, salt, P4_CONFIG_CRYPT_SALT_BYTES,
+                                  (uint32_t)P4_CONFIG_CRYPT_PBKDF2_ITERS, key_out);
 }
 
 /* The IDF hardware GCM port buffers partial blocks internally: update

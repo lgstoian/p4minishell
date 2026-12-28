@@ -33,6 +33,7 @@
 
 #include "usb.h"
 #include "usb_hid_layout.h"
+#include "hid_type.h"
 /* Leaf -> app is the correct direction (AGENTS.md layer order): the USB host
  * uses the app-owned stable slots after the ONE decoder produced a report. */
 #include "../applib/applib_gamepad.h"
@@ -1600,10 +1601,22 @@ static esp_err_t usb_install_host_stack(void)
 
 // USB module owns the full host stack bring-up and keeps main/main.c limited to orchestration plus shell dispatch.
 // Existing boot, SD, Wi-Fi, Bluetooth, and c6ota behavior must remain unchanged; this module only adds new USB command-family behavior.
+/* USB HID *device* typing is not wired on these boards: the USB-C port is
+ * the USB-Serial/JTAG console and the USB-A port is the OTG host, so neither
+ * can enumerate as a HID device. The sink is registered so the shared typing
+ * API and `hid status` stay honest; a board with a USB OTG device port can
+ * replace this function with a TinyUSB device keyboard. */
+static esp_err_t usb_hid_type_text(const char *text)
+{
+    (void)text;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
 void usb_init(void)
 {
     esp_err_t error;
 
+    hid_type_register("usb", usb_hid_type_text);
     if (s_usb_initialized) {
         return;
     }

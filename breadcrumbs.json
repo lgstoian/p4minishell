@@ -146,6 +146,7 @@
     "components/command/ui_commands.c": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
     "components/command/ui_commands.h": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
     "components/command/userial_commands.c": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
+    "components/command/vault_commands.c": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
     "components/command/video_commands.c": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
     "components/command/webapp_commands.c": "module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules",
     "components/db/db.c": "module=db :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_db.c :: rules=ai-context.md#module-layering-rules",
@@ -315,6 +316,8 @@
     "components/networking/tcpterm.c": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
     "components/networking/wifi_known.c": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
     "components/networking/wifi_known.h": "module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules",
+    "components/p4crypto/include/p4crypto.h": "module=p4crypto :: layer=leaf :: domain=crypto :: status=stable :: tests=test/main/test_p4crypto.c,test/main/test_crypt.c :: rules=ai-context.md#module-layering-rules",
+    "components/p4crypto/p4crypto.c": "module=p4crypto :: layer=leaf :: domain=crypto :: status=stable :: tests=test/main/test_p4crypto.c,test/main/test_crypt.c :: rules=ai-context.md#module-layering-rules",
     "components/p4heap/include/p4heap.h": "module=p4heap :: layer=leaf :: domain=core :: status=stable :: tests=tools/host_mem_gate.py :: rules=ai-context.md#module-layering-rules",
     "components/p4heap/p4heap.c": "module=p4heap :: layer=leaf :: domain=core :: status=stable :: tests=tools/host_mem_gate.py :: rules=ai-context.md#module-layering-rules",
     "components/pim/pim.h": "module=pim :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_pim.c,test/main/test_pim_carddav.c,test/main/test_import.c :: rules=ai-context.md#module-layering-rules",
@@ -350,6 +353,8 @@
     "components/shell/shell_core_internal.h": "module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules",
     "components/shell/shell_debug.c": "module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules",
     "components/shell/shell_debug.h": "module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules",
+    "components/shell/shell_key_fifo.c": "module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules",
+    "components/shell/shell_key_fifo.h": "module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules",
     "components/shell/shell_log.c": "module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules",
     "components/shell/shell_print.c": "module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules",
     "components/shell/shell_transcript.c": "module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules",
@@ -391,11 +396,15 @@
     "components/tui/tui_widgets.h": "module=tui :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_tui.c :: rules=ai-context.md#module-layering-rules",
     "components/uitest/include/ui_test.h": "module=uitest :: layer=leaf :: domain=ui :: status=stable :: rules=ai-context.md#module-layering-rules",
     "components/uitest/ui_test.c": "module=uitest :: layer=leaf :: domain=ui :: status=stable :: rules=ai-context.md#module-layering-rules",
+    "components/usb/hid_type.c": "module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules",
+    "components/usb/hid_type.h": "module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules",
     "components/usb/usb.c": "module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules",
     "components/usb/usb.h": "module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules",
     "components/usb/usb_hid_layout.c": "module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules",
     "components/usb/usb_hid_layout.h": "module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules",
     "components/usb/userial.c": "module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules",
+    "components/vault/vault.c": "module=vault :: layer=leaf :: domain=crypto :: status=experimental :: tests=test/main/test_vault.c :: rules=ai-context.md#module-layering-rules",
+    "components/vault/vault.h": "module=vault :: layer=leaf :: domain=crypto :: status=experimental :: tests=test/main/test_vault.c :: rules=ai-context.md#module-layering-rules",
     "components/video/vga_adapter.c": "module=video :: layer=leaf :: domain=media :: status=experimental :: tests=test/main/test_video.c,tools/host_video_gate.py :: rules=ai-context.md#module-layering-rules",
     "components/video/vga_adapter.h": "module=video :: layer=leaf :: domain=media :: status=experimental :: tests=test/main/test_video.c,tools/host_video_gate.py :: rules=ai-context.md#module-layering-rules",
     "components/video/video.c": "module=video :: layer=leaf :: domain=media :: status=experimental :: tests=test/main/test_video.c,tools/host_video_gate.py :: rules=ai-context.md#module-layering-rules",
@@ -872,6 +881,8 @@
         "mbedtls",
         "p4heap",
         "pim",
+        "p4crypto",
+        "vault",
         "swgcm",
         "board_bsp",
         "espressif__esp_lvgl_port",
@@ -1493,6 +1504,27 @@
         "test/main/test_httpget.c"
       ]
     },
+    "p4crypto": {
+      "domain": "crypto",
+      "header": "components/p4crypto/include/p4crypto.h",
+      "layer": "leaf",
+      "path": "components/p4crypto",
+      "provides": "PBKDF2-SHA256, AES-256-GCM oneshot, random fill, secure wipe",
+      "requires": [
+        "mbedtls",
+        "swgcm",
+        "esp_hw_support",
+        "freertos"
+      ],
+      "rules": [
+        "ai-context.md#module-layering-rules"
+      ],
+      "status": "stable",
+      "tests": [
+        "test/main/test_p4crypto.c",
+        "test/main/test_crypt.c"
+      ]
+    },
     "p4heap": {
       "domain": "core",
       "header": "components/p4heap/include/p4heap.h",
@@ -1815,6 +1847,28 @@
       "status": "stable",
       "tests": [
         "test/main/test_userial.c"
+      ]
+    },
+    "vault": {
+      "domain": "crypto",
+      "header": "components/vault/vault.h",
+      "layer": "leaf",
+      "path": "components/vault",
+      "provides": "encrypted password vault on SD",
+      "requires": [
+        "p4crypto",
+        "mbedtls",
+        "esp_timer",
+        "freertos",
+        "storage",
+        "shell"
+      ],
+      "rules": [
+        "ai-context.md#module-layering-rules"
+      ],
+      "status": "experimental",
+      "tests": [
+        "test/main/test_vault.c"
       ]
     },
     "video": {

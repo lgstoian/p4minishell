@@ -559,6 +559,12 @@ static void networking_wifi_event_handler(void *arg, esp_event_base_t event_base
         wifi_lock();
         s_wifi_connected = true;
         s_wifi_connect_requested = false;
+        /* A successful association is proof the stack is up: clear any
+         * transient connect error (ESP_ERR_WIFI_CONN from a busy retry) so
+         * `wifi status` cannot keep saying "state: failed" after recovery. */
+        s_wifi_state = NETWORKING_WIFI_STATE_STARTED;
+        s_wifi_last_error = ESP_OK;
+        s_wifi_last_detail[0] = '\0';
         snprintf(ssid_copy, sizeof(ssid_copy), "%s", s_wifi_target_ssid);
         snprintf(pass_copy, sizeof(pass_copy), "%s", s_wifi_target_password);
         wifi_unlock();
@@ -873,6 +879,22 @@ static esp_err_t networking_wifi_connect_with_credentials_ex(const char *ssid, c
         }
     }
 
+    /* Already associated with this SSID: esp_wifi_connect() would fail with
+     * ESP_ERR_WIFI_CONN, and treating that as a fatal init error left the
+     * board reporting "state: failed" while "connected: yes" (the `wifi diag`
+     * and watchdog paths both re-entered here). */
+    wifi_lock();
+    {
+        bool already = s_wifi_connected &&
+                       strncmp(s_wifi_target_ssid, ssid,
+                               sizeof(s_wifi_target_ssid)) == 0;
+        wifi_unlock();
+        if (already) {
+            networking_schedulef_ansi("@C[wifi]@R already connected to @W%s@R\n", ssid);
+            return ESP_OK;
+        }
+    }
+
     wifi_lock();
     snprintf(s_wifi_target_ssid, sizeof(s_wifi_target_ssid), "%s", ssid);
     snprintf(s_wifi_target_password, sizeof(s_wifi_target_password), "%s", password);
@@ -887,7 +909,15 @@ static esp_err_t networking_wifi_connect_with_credentials_ex(const char *ssid, c
     networking_wifi_append_step("esp_wifi_connect()");
     error = esp_wifi_connect();
     if (error != ESP_OK) {
-        networking_wifi_append_error("esp_wifi_connect()", error);
+        if (error == ESP_ERR_WIFI_CONN) {
+            /* A connect/associate is already in flight (the watchdog or a
+             * rapid retry). The stack is healthy; wait for the event instead
+             * of poisoning the init state. */
+            networking_schedulef_ansi("@C[wifi]@R esp_wifi_connect() busy (%s); waiting for the event\n",
+                                      esp_err_to_name(error));
+        } else {
+            networking_wifi_append_error("esp_wifi_connect()", error);
+        }
         return error;
     }
 
@@ -1078,9 +1108,21 @@ static void networking_wifi_connect_task(void *arg)
                                                                   CONFIG_P4MINISHELL_WIFI_DEFAULT_PASSWORD,
                                                                   &request->options);
             } else {
-                s_wifi_state = NETWORKING_WIFI_STATE_FAILED;
-                s_wifi_last_error = ESP_ERR_INVALID_STATE;
-                networking_appendf("wifi: sdkconfig default credentials are not configured\n");
+                /* No sdkconfig profile: fall back to the preferred SD
+                 * known-list entry so a plain `wifi connect` reconnects after
+                 * a manual disconnect (and on a board with no default
+                 * credentials at all). */
+                networking_wifi_known_entry_t known;
+                if (networking_wifi_known_preferred(&known)) {
+                    networking_schedulef_ansi("@C[wifi]@R no sdkconfig default; using known-list @W%s@R\n",
+                                              known.ssid);
+                    (void)networking_wifi_connect_with_credentials_ex(known.ssid, known.password,
+                                                                      &request->options);
+                } else {
+                    s_wifi_state = NETWORKING_WIFI_STATE_FAILED;
+                    s_wifi_last_error = ESP_ERR_INVALID_STATE;
+                    networking_appendf("wifi: no sdkconfig default and no known network; use `wifi connect <ssid> <pass>`\n");
+                }
             }
         } else {
             (void)networking_wifi_connect_with_credentials_ex(request->ssid, request->password,
@@ -2275,6 +2317,31 @@ void networking_wifi_status(void)
                            CONFIG_P4MINISHELL_WIFI_DEFAULT_SSID);
     } else {
         networking_appendf("  " SH_LBL "default profile:" SH_RST " " SH_WARN "missing" SH_RST "\n");
+    }
+
+    /* The known-list is the other way a board reconnects without a manual
+     * `wifi connect`; without this line "default profile: missing" reads as
+     * "no saved network" even when the SD known-list just auto-connected. */
+    {
+        int known_count = networking_wifi_known_count();
+        if (known_count > 0) {
+            networking_wifi_known_entry_t known_entry;
+            const char *preferred = NULL;
+            int known_index;
+
+            for (known_index = 0; known_index < known_count; known_index++) {
+                if (networking_wifi_known_get(known_index, &known_entry) &&
+                    known_entry.preferred) {
+                    preferred = known_entry.ssid;
+                    break;
+                }
+            }
+            networking_appendf("  " SH_LBL "known-list:" SH_RST " %d saved network(s)\n",
+                               known_count);
+            if (preferred != NULL) {
+                networking_appendf("  " SH_LBL "preferred:" SH_RST " %s\n", preferred);
+            }
+        }
     }
 
     if (s_wifi_last_detail[0] != '\0') {
@@ -4118,7 +4185,7 @@ esp_err_t networking_handle_wifi_command(char *command)
         networking_appendf("  @Gwifi lastscan@R               Show the driver's leftover AP list WITHOUT starting a scan\n");
         networking_appendf("  @Gwifi throughput tx@R @T<host>@R [port=N] [mb=N] [udp]  Send bench, Mbit/s\n");
         networking_appendf("  @Gwifi throughput rx@R [port=N] [mb=N] [udp]              Receive bench, Mbit/s\n");
-        networking_appendf("  @Gwifi connect@R                Connect using sdkconfig default credentials\n");
+        networking_appendf("  @Gwifi connect@R                Connect using the sdkconfig default or the preferred known network\n");
         networking_appendf("  @Gwifi connect@R @T<ssid>@R @T<pass>@R  Connect using runtime credentials\n");
         networking_appendf("  @Gwifi connect@R @T<ssid>@R @T<pass>@R [bssid=..] [channel=N] [fast|allchan] [clearfast] [dwell=min:max]\n");
         networking_appendf("  @Gwifi disconnect@R             Disconnect the current station session\n");
@@ -4235,7 +4302,20 @@ esp_err_t networking_handle_wifi_command(char *command)
 
         if (argc == 2) {
             if (!networking_wifi_defaults_available()) {
-                networking_appendf("@Cwifi:@R @ysdkconfig default credentials are not configured@R\n");
+                /* No sdkconfig profile: reconnect to the preferred SD
+                 * known-list entry (set with `wifi save` / `wifi preferred`). */
+                networking_wifi_known_entry_t known;
+
+                if (networking_wifi_known_preferred(&known)) {
+                    if (s_wifi_state == NETWORKING_WIFI_STATE_STARTED) {
+                        (void)networking_wifi_connect_with_credentials(known.ssid, known.password);
+                    } else {
+                        networking_appendf("@Cwifi:@R @Nstarting stack on demand@R\n");
+                        (void)networking_wifi_begin_connect_request(known.ssid, known.password, false, NULL);
+                    }
+                    return ESP_OK;
+                }
+                networking_appendf("@Cwifi:@R @yno sdkconfig default and no known network; use `wifi connect <ssid> <pass>`@R\n");
                 return ESP_ERR_INVALID_STATE;
             }
 

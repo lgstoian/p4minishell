@@ -255,6 +255,14 @@ BOARD_FLASH = {
     "m5stack_tab5": "esp32p4",
 }
 
+# board -> the IDF build directory this repo uses for it. `p4sync flash`
+# defaults to this so a normal `idf.py -B build-tab5 -DP4_BOARD=m5stack_tab5
+# build` is enough before flashing; an explicit build dir still wins.
+BOARD_BUILD_DIR = {
+    "jc1060p470c": "build",
+    "m5stack_tab5": "build-tab5",
+}
+
 
 def log(msg):
     print("[release] " + msg)

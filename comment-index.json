@@ -427,6 +427,8 @@
         "mbedtls",
         "p4heap",
         "pim",
+        "p4crypto",
+        "vault",
         "swgcm",
         "board_bsp",
         "espressif__esp_lvgl_port",
@@ -1048,6 +1050,27 @@
         "test/main/test_httpget.c"
       ]
     },
+    "p4crypto": {
+      "domain": "crypto",
+      "header": "components/p4crypto/include/p4crypto.h",
+      "layer": "leaf",
+      "path": "components/p4crypto",
+      "provides": "PBKDF2-SHA256, AES-256-GCM oneshot, random fill, secure wipe",
+      "requires": [
+        "mbedtls",
+        "swgcm",
+        "esp_hw_support",
+        "freertos"
+      ],
+      "rules": [
+        "ai-context.md#module-layering-rules"
+      ],
+      "status": "stable",
+      "tests": [
+        "test/main/test_p4crypto.c",
+        "test/main/test_crypt.c"
+      ]
+    },
     "p4heap": {
       "domain": "core",
       "header": "components/p4heap/include/p4heap.h",
@@ -1370,6 +1393,28 @@
       "status": "stable",
       "tests": [
         "test/main/test_userial.c"
+      ]
+    },
+    "vault": {
+      "domain": "crypto",
+      "header": "components/vault/vault.h",
+      "layer": "leaf",
+      "path": "components/vault",
+      "provides": "encrypted password vault on SD",
+      "requires": [
+        "p4crypto",
+        "mbedtls",
+        "esp_timer",
+        "freertos",
+        "storage",
+        "shell"
+      ],
+      "rules": [
+        "ai-context.md#module-layering-rules"
+      ],
+      "status": "experimental",
+      "tests": [
+        "test/main/test_vault.c"
       ]
     },
     "video": {

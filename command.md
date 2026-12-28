@@ -2,7 +2,7 @@
 
 Complete reference for all shell commands available in P4MiniShell.
 
-> **Applies to firmware v1.7.6** (ESP-IDF v5.5.6, ESP32-P4 + ESP32-C6). This is
+> **Applies to firmware v1.8.0** (ESP-IDF v5.5.7, ESP32-P4 + ESP32-C6). This is
 > the authoritative command reference; the on-device `help /all` mirrors it.
 > Current verified test baselines live in [`test/README.md`](test/README.md).
 > Hardware-free pre-gates (`tools/host_batch_run.py` for real `.bat` fixtures,
@@ -176,6 +176,7 @@ precision: `@c%-10s@R` and `@M%8.2f@R` behave as expected.
 | `net` (persistent MQTT event service: status/broker/connect/sub/pub/msg/onmsg/outbox) | `components/command/netsvc_commands.c` over `components/networking/netsvc.c` (+ pure `mqtt_codec.c`) |
 | `csv` (grid substrate) | `components/command/csv_commands.c`; pure parser `components/storage/storage_csv.c` |
 | `crypt` (password file encryption) | `components/command/crypt_commands.c` (mbedTLS AES-256-GCM) |
+| `vault` (encrypted credential store) | `components/command/vault_commands.c` + `components/vault/` + `components/p4crypto/` (AES-256-GCM records, PBKDF2-SHA256 KEK, key wrap) |
 | `usb userial` (CDC-ACM serial) | `components/command/userial_commands.c` → byte API in `components/usb/userial.c` |
 | `timer`/`stopwatch` | `components/clock/clock_timer.c` + `clock_commands.c` (dispatched from command.c) |
 | `bind`/`unbind` (F-key bindings; shell hook) | `components/batch/batch.c` + `components/shell/shell.c` key path |
@@ -344,7 +345,7 @@ project's `managed_components/` directories.
 ### Header long-press
 
 Pressing and holding anywhere on the top status bar shows a transient banner
-with the build identity: `P4MiniShell v1.7.6 | built <date> <time> | git
+with the build identity: `P4MiniShell v1.8.0 | built <date> <time> | git
 <hash>`. The same identity is reported by `version`, `about`, and `sysinfo`.
 
 ### header — responsive status bar
@@ -2577,6 +2578,99 @@ crypt unlock notes.enc notes.txt /p:s3cr3t
 
 ERRORLEVEL: 0 ok, 1 password/IO failure, 2 usage.
 
+### vault — encrypted credential store
+
+`vault status|state|create|open|close|lock|list|find <q>|add <name>|edit <name>|get <name> [/show]|totp <name>|copy <name> [field]|rm <name>|passwd|gen [len] [flags]|strength|autolock [secs|on|off]|verify|use <name>|vaults|delete|export <file>|import <file> [/replace]|export-csv <file>|import-csv <file> [/replace]`
+
+Encrypted credential vault on the SD card (`sd:/VAULT/`) implemented in
+`components/vault/` (leaf) + `components/command/vault_commands.c`. A random
+32-byte DEK encrypts each record with AES-256-GCM; the DEK is wrapped under a
+KEK derived from the master password via PBKDF2-HMAC-SHA256 (100 000
+iterations by default) with a per-vault random salt. The header MAC covers the
+index hash (verified on `open`), and each index entry stores the hash of the
+encrypted record (verified on `get`), so a replaced, swapped, deleted or
+rolled-back header/index/record is detected before a secret is released.
+
+- `vault create` prompts for a master password twice (hidden input, minimum 12
+  characters).
+- `vault open` / `vault close` (alias `lock`) keep the DEK in RAM only while
+  open; `security lock` and auto-lock also close it. Five failed opens trigger
+  a RAM-only backoff (1, 2, 4 ... 64 s; reset on success/reboot).
+- `vault state` prints the active vault, existence, open state, record count,
+  auto-lock timeout and remaining lockout.
+- `vault list` prints ids/names only; `vault find <query>` is a
+  case-insensitive name match.
+- `vault add <name>` prompts for username, password (empty = generate), URL,
+  notes, and optional TOTP secret; passwords are never echoed.
+- `vault edit <name>` prompts with each current value in `[...]`; Enter keeps
+  it. Password/TOTP are hidden and an empty answer keeps them.
+- `vault get <name>` masks the password unless `/show` is given.
+- `vault totp <name>` prints the RFC 6238 six-digit code and seconds left from
+  the record's base32 secret.
+- `vault copy <name> [password|username|url]` puts the field on the RAM
+  clipboard (`clip`/`paste`); it is cleared on reboot. This is the supported
+  way to move a secret into another on-device app. Typing a password into a
+  host as a USB HID keyboard is **not** available on these boards: the USB-C
+  port is the USB-Serial-JTAG console and the USB-A port is a USB host, so
+  neither can enumerate as a HID device; a board with a USB OTG device port
+  would be required.
+- `vault gen [len] [/upper] [/lower] [/digits] [/symbols] [/no-ambiguous]`
+  generates a password with `p4crypto_random_bytes()` (`esp_random()`).
+- `vault strength` prompts hidden (or `vault strength <text>`) and scores
+  0 (very weak) .. 4 (very strong).
+- `vault autolock [secs|on|off]` views/changes the runtime timeout (until
+  reboot; default 300 s).
+- `vault verify` recomputes the index hash and every record hash.
+- `vault use <name>` switches to `sd:/VAULT/<name>` (`default`/empty = the
+  root vault); `vault vaults` lists the named vaults.
+- `vault delete` is destructive and YES-gated.
+- `vault export <file>` / `vault import <file> [/replace]` use the encrypted
+  `P4VEXP1` container (passphrase + PBKDF2 + AES-256-GCM, streamed). Duplicate
+  names are skipped unless `/replace`.
+- `vault export-csv <file>` writes a **PLAINTEXT** browser CSV
+  (`name,url,username,password,note`, the Chrome/Edge column order) and
+  requires a YES confirmation; delete the file after importing it elsewhere.
+- `vault import-csv <file> [/replace]` reads Chrome/Edge, Bitwarden
+  (`login_uri`/`login_username`/`login_password`/`login_totp`) and Firefox
+  (`url,username,password,...`) CSVs; Firefox rows use the URL as the name.
+
+CSV parsing and quoting are the ONE shared implementation in
+`components/storage/storage_csv.c`: `csv_split_line`, `csv_quote_field`,
+`csv_read_record`, `csv_next_record` and `csv_write_field`. The `csv` grid,
+`import`/`export`, the spreadsheet app and the vault all use it, so quoted
+fields with commas or newlines behave the same everywhere.
+`csv_format_field()` in `components/command/csv_commands.c` is a thin wrapper
+over `csv_quote_field()`.
+
+The shared crypto primitives live in `components/p4crypto/` (PBKDF2-SHA256,
+AES-256-GCM hardware path with the existing `components/swgcm/` fallback,
+random fill, secure wipe, key wrap/unwrap). The encrypted export is
+`P4VEXP1`; the only plaintext path is the explicit, YES-gated `export-csv`.
+
+```
+vault create
+vault add github
+vault list
+vault get github /show
+vault totp github
+vault export-csv sd:/PASSWORDS.CSV
+vault close
+```
+
+ERRORLEVEL: 0 ok, 1 state/crypto/IO failure, 2 usage.
+
+### hid — shared HID typing
+
+`hid status|select <ble|usb>|type <text>`
+
+The vault's `vault type <name>` and the `hid type <text>` command share one
+typing sink registry in `components/usb/hid_type.c`. The active sink is shown
+by `hid status`; `hid select ble` / `hid select usb` switches it. The BLE sink
+is registered by `networking` and works after `bluetooth hid on` plus a host
+pairing; the USB sink is a documented `ESP_ERR_NOT_SUPPORTED` on these boards.
+ASCII is mapped to a US-layout boot-keyboard report by the pure
+`hid_ascii_to_key()` (unit-tested in `test_hid.c`).
+
 ### Alarm / calendar (`alarm`, `cal`) — SD-persisted events
 
 `alarm` is a small, batch-friendly event store backed by the SD card
@@ -4750,11 +4844,17 @@ ERRORLEVEL: 0 = at least one match, 1 = no match, 2 = usage / error.
 ### csv rows|cols|cell|get|set|eval <file> [row col] [/b] [/v:NAME]
 
 Minimal spreadsheet substrate for batch apps: RFC-4180-subset parsing (comma
-separators, `"quoted"` fields, `""` escapes) over a guarded SD read, plus
-`=EXPR` formula evaluation through the `calc` engine with `R<row>C<col>`
-references and range aggregates. The parser core lives in
+separators, `"quoted"` fields, `""` escapes, quoted newlines) over a guarded
+SD read, plus `=EXPR` formula evaluation through the `calc` engine with
+`R<row>C<col>` references and range aggregates. The parser core lives in
 `components/storage/storage_csv.c`; the verbs are
 `components/command/csv_commands.c`.
+
+The shared API (`csv_quote_field`, `csv_write_field`, `csv_read_record`,
+`csv_next_record`) is used by the `csv` grid, `import`/`export`, the spreadsheet
+app and the vault CSV import/export, so quoted fields with commas or newlines
+behave identically everywhere. `csv set` still refuses multi-line/over-wide
+cells because in-place rewriting of a quoted-newline field is not supported.
 
 - `csv rows <file>` / `csv cols <file>` — the first row's field count.
 - `csv cell|get <file> <row> <col> [/v:NAME]` — one field (1-based row/col).
@@ -4865,13 +4965,13 @@ ERRORLEVEL: 0 = identical, 1 = different, 2 = usage / error.
 
 | Command | Description |
 |---------|-------------|
-| wifi status | Multi-line colour-coded report: state, target SSID, SSID, BSSID, channel, RSSI, PHY mode, IPv4, netmask, gateway, DNS, association uptime |
+| wifi status | Multi-line colour-coded report: state, default sdkconfig profile, SD known-list count and preferred SSID, target SSID, SSID, BSSID, channel, RSSI, PHY mode, IPv4, netmask, gateway, DNS, association uptime |
 | wifi scan | Scan for nearby access points, sorted by RSSI (strongest first), column-aligned, capped at `P4_CONFIG_WIFI_SCAN_LIMIT` |
 | wifi scan /b | Bare scan: one SSID per line, no colour — redirectable, machine-parsable |
 | wifi diag | Run full diagnostic: connection state, IP status, network scan |
 | wifi hwdiag | Dump the C6-side radio state through the existing RPCs: mode, channel, country, power save, protocol, bandwidth, TX power, MAC, scan dwell defaults, raw STA config (password never printed), AP info |
 | wifi lastscan | Print the driver's leftover AP list **without** starting a scan (what the last scan/connect left behind; empty after a failed connect is normal) |
-| wifi connect | Connect using sdkconfig default credentials |
+| wifi connect | Connect using the sdkconfig default, or the preferred SD known network when no default is configured |
 | wifi connect <ssid> <pass> | Connect with runtime credentials (password masked) |
 | wifi connect <ssid> <pass> [bssid=xx:xx:xx:xx:xx:xx] [channel=1-14] [fast\|allchan] [clearfast] [dwell=min:max] | Diagnostic connect variants: pin the AP BSSID/channel, force fast vs all-channel scan, clear the fast-connect cache, override the scan dwell time (ms) |
 | wifi disconnect | Disconnect current station session |
@@ -5580,12 +5680,19 @@ errorlevel. Timeouts are bounded so the worker task is never hung.
 | bluetooth chat join XX:XX:XX:XX:XX:XX | Connect as the GATT client, discover the chat service/characteristics, subscribe to TX notifications and become ready to send |
 | bluetooth chat send <text> | Send one message to the connected peer (server: notify TX; client: write RX). Capped to the negotiated ATT MTU minus 3 bytes |
 | bluetooth chat status | Report server/client role, peer address, MTU, RX/TX handles and message counters |
+| bluetooth hid on | Advertise as a **BLE HID keyboard device** (standard HID service `0x1812`, boot-keyboard report map, keyboard appearance `0x03C1`). Pair from the phone/PC, then `vault type <name>` or `bluetooth hid type <text>` |
+| bluetooth hid off | Stop HID-device advertising and disconnect the host |
+| bluetooth hid status | Show `on`/`off` and whether a HID host is connected |
+| bluetooth hid type <text> | Type text to the connected HID host (US-layout boot-keyboard reports) |
 | bt ... | Alias for bluetooth command family |
 
-> **Architecture (hard rule):** this board is a BLE/USB HID *host* only — it
-> uses keyboards and mice, it never becomes one. The only peripheral role is
-> the P4MiniShell chat GATT service above; there is no peripheral/device HID
-> mode and none is planned.
+> **Architecture:** the board is a BLE/USB HID *host* (it uses external
+> keyboards/mice) **and** a BLE HID *device*: `bluetooth hid on` advertises a
+> standard boot-keyboard so a phone/PC can pair with it and receive typed text.
+> USB HID *device* mode is not wired on these boards — the USB-C port is the
+> USB-Serial/JTAG console and the USB-A port is the OTG host — so the USB sink
+> reports `ESP_ERR_NOT_SUPPORTED`; a board with a USB OTG device port can replace
+> that sink with a TinyUSB keyboard.
 
 ### Bluetooth Lifecycle
 - The hosted controller and NimBLE host initialize once on first use

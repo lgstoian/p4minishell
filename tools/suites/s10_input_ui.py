@@ -31,6 +31,14 @@ OUT_DIR = os.path.join("screenshots", "regression")
 
 TARGET_RE = re.compile(r"^\s*(\d+)\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s+(.*\S)\s*$")
 
+# The inline ghost is hidden when the typed text already fills (and therefore
+# scrolls) the input line - shell_input_line_ghost_refresh() compares the
+# rendered text width with the textarea's content box. "PS /sdcard> co" is
+# 224 px and the content box is the textarea width minus 24 px padding, so a
+# textarea narrower than 248 px suppresses the hint by design. The portrait
+# JC1060P470C layout is 172 px; the Tab5 landscape layout is 292 px.
+GHOST_TEXTAREA_MIN_PX = 248
+
 PAGES = {
     "text_lower": "text_lower",
     "text_upper": "text_upper",
@@ -338,33 +346,50 @@ def run(dev, ctx):
             st = _ui_state(dev)
             return (_between(st, "ghost", "search") or ""), st
 
-        ghost, typed = ghost_now()
-        deadline = time.time() + 3.0
-        while not ghost and time.time() < deadline:
-            time.sleep(0.3)
+        # Measure the input line first: on a narrow layout the firmware hides
+        # the ghost by design, so the check must assert that suppression
+        # instead of the wide-board completion.
+        textarea_w = 0
+        for target in parse_targets(dev.run("ui targets", timeout=20)):
+            if target["name"] == "textarea":
+                textarea_w = target["w"]
+                break
+
+        if textarea_w and textarea_w < GHOST_TEXTAREA_MIN_PX:
+            c.note("ghost suppressed: textarea %dpx < %dpx (by design)"
+                   % (textarea_w, GHOST_TEXTAREA_MIN_PX))
             ghost, typed = ghost_now()
-        if not ghost:
-            # The completion cache can be cold after the editor suite. Clear the
-            # line and retype once (still a real assertion: the hint must appear).
-            # Uses the OSK enter key, not Ctrl+C - Ctrl+C clears the shell line,
-            # not OSK-typed text, which is how the prefix used to get corrupted.
-            clear_and_retype()
+            c.check("ghost hidden when the input line is full", ghost == "",
+                    "ghost=%r state=%s" % (ghost, typed[-200:]))
+        else:
             ghost, typed = ghost_now()
             deadline = time.time() + 3.0
             while not ghost and time.time() < deadline:
                 time.sleep(0.3)
                 ghost, typed = ghost_now()
-        if not ghost:
-            # Still cold: warm the completion cache from the console, then type
-            # the prefix once more (the hint itself remains the assertion).
-            dev.run("help", timeout=20)
-            clear_and_retype()
-            deadline = time.time() + 5.0
-            while not ghost and time.time() < deadline:
-                time.sleep(0.3)
+            if not ghost:
+                # The completion cache can be cold after the editor suite. Clear
+                # the line and retype once (still a real assertion: the hint must
+                # appear). Uses the OSK enter key, not Ctrl+C - Ctrl+C clears the
+                # shell line, not OSK-typed text, which is how the prefix used to
+                # get corrupted.
+                clear_and_retype()
                 ghost, typed = ghost_now()
-        c.check("ghost completion shown", len(ghost) > 0,
-                "ghost=%r state=%s" % (ghost, typed[-200:]))
+                deadline = time.time() + 3.0
+                while not ghost and time.time() < deadline:
+                    time.sleep(0.3)
+                    ghost, typed = ghost_now()
+            if not ghost:
+                # Still cold: warm the completion cache from the console, then
+                # type the prefix once more (the hint itself remains the check).
+                dev.run("help", timeout=20)
+                clear_and_retype()
+                deadline = time.time() + 5.0
+                while not ghost and time.time() < deadline:
+                    time.sleep(0.3)
+                    ghost, typed = ghost_now()
+            c.check("ghost completion shown", len(ghost) > 0,
+                    "ghost=%r state=%s" % (ghost, typed[-200:]))
         # Submit the pending input line (OSK enter) so the shell starts clean.
         dev.run("ui key \uf8a2", timeout=15)
         # Poll the published input line back to the bare prompt instead of a

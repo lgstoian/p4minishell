@@ -16,6 +16,7 @@ in P4MiniShell. Read it, then follow the pointers. It is the companion to
 | See the system shape | [`architecture.md`](architecture.md) |
 | Find a module and what governs it | [`BREADCRUMBS.md`](BREADCRUMBS.md) + `breadcrumbs.json` |
 | Change a command | [`command.md`](command.md) |
+| Use the password manager (vault, TOTP, CSV import/export, backup) | [`vault.md`](vault.md) |
 | Change the batch language | [`batch.md`](batch.md) |
 | Change the DOS visual direction (CP437 grid, box panels, palette, bitmap font, status bars) | [`documentation.md`](documentation.md) §"Rendering" + [`readme.md`](readme.md) "HTML examples and screenshots" |
 | Change emoji, colour, alpha or a TUI/HTML surface | [`documentation.md`](documentation.md) §"Rendering: colour, alpha and emoji" |

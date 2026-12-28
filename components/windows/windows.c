@@ -905,6 +905,11 @@ static bool s_transcript_metrics_dirty = true; /**< Font or wrap width changed: 
 static bool s_transcript_render_busy = false;  /**< Reentrancy guard for the scroll handler. */
 static uint32_t s_transcript_render_first = 0; /**< First row of the materialized window. */
 static uint32_t s_transcript_render_count = 0; /**< Row count of the materialized window. */
+static uint32_t s_transcript_last_scroll_ms = 0; /**< Tick of the last scroll rebuild (0 = never). */
+static bool s_transcript_scroll_pending = false; /**< A scroll rebuild was throttled; timer runs it. */
+static uint32_t s_transcript_scroll_event_ms = 0; /**< Tick of the last SCROLL event (0 = never). */
+static bool s_transcript_scroll_plain = false; /**< Fling fast path: window drawn as one plain span. */
+static bool s_transcript_scroll_color_pending = false; /**< Restore colour after the scroll idle. */
 
 /**
  * Ensure the PSRAM staging buffer exists. Called from the staging paths and
@@ -1398,6 +1403,26 @@ static uint32_t windows_transcript_start_row(int32_t px)
 }
 
 /**
+ * Render the assembled window stream as one unstyled span. The caller must
+ * have cleared the span group. Used both by the span-budget fallback and by
+ * the plain-during-scroll fast path (one span per row is far cheaper than a
+ * span per colour run on a fling).
+ */
+static void windows_transcript_plain_span(lv_obj_t *spans)
+{
+    ansi_state_t plain_state;
+
+    (void)ansi_strip_to_plain(s_transcript_work,
+                              P4_CONFIG_TRANSCRIPT_WORK_BYTES,
+                              s_transcript_work);
+    memset(&plain_state, 0, sizeof(plain_state));
+    plain_state.fg_index = -1;
+    plain_state.bg_index = -1;
+    plain_state.fg_color = ansi_get_default_fg();
+    windows_span_segment(s_transcript_work, &plain_state, spans);
+}
+
+/**
  * Materialize the rows overlapping the current viewport as spans.
  *
  * The rows [first, last) are assembled from the staged buffer (with per-row
@@ -1513,36 +1538,33 @@ static void windows_transcript_render_window(bool pin_bottom, bool force)
     }
     windows_stage_unlock();
 
-    /* Rebuild the window spans from the assembled stream. */
+    /* Rebuild the window spans from the assembled stream. While the user is
+     * scrolling, one plain span per row is enough and much cheaper than a span
+     * per colour run; the apply timer restores full colour once the scroll has
+     * been idle for P4_CONFIG_TRANSCRIPT_SCROLL_COLOR_MS. */
     s_transcript_render_busy = true;
     windows_transcript_clear_spans(spans);
-    ansi_process_text(s_transcript_work, windows_render_segment, spans);
+    if (s_transcript_scroll_plain) {
+        windows_transcript_plain_span(spans);
+    } else {
+        ansi_process_text(s_transcript_work, windows_render_segment, spans);
 
-    /* Hard bound on the per-window span count (internal-heap reclamation; the
-     * per-window cap is far below the old whole-scrollback consumption).
-     *
-     * Never drop individual spans out of the middle of the window: the spans
-     * are positioned as one block at prefix[first] with the full window
-     * height, so deleting the oldest spans erases whole rows and leaves the
-     * remaining tail floating at the top (v1.7.3 DIR symptom: a long coloured
-     * listing showed 8 lines and a black screen). If a dense window (for
-     * example `dir` rows with four colour runs each) exceeds the span budget,
-     * rebuild the SAME rows as one unstyled span: every row stays visible and
-     * the internal-heap cap still holds. */
-    span_count = lv_spangroup_get_span_count(spans);
-    if (span_count > P4_CONFIG_TRANSCRIPT_MAX_SPANS) {
-        windows_transcript_clear_spans(spans);
-        (void)ansi_strip_to_plain(s_transcript_work,
-                                  P4_CONFIG_TRANSCRIPT_WORK_BYTES,
-                                  s_transcript_work);
-        {
-            ansi_state_t plain_state;
-
-            memset(&plain_state, 0, sizeof(plain_state));
-            plain_state.fg_index = -1;
-            plain_state.bg_index = -1;
-            plain_state.fg_color = ansi_get_default_fg();
-            windows_span_segment(s_transcript_work, &plain_state, spans);
+        /* Hard bound on the per-window span count (internal-heap reclamation;
+         * the per-window cap is far below the old whole-scrollback
+         * consumption).
+         *
+         * Never drop individual spans out of the middle of the window: the
+         * spans are positioned as one block at prefix[first] with the full
+         * window height, so deleting the oldest spans erases whole rows and
+         * leaves the remaining tail floating at the top (v1.7.3 DIR symptom: a
+         * long coloured listing showed 8 lines and a black screen). If a dense
+         * window (for example `dir` rows with four colour runs each) exceeds
+         * the span budget, rebuild the SAME rows as one unstyled span: every
+         * row stays visible and the internal-heap cap still holds. */
+        span_count = lv_spangroup_get_span_count(spans);
+        if (span_count > P4_CONFIG_TRANSCRIPT_MAX_SPANS) {
+            windows_transcript_clear_spans(spans);
+            windows_transcript_plain_span(spans);
         }
     }
 
@@ -1551,6 +1573,8 @@ static void windows_transcript_render_window(bool pin_bottom, bool force)
     s_transcript_render_first = first;
     s_transcript_render_count = last - first;
     s_transcript_render_busy = false;
+    s_transcript_last_scroll_ms = lv_tick_get();
+    s_transcript_scroll_pending = false;
 
     if (pin_bottom) {
         /* LV_COORD_MAX clamps to the container's true scrollable maximum
@@ -2018,10 +2042,27 @@ static void windows_transcript_selection_event_cb(lv_event_t *event)
  *  shift the materialized row window as the visible range moves out of it. */
 static void windows_transcript_scroll_event_cb(lv_event_t *event)
 {    (void)event;
+    uint32_t now;
+
     if (s_transcript_render_busy || s_windows.shell_spans_hidden ||
         s_windows.editor_mode || s_windows.app_surface_active ||
         s_windows.tui_mode || s_windows.transcript == NULL ||
         s_transcript_row_count == 0) {
+        return;
+    }
+    /* Rebuilding the span window clears and re-parses every materialized row
+     * and re-lays the group out. LVGL delivers a SCROLL event per pointer
+     * step, so a fling used to pay that cost many times per frame. Throttle
+     * to one rebuild per P4_CONFIG_TRANSCRIPT_SCROLL_REBUILD_MS; the apply
+     * timer runs the trailing rebuild so the window still catches up. */
+    now = lv_tick_get();
+    s_transcript_scroll_event_ms = now;
+    s_transcript_scroll_plain = true;
+    s_transcript_scroll_color_pending = true;
+    if (s_transcript_last_scroll_ms != 0 &&
+        lv_tick_elaps(s_transcript_last_scroll_ms) <
+            (uint32_t)P4_CONFIG_TRANSCRIPT_SCROLL_REBUILD_MS) {
+        s_transcript_scroll_pending = true;
         return;
     }
     windows_transcript_render_window(false, false);
@@ -2191,6 +2232,25 @@ static void windows_transcript_apply_timer_cb(lv_timer_t *timer)
 {
     (void)timer;
     if (!s_transcript_apply_pending) {
+        /* No new text, but a throttled scroll rebuild may still be owed.
+         * Run it here so a fling that stops mid-throttle still settles on
+         * the correct span window. */
+        if (s_transcript_scroll_pending) {
+            s_transcript_scroll_pending = false;
+            windows_transcript_render_window(false, false);
+        }
+        /* The fling is over: restore the full-colour spans so the resting
+         * transcript matches the UART mirror. */
+        if (s_transcript_scroll_color_pending &&
+            s_transcript_scroll_event_ms != 0 &&
+            !s_windows.shell_spans_hidden && !s_windows.editor_mode &&
+            !s_windows.app_surface_active && !s_windows.tui_mode &&
+            lv_tick_elaps(s_transcript_scroll_event_ms) >=
+                (uint32_t)P4_CONFIG_TRANSCRIPT_SCROLL_COLOR_MS) {
+            s_transcript_scroll_color_pending = false;
+            s_transcript_scroll_plain = false;
+            windows_transcript_render_window(false, true);
+        }
         return;
     }
     /* While a gfx canvas owns the screen the transcript is hidden, so

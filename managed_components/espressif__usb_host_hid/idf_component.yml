@@ -11,10 +11,12 @@ files:
   exclude:
   - test_app
   - host_test
+  include:
+  - idf_component.yml
 issues: https://github.com/espressif/esp-usb/issues
 repository: git://github.com/espressif/esp-usb.git
 repository_info:
-  commit_sha: e3c35b840b9fc9969b981011c9ff782c01168433
+  commit_sha: 6a0c2f11f0509d7fda8647d138ce6b96fcc0a691
   path: host/class/hid/usb_host_hid
 targets:
 - esp32s2
@@ -24,4 +26,4 @@ targets:
 - esp32s31
 - linux
 url: https://github.com/espressif/esp-usb/tree/master/host/class/hid/usb_host_hid
-version: 1.2.1
+version: 1.3.0

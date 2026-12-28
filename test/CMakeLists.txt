@@ -73,6 +73,8 @@ set(EXTRA_COMPONENT_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/../components/zip
     ${CMAKE_CURRENT_SOURCE_DIR}/../components/power_monitor
     ${CMAKE_CURRENT_SOURCE_DIR}/../components/p4heap
+    ${CMAKE_CURRENT_SOURCE_DIR}/../components/p4crypto
+    ${CMAKE_CURRENT_SOURCE_DIR}/../components/vault
     ${CMAKE_CURRENT_SOURCE_DIR}/../components/pim
     ${CMAKE_CURRENT_SOURCE_DIR}/../components/swgcm
     ${CMAKE_CURRENT_SOURCE_DIR}/../components/led
@@ -128,6 +130,13 @@ ${CMAKE_CURRENT_SOURCE_DIR}/../components/camera
 # Let the active board profile add its backing BSP component dir(s); the same
 # hook the firmware project includes, so the two projects never disagree.
 include(${CMAKE_CURRENT_SOURCE_DIR}/../boards/${P4_BOARD}/board_bsp/extra_dirs.cmake)
+
+# The on-board test image links every component and sits at the internal-SRAM
+# ceiling: test_html.c keeps seven css_ruleset_t fixtures and at 96 rules each
+# they are ~44 KB apiece (~308 KB in sram_high), which made ld discard newlib's
+# .sbss sections. 64 rules is still far above any test stylesheet and is the cap
+# the engine used before it was raised to 96 for the browser.
+idf_build_set_property(COMPILE_DEFINITIONS "CSS_MAX_RULES=64" APPEND)
 
 project(p4minishell_tests)
 

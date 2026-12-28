@@ -90,6 +90,15 @@ int networking_wifi_known_count(void);
 bool networking_wifi_known_get(int index, networking_wifi_known_entry_t *out);
 
 /**
+ * Copy the best saved network: the entry marked preferred, else the first
+ * entry. Loads the SD known-list when the cache is still empty, so a plain
+ * `wifi connect` after boot works without a prior `wifi known`.
+ *
+ * @return true and @p out filled when a network is stored.
+ */
+bool networking_wifi_known_preferred(networking_wifi_known_entry_t *out);
+
+/**
  * Update or insert an entry (deduplicated by SSID, case-insensitive).
  *
  * @param ssid           Network SSID (must not be NULL/empty).

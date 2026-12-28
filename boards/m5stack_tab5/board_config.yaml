@@ -6,7 +6,7 @@
 #
 # Board baseline: M5Stack Tab5 (ESP32-P4NRW32 + ESP32-C6-MINI-1U)
 # Target MCU: ESP32-P4
-# ESP-IDF: v5.5.6
+# ESP-IDF: v5.5.7
 #
 # Backed by the official espressif/m5stack_tab5 BSP, vendored in-tree under
 # board_bsp/m5stack_tab5 (trimmed to display/touch/audio/storage/IO-expander).

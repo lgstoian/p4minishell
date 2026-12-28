@@ -11,10 +11,12 @@ files:
   exclude:
   - test_app
   - host_test
+  include:
+  - idf_component.yml
 issues: https://github.com/espressif/esp-usb/issues
 repository: git://github.com/espressif/esp-usb.git
 repository_info:
-  commit_sha: eb0f02163be96dfc753cf43d1207329e44f1ca60
+  commit_sha: a3f09cbb6e789a9628b0f2cdac2e7a662db9dd98
   path: host/class/cdc/usb_host_cdc_acm
 tags:
 - usb
@@ -28,4 +30,4 @@ targets:
 - esp32s31
 - linux
 url: https://github.com/espressif/esp-usb/tree/master/host/class/cdc/usb_host_cdc_acm
-version: 2.4.1
+version: 2.5.0

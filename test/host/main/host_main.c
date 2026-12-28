@@ -507,6 +507,15 @@ extern void test_debug_severity_labels(void);
 extern void test_debug_trace_switch(void);
 extern void test_debug_hex_parsers(void);
 
+/* --- test_shell_key_fifo.c ----------------------------------- */
+extern void test_shell_key_fifo_empty(void);
+extern void test_shell_key_fifo_order(void);
+extern void test_shell_key_fifo_modifiers(void);
+extern void test_shell_key_fifo_wrap(void);
+extern void test_shell_key_fifo_full(void);
+extern void test_shell_key_fifo_reset(void);
+extern void test_shell_key_fifo_null(void);
+
 void app_main(void)
 {
     int failures;
@@ -986,6 +995,15 @@ void app_main(void)
     RUN_TEST(test_debug_severity_labels);
     RUN_TEST(test_debug_trace_switch);
     RUN_TEST(test_debug_hex_parsers);
+
+    /* test_shell_key_fifo.c */
+    RUN_TEST(test_shell_key_fifo_empty);
+    RUN_TEST(test_shell_key_fifo_order);
+    RUN_TEST(test_shell_key_fifo_modifiers);
+    RUN_TEST(test_shell_key_fifo_wrap);
+    RUN_TEST(test_shell_key_fifo_full);
+    RUN_TEST(test_shell_key_fifo_reset);
+    RUN_TEST(test_shell_key_fifo_null);
 
     failures = UNITY_END();
 

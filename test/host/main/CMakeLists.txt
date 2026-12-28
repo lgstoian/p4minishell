@@ -22,6 +22,7 @@ set(HOST_PROD_SRCS
     "${HOST_COMPONENTS}/shell/shell_log.c"
     "${HOST_COMPONENTS}/shell/shell_debug.c"
     "${HOST_COMPONENTS}/shell/shell_transcript.c"
+    "${HOST_COMPONENTS}/shell/shell_key_fifo.c"
     "${HOST_COMPONENTS}/storage/storage_path.c"
     "${HOST_COMPONENTS}/batch/batch_env.c"
     "${HOST_COMPONENTS}/batch/batch_forf.c"
@@ -126,6 +127,7 @@ set(HOST_TEST_SRCS
     "${HOST_TEST_DIR}/test_js_canvas.c"
     "${HOST_TEST_DIR}/test_browser_cache.c"
     "${HOST_TEST_DIR}/test_shell_debug_proto.c"
+    "${HOST_TEST_DIR}/test_shell_key_fifo.c"
     ${HOST_PROD_SRCS}
 )
 

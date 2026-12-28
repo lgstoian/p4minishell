@@ -3069,8 +3069,17 @@ void shell_command_choice(int argc, char **argv)
 
     /* Arm the key wait BEFORE the prompt is rendered so a key typed as soon
      * as the prompt appears answers the wait instead of being dispatched as a
-     * command (the prompt text reaches the console reader asynchronously). */
-    shell_key_wait_begin();
+     * command (the prompt text reaches the console reader asynchronously).
+     * A zero-timeout choice is a per-frame game poll: use the persistent poll
+     * wait so keys arriving between frames are not dropped. */
+    {
+        bool poll_mode = (timeout_ms == 0 && shell_is_batch_active());
+        if (poll_mode) {
+            shell_key_wait_begin_poll();
+        } else {
+            shell_key_wait_begin();
+        }
+    }
 
     /* Render the prompt in DOS form: "text [Y,N]?" */
     if (message[0] != '\0') {
@@ -3104,7 +3113,15 @@ void shell_command_choice(int argc, char **argv)
 
         /* An unmatched key is ignored, exactly like DOS CHOICE. */
     }
-    shell_key_wait_end();
+    if (timeout_ms == 0 && shell_is_batch_active()) {
+        /* Keep the polling wait alive for the next frame, even after a key was
+         * chosen: the game loop calls choice once per frame and keys pressed in
+         * the gap must still be queued. The idle poll tick releases it once
+         * the batch app stops calling choice. */
+        shell_key_wait_poll_keepalive();
+    } else {
+        shell_key_wait_end();
+    }
 
     if (chosen < 0) {
         /* Timed out: fall back to the /T key when one was given, else the

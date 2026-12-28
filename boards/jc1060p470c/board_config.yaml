@@ -7,7 +7,7 @@
 # Board baseline: ESP32-P4-Function-EV-Board
 # Requested name: JC1060P470C
 # Target MCU: ESP32-P4
-# ESP-IDF: v5.5.6
+# ESP-IDF: v5.5.7
 #
 # Sources verified against:
 #   - managed_components/espressif__esp32_p4_function_ev_board/

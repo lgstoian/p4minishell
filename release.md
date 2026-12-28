@@ -17,14 +17,26 @@ in their owning docs and are linked, not repeated:
 | P4Sync host CLI/bridge + Windows GUI | [`tools/p4sync/README.md`](tools/p4sync/README.md), [`apps/p4sync_gui/README.md`](apps/p4sync_gui/README.md) |
 | Open defects | [`bugs.md`](bugs.md) |
 
-Current target version: **v1.7.6** (`P4_CONFIG_VERSION_*` in
-`p4minishell_config.h`). Hardware verification is complete on both boards:
-unit 866/0/2, three consecutive clean full sweeps (F27 closed 2026-12-13),
-dogfood and boot soaks, screenshot determinism rebaselined + two passes,
-cold power-on fixed (V33), all v1.7.2 bugs closed, and the v1.7.3 diagnostics
-layer (`tools/p4diag/` full profile + `apps` sweep + `s31`–`s34`) verified on
-both boards on final stamped firmware (2026-12-15). The v1.7.3 release cut is
-signed off below.
+Current target version: **v1.8.0** (`P4_CONFIG_VERSION_*` in
+`p4minishell_config.h`), built on **ESP-IDF v5.5.7** and **LVGL 9.6.1**. The
+v1.8.0 cut adds the encrypted vault, the watchdog-safe PBKDF2 path, the
+Tab5 ANSI/scroll fixes, the BLE HID keyboard (`vault type`) and `p4sync flash`.
+Board verification: on-board Unity **888/0/2 on both COM3 (`jc1060p470c`) and
+COM6 (`m5stack_tab5`)** (including `test_p4crypto.c`, `test_vault.c`,
+`test_hid.c` and `test_shell_key_fifo.c`), the vault smoke on both boards, the
+BLE HID device-to-host typing path (COM3 -> COM6), `p4sync flash` on both
+boards, and the `v16_features` / `website` / `p4sync` suites on both boards. With the
+lab Wi-Fi connected (`ZTE_T3000_8DE7`), `wikipedia` is **21/21 on both boards
+including the live HTTPS render**, and `s11_connectivity` is **23/23**.
+`s14_apps` is **185/185 on COM6**, and `s10_input_ui` is
+**95/95 on both boards** (the narrow JC input line now asserts the intended
+ghost suppression instead of the Tab5 completion). The visual proof gates
+(`make_web_screenshots --check`, `visual_proof_gate --check/--self-test`,
+`gallery_audit`, `check_assets`) are green, as are `green_guard` 888/0/0,
+`config_yaml_gate`, `idf_version_gate`, `host_gen_runner` 402 and
+`p4sync_gate` 66/66 + 80/80 + 25/25. The remaining steps are the release
+artifacts and a final stamped-firmware reflash before sign-off; the v1.7.6
+release history is below.
 
 ---
 

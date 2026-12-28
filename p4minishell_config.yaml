@@ -12,9 +12,9 @@
 # boards/<name>/board_config.yaml remains the hardware-pin source of truth.
 # sdkconfig remains the ESP-IDF build-configuration source of truth.
 #
-# Version: 1.7.6
-# Last updated: 2026-11-28 (v1.7.0: IDF 5.5.6, browser and graphics expansion)
-config_version: "1.7.6"
+# Version: 1.8.0
+# Last updated: 2026-11-28 (v1.7.0: IDF 5.5.7, browser and graphics expansion)
+config_version: "1.8.0"
 
 # ---- Shell Identity ----
 shell_identity:
@@ -34,7 +34,7 @@ shell_identity:
     type: string
     description: "Copyright/license notice surfaced by the `about` command and its license section"
   boot_message:
-    value: "P4MiniShell v1.7.6 ready | <BOARD_CFG_NAME> | type help"
+    value: "P4MiniShell v1.8.0 ready | <BOARD_CFG_NAME> | type help"
     type: string
     description: "Startup banner shown in transcript (assembled from P4_CONFIG_VERSION_STRING and the active board profile's BOARD_CFG_NAME in the C header)"
   shell_prompt:
@@ -77,7 +77,7 @@ buffers:
       survive).
     range: "1024..65536"
   transcript_max_spans:
-    value: 64
+    value: 128
     type: int
     description: >-
       Maximum coloured spans the transcript span group retains at once.
@@ -89,10 +89,12 @@ buffers:
       per-row heights are measured incrementally, and only the rows overlapping
       the viewport become LVGL spans. A dense window that fragments into more
       spans than the cap falls back to one plain span for the same rows, so
-      no text is dropped while the internal-heap budget still holds.
+      no text is dropped while the internal-heap budget still holds. v1.8.0
+      raised 64 -> 128 so dense coloured listings (help, dir) keep their
+      colours on the initial screen instead of falling back to one plain span.
     range: "64..4096"
   transcript_window_rows:
-    value: 40
+    value: 32
     type: int
     description: >-
       Maximum transcript rows materialized as LVGL spans at once (128 -> 48 ->
@@ -1283,7 +1285,7 @@ http_client:
     type: bool
     description: "Follow HTTP redirects (1) or treat a 3xx status as an error (0)"
   user_agent:
-    value: "P4MiniShell/v1.7.6 httpget"
+    value: "P4MiniShell/v1.8.0 httpget"
     type: string
     description: "User-Agent string sent by httpget; the C header assembles it from P4_CONFIG_VERSION_STRING so it tracks the firmware version"
   print_body_bytes:
@@ -3632,6 +3634,90 @@ crypt:
     type: size_t
     description: "Minimum contiguous DMA-capable bytes before crypt tries the esp-aes hardware path (else the software AES fallback runs)"
     range: "1024..16384"
+
+vault:
+  dir:
+    value: "sd:/VAULT"
+    type: string
+    description: "Vault directory on SD card"
+  header_file:
+    value: "HEADER.BIN"
+    type: string
+    description: "Vault header file name"
+  index_file:
+    value: "INDEX.BIN"
+    type: string
+    description: "Vault index file name"
+  name_bytes:
+    value: 32
+    type: int
+    description: "Maximum vault record name length including terminator"
+    range: "8..64"
+  user_bytes:
+    value: 64
+    type: int
+    description: "Maximum vault username length including terminator"
+    range: "16..128"
+  pass_bytes:
+    value: 128
+    type: int
+    description: "Maximum vault password length including terminator"
+    range: "16..256"
+  url_bytes:
+    value: 128
+    type: int
+    description: "Maximum vault URL length including terminator"
+    range: "16..256"
+  notes_bytes:
+    value: 256
+    type: int
+    description: "Maximum vault notes length including terminator"
+    range: "32..512"
+  totp_bytes:
+    value: 64
+    type: int
+    description: "Maximum vault TOTP secret length including terminator"
+    range: "16..128"
+  max_records:
+    value: 128
+    type: int
+    description: "Maximum number of vault records"
+    range: "8..1024"
+  pbkdf2_iters:
+    value: 100000
+    type: int
+    description: "PBKDF2-HMAC-SHA256 iterations for vault KEK derivation"
+    range: "10000..500000"
+  salt_bytes:
+    value: 16
+    type: int
+    description: "Salt bytes for vault KEK derivation"
+    range: "16..32"
+  autolock_secs:
+    value: 300
+    type: int
+    description: "Vault auto-lock timeout in seconds (0 disables)"
+    range: "0..3600"
+  pass_min_bytes:
+    value: 12
+    type: int
+    description: "Minimum master password length for vault"
+    range: "8..64"
+  master_max_bytes:
+    value: 128
+    type: int
+    description: "Maximum master password length for vault"
+    range: "32..256"
+  gen_default_len:
+    value: 20
+    type: int
+    description: "Default generated password length"
+    range: "8..64"
+  gen_max_len:
+    value: 64
+    type: int
+    description: "Maximum generated password length"
+    range: "16..128"
 
 # =============================================================================
 # BUILD-AFFECTING KCONFIG OPTIONS

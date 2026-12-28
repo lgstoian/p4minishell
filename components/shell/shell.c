@@ -25,6 +25,7 @@
 #include "shell.h"
 #include "shell_core_internal.h"
 #include "shell_debug.h"
+#include "shell_key_fifo.h"
 #include "shell_transcript_internal.h"
 #include "locale.h"
 #include "strutil.h"
@@ -59,6 +60,7 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "freertos/timers.h"
 #include <time.h>
 #include <driver/gpio.h>
 #include <driver/usb_serial_jtag.h>
@@ -293,6 +295,25 @@ static SemaphoreHandle_t s_shell_command_lock;
 /* Interactive keypress wait: queue fed by every input source */
 static QueueHandle_t s_key_queue;
 static volatile bool s_key_wait_active;
+/* Polling key waits (`choice /T:key,0`) stay active across batch frames so a
+ * key pressed between polls is not routed to the shell input line or dropped
+ * by the next begin(). The poll cancels itself after this idle window. */
+#define SHELL_KEY_POLL_TIMEOUT_TICKS pdMS_TO_TICKS(250)
+static volatile bool s_key_wait_poll;
+static volatile uint32_t s_key_wait_poll_last_tick;
+static TimerHandle_t s_key_poll_timer;
+
+/* The poll must expire on time, not on the next key: the only other caller of
+ * shell_key_wait_poll_tick() is the input path, so a batch app that stops
+ * polling with no further key (GFXTOOL's bounce leg, then `list`) left the
+ * wait active forever and the next modal never received a key. A 100 ms
+ * FreeRTOS timer releases it 250 ms after the last keepalive; the game loop
+ * calls choice every ~23 ms, so a live poll is never cut short. */
+static void shell_key_poll_timer_cb(TimerHandle_t timer)
+{
+    (void)timer;
+    shell_key_wait_poll_tick();
+}
 
 /* One raw input path: bounded rings + the single TUI-installed sink. */
 #define SHELL_RAW_EVENT_RING 16u
@@ -2591,12 +2612,48 @@ void shell_key_wait_begin(void)
     /* Discard anything typed before the prompt appeared so a stale keystroke
      * cannot satisfy this wait immediately. */
     xQueueReset(s_key_queue);
+    s_key_wait_poll = false;
     s_key_wait_active = true;
+}
+
+void shell_key_wait_begin_poll(void)
+{
+    if (s_key_queue == NULL) {
+        return;
+    }
+    if (!s_key_wait_poll) {
+        xQueueReset(s_key_queue);
+    }
+    s_key_wait_poll = true;
+    s_key_wait_poll_last_tick = (uint32_t)xTaskGetTickCount();
+    s_key_wait_active = true;
+}
+
+void shell_key_wait_poll_keepalive(void)
+{
+    if (s_key_wait_poll) {
+        s_key_wait_poll_last_tick = (uint32_t)xTaskGetTickCount();
+    }
+}
+
+void shell_key_wait_poll_tick(void)
+{
+    if (!s_key_wait_poll) {
+        return;
+    }
+    if ((uint32_t)xTaskGetTickCount() - s_key_wait_poll_last_tick > SHELL_KEY_POLL_TIMEOUT_TICKS) {
+        s_key_wait_poll = false;
+        s_key_wait_active = false;
+        if (s_key_queue != NULL) {
+            xQueueReset(s_key_queue);
+        }
+    }
 }
 
 void shell_key_wait_end(void)
 {
     s_key_wait_active = false;
+    s_key_wait_poll = false;
 
     if (s_key_queue != NULL) {
         xQueueReset(s_key_queue);
@@ -2605,6 +2662,7 @@ void shell_key_wait_end(void)
 
 bool shell_key_wait_is_active(void)
 {
+    shell_key_wait_poll_tick();
     return s_key_wait_active;
 }
 
@@ -2749,6 +2807,8 @@ bool shell_wait_for_key_utf8(uint32_t timeout_ms, char *buf, size_t buf_size)
         buf[0] = '\0';
     }
 
+    shell_key_wait_poll_tick();
+
     /* Background workers never steal console keys: they take the headless
      * path immediately (pause/choice/more fall back to defaults/delays). */
     if (shell_is_background_task()) {
@@ -2788,6 +2848,8 @@ bool shell_wait_for_key(uint32_t timeout_ms, char *key_out)
     if (key_out != NULL) {
         *key_out = '\0';
     }
+
+    shell_key_wait_poll_tick();
 
     /* Background workers never steal console keys (see utf8 variant). */
     if (shell_is_background_task()) {
@@ -2925,8 +2987,16 @@ bool shell_key_input_available(void)
     /* The UART console is the always-on key source once started. A USB
      * keyboard is the other one; ask the USB module directly so an
      * on-screen-only session still falls back to the timed path. */
-    return s_uart_console_running ||
-           (shell_core_command_ops.usb_is_keyboard_attached != NULL && shell_core_command_ops.usb_is_keyboard_attached());
+    if (s_uart_console_running) {
+        return true;
+    }
+    if (shell_core_command_ops.usb_is_keyboard_attached != NULL &&
+        shell_core_command_ops.usb_is_keyboard_attached()) {
+        return true;
+    }
+    /* Tab5 keyboard / Bluetooth HID are physical key sources too. */
+    return shell_core_command_ops.physical_keyboard_present != NULL &&
+           shell_core_command_ops.physical_keyboard_present();
 }
 
 void shell_set_batch_active(bool active)
@@ -3981,11 +4051,33 @@ void shell_get_cwd_for_prompt(char *buf, size_t buf_size)
  * safely manipulate the input line textarea from the LVGL task.
  */
 
-/* Per-task context for async USB keyboard injection */
+/* FIFO of key events waiting for the LVGL task.
+ *
+ * `lv_async_call()` must NOT be used once per key: in LVGL 9 every async call
+ * is a period-0 timer and `lv_timer_create()` inserts timers at the head of the
+ * list, so a burst of async calls runs in *reverse* order. `hid type` sends a
+ * key every 6 ms, which is faster than the LVGL handler drains, so a whole
+ * burst arrives queued and `vault type` would type a scrambled password
+ * ("abcdefghij" came out "abcedfihg"). One async call now drains a FIFO.
+ *
+ * The control block is heap-allocated on first use, not static: the on-board
+ * test image links every component and has no low-SRAM headroom left, and the
+ * static array plus its lock/flag made ld discard newlib's .sbss sections. The
+ * previous per-key `calloc()` path also used the heap, so this does not add a
+ * runtime allocation failure mode that did not exist before. A single pointer
+ * stays in BSS; the serialisation uses the scheduler critical section, which
+ * needs no static spinlock. */
 typedef struct {
-    uint8_t key_code;
-    uint8_t modifiers;
-} usb_key_inject_ctx_t;
+    portMUX_TYPE lock;
+    bool drain_scheduled;
+    shell_key_fifo_t queue;
+} shell_usb_key_ctrl_t;
+
+/* Allocated once in shell_init() (single-threaded): the on-board test image
+ * links every component and has no low-SRAM headroom, so the block and its
+ * lock must not be static. A NULL block means "typing unavailable", which is
+ * the same outcome as the old per-key calloc() failure. */
+static shell_usb_key_ctrl_t *s_usb_key_ctrl;
 
 /* Tab-completion cycle state: remembers the whole input line being completed
  * and how many times Tab was pressed, so repeated Tab cycles the matches. */
@@ -4460,13 +4552,11 @@ static void shell_input_cursor_word(lv_obj_t *input_line, int dir)
     lv_textarea_set_cursor_pos(input_line, (int32_t)target);
 }
 
-static void shell_usb_keyboard_inject_cb(void *user_data)
+/** Inject one key event into the shell input line. Runs on the LVGL task and
+ *  owns no storage: the caller passes a stack copy taken from the FIFO. */
+static void shell_usb_keyboard_inject_one(const shell_key_event_t *ctx)
 {
-    usb_key_inject_ctx_t *ctx = (usb_key_inject_ctx_t *)user_data;
     lv_obj_t *input_line;
-    if (ctx == NULL) {
-        return;
-    }
 
     /* While a native modal surface is open, every USB key goes to it. */
     if (shell_core_command_ops.modal_is_active != NULL && shell_core_command_ops.modal_is_active()) {
@@ -4482,7 +4572,6 @@ static void shell_usb_keyboard_inject_cb(void *user_data)
                                                     bound, SHELL_COMMAND_BYTES)) {
                     shell_core_command_ops.execute_command_async(bound);
                     free(bound);
-                    free(ctx);
                     return;
                 }
                 free(bound);
@@ -4498,13 +4587,11 @@ static void shell_usb_keyboard_inject_cb(void *user_data)
         if (shell_core_command_ops.modal_handle_usb_key != NULL) {
             shell_core_command_ops.modal_handle_usb_key(ctx->key_code, ctx->modifiers, ch);
         }
-        free(ctx);
         return;
     }
 
     input_line = windows_get_input_line();
     if (input_line == NULL) {
-        free(ctx);
         return;
     }
 
@@ -4523,7 +4610,6 @@ static void shell_usb_keyboard_inject_cb(void *user_data)
             } else {
                 lv_textarea_set_text(input_line, "");
             }
-            free(ctx);
             return;
         }
     }
@@ -4536,7 +4622,6 @@ static void shell_usb_keyboard_inject_cb(void *user_data)
             (void)shell_core_command_ops.usb_key_to_ascii(ctx->key_code, ctx->modifiers, &search_ch);
         }
         if (shell_history_search_handle_key(ctx->key_code, ctx->modifiers, search_ch)) {
-            free(ctx);
             return;
         }
     }
@@ -4554,7 +4639,6 @@ static void shell_usb_keyboard_inject_cb(void *user_data)
                                                 bound, SHELL_COMMAND_BYTES)) {
                 shell_core_command_ops.execute_command_async(bound);
                 free(bound);
-                free(ctx);
                 return;
             }
             free(bound);
@@ -4642,7 +4726,6 @@ static void shell_usb_keyboard_inject_cb(void *user_data)
                                                            P4_CONFIG_COMMAND_BYTES)) {
                             shell_core_command_ops.execute_command_async(bound);
                             free(bound);
-                            free(ctx);
                             return;
                         }
                         free(bound);
@@ -4654,7 +4737,34 @@ static void shell_usb_keyboard_inject_cb(void *user_data)
     }
 
     shell_input_line_ghost_refresh();
-    free(ctx);
+}
+
+/* Drain the key FIFO on the LVGL task, oldest first. One async call serves a
+ * whole burst, so ordering does not depend on LVGL's head-inserted timers. */
+static void shell_usb_keyboard_drain_cb(void *user_data)
+{
+    (void)user_data;
+
+    for (;;) {
+        shell_key_event_t event;
+        bool have_event = false;
+        shell_usb_key_ctrl_t *ctrl;
+
+        ctrl = s_usb_key_ctrl;
+        if (ctrl != NULL) {
+            portENTER_CRITICAL(&ctrl->lock);
+            have_event = shell_key_fifo_pop(&ctrl->queue, &event);
+            if (!have_event) {
+                ctrl->drain_scheduled = false;
+            }
+            portEXIT_CRITICAL(&ctrl->lock);
+        }
+
+        if (!have_event) {
+            break;
+        }
+        shell_usb_keyboard_inject_one(&event);
+    }
 }
 
 void shell_usb_keyboard_input(uint8_t key_code, uint8_t modifiers, bool pressed)
@@ -4669,6 +4779,7 @@ void shell_usb_keyboard_input(uint8_t key_code, uint8_t modifiers, bool pressed)
 
     /* USB and BLE keyboards both arrive here: publish on the one raw path
      * before the CLI/key-wait handling so subscribers never miss a release. */
+    shell_key_wait_poll_tick();
     shell_raw_input_publish(&raw);
 
     /* Only process key press events (not releases) for CLI injection */
@@ -4698,26 +4809,47 @@ void shell_usb_keyboard_input(uint8_t key_code, uint8_t modifiers, bool pressed)
         return;
     }
 
-    /* Allocate context for async dispatch */
-    usb_key_inject_ctx_t *ctx = calloc(1, sizeof(usb_key_inject_ctx_t));
-    if (ctx == NULL) {
+    /* Queue the event and make sure exactly one drain call is pending. The
+     * queue is FIFO: LVGL 9's `lv_async_call()` inserts timers at the head of
+     * its list, so one call per key would replay a burst backwards. */
+    bool need_schedule = false;
+    shell_usb_key_ctrl_t *ctrl = s_usb_key_ctrl;
+
+    if (ctrl == NULL) {
+        return;
+    }
+    portENTER_CRITICAL(&ctrl->lock);
+    if (shell_key_fifo_push(&ctrl->queue, key_code, modifiers)) {
+        if (!ctrl->drain_scheduled) {
+            ctrl->drain_scheduled = true;
+            need_schedule = true;
+        }
+    }
+    portEXIT_CRITICAL(&ctrl->lock);
+
+    if (!need_schedule) {
         return;
     }
 
-    ctx->key_code = key_code;
-    ctx->modifiers = modifiers;
-
-    /* Dispatch to LVGL task via async call. This runs on the USB HID/event
-     * task, so the timer-list mutation must be serialised against
-     * lv_timer_handler() exactly like every other lv_async_call from a foreign
-     * task (F53: MEPC 0xcececece). */
-    bool queued = false;
-    if (lvgl_port_lock(portMAX_DELAY)) {
-        queued = (lv_async_call(shell_usb_keyboard_inject_cb, ctx) == LV_RESULT_OK);
-        lvgl_port_unlock();
+    /* Runs on the USB HID/event task, so the timer-list mutation must be
+     * serialised against lv_timer_handler() exactly like every other
+     * lv_async_call from a foreign task (F53: MEPC 0xcececece). */
+    if (!lvgl_port_lock(portMAX_DELAY)) {
+        portENTER_CRITICAL(&ctrl->lock);
+        ctrl->drain_scheduled = false;
+        portEXIT_CRITICAL(&ctrl->lock);
+        return;
     }
+    bool queued = (lv_async_call(shell_usb_keyboard_drain_cb, NULL) == LV_RESULT_OK);
+    lvgl_port_unlock();
+
     if (!queued) {
-        free(ctx);
+        /* OOM in lv_async_call(): leave the events queued and clear the flag so
+         * the next key press retries the drain. Retrying keeps the order; the
+         * queue is bounded, so a persistent failure cannot grow it. */
+        portENTER_CRITICAL(&ctrl->lock);
+        ctrl->drain_scheduled = false;
+        portEXIT_CRITICAL(&ctrl->lock);
     }
 }
 
@@ -5938,6 +6070,25 @@ void shell_init(void)
 {
     if (s_initialized) {
         return;
+    }
+
+    /* HID key FIFO control block. Heap-allocated because the on-board test
+     * image links every component and has no low-SRAM headroom left; a NULL
+     * block means HID typing is unavailable (the old per-key calloc() path
+     * had the same failure mode). */
+    s_usb_key_ctrl = calloc(1, sizeof(*s_usb_key_ctrl));
+    if (s_usb_key_ctrl != NULL) {
+        portMUX_INITIALIZE(&s_usb_key_ctrl->lock);
+    }
+
+    /* Release a polling `choice /T:key,0` wait on time even when no key ever
+     * arrives (see shell_key_poll_timer_cb). */
+    if (s_key_poll_timer == NULL) {
+        s_key_poll_timer = xTimerCreate("keypoll", pdMS_TO_TICKS(100), pdTRUE, NULL,
+                                        shell_key_poll_timer_cb);
+        if (s_key_poll_timer != NULL) {
+            (void)xTimerStart(s_key_poll_timer, 0);
+        }
     }
 
     /* Install the header-notification sink: shell_header_notify_level() is

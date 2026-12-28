@@ -52,7 +52,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_H = os.path.join(ROOT, "p4minishell_config.h")
 CONFIG_YAML = os.path.join(ROOT, "p4minishell_config.yaml")
-DEFAULT_IDF = os.environ.get("IDF_PATH") or r"C:\esp\v5.5.6\esp-idf"
+DEFAULT_IDF = os.environ.get("IDF_PATH") or r"C:\esp\v5.5.7\esp-idf"
 BOARDS = (("jc1060p470c", "build"), ("m5stack_tab5", "build-tab5"))
 TEST_BOARDS = (("jc1060p470c", "test\\build"),
                ("m5stack_tab5", "test\\build-tab5"))

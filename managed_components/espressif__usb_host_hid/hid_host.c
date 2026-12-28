@@ -10,14 +10,22 @@
 #include <string.h>
 #include <sys/queue.h>
 #include <sys/param.h>
+#include "sdkconfig.h"
 #include "esp_log.h"
 #include "esp_check.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "esp_private/critical_section.h"
 #include "usb/usb_host.h"
 
 #include "usb/hid_host.h"
+
+#if CONFIG_USB_HOST_CLIENT_EVENT_HANDLING_ALL_CLIENTS
+#define HID_HOST_COMMON_CLIENT_HANDLING_ENABLED 1
+#else
+#define HID_HOST_COMMON_CLIENT_HANDLING_ENABLED 0
+#endif
 
 // We are allowing realloc ctrl_xfer buffer, so max report desc size is limited by sane value
 // based on very large, exotic devices: can go into the low kilobytes
@@ -25,9 +33,9 @@
 #define HID_MAX_REPORT_DESC_LEN     2048u
 
 // HID spinlock
-static portMUX_TYPE hid_lock = portMUX_INITIALIZER_UNLOCKED;
-#define HID_ENTER_CRITICAL()    portENTER_CRITICAL(&hid_lock)
-#define HID_EXIT_CRITICAL()     portEXIT_CRITICAL(&hid_lock)
+DEFINE_CRIT_SECTION_LOCK_STATIC(hid_lock);
+#define HID_ENTER_CRITICAL()           esp_os_enter_critical(&hid_lock)
+#define HID_EXIT_CRITICAL()            esp_os_exit_critical(&hid_lock)
 
 // HID verification macros
 #define HID_GOTO_ON_FALSE_CRITICAL(exp, err)    \
@@ -85,7 +93,6 @@ typedef struct hid_host_device {
     usb_transfer_t *ctrl_xfer;                  /**< Pointer to control transfer buffer */
     usb_device_handle_t dev_hdl;                /**< USB device handle */
     uint8_t dev_addr;                           /**< USB device address */
-    bool in_list;                               /**< Inserted into hid_devices_tailq; only then may it be removed */
 #ifdef HID_HOST_REMOTE_WAKE_SUPPORTED
     bool remote_wakeup_enabled;                 /**< To indicate whether remote wakeup is currently enabled */
 #endif // HID_HOST_REMOTE_WAKE_SUPPORTED
@@ -518,26 +525,10 @@ static bool hid_host_device_init_attempt(uint8_t dev_addr)
 
     // Create HID interfaces list in RAM, connected to the particular USB dev
     if (is_hid_device) {
-        // Proceed, add HID device to the list, get handle if necessary.
-        // A failure here (typically ESP_ERR_NO_MEM for the control transfer's
-        // DMA buffer on a tight board) must not abort the firmware: report it and
-        // leave the device unenumerated instead.
-        esp_err_t err = hid_host_install_device(dev_addr, dev_hdl, &hid_device);
-
-        if (err != ESP_OK) {
-            /* NOTE: the device handle is deliberately NOT closed here. Closing
-             * it right after a failed install on a board with a real HID device
-             * wedged the command worker permanently (the board only printed
-             * prompts afterwards). The handle is released when the device
-             * detaches; leaking it on a failed enumerate is the lesser evil. */
-            ESP_LOGE(TAG, "HID device install failed: %s", esp_err_to_name(err));
-            return false;
-        }
-        if (hid_host_interface_list_create(hid_device, config_desc) != ESP_OK) {
-            ESP_LOGE(TAG, "HID interface list create failed");
-            hid_host_uninstall_device(hid_device);
-            return false;
-        }
+        // Proceed, add HID device to the list, get handle if necessary
+        ESP_ERROR_CHECK( hid_host_install_device(dev_addr, dev_hdl, &hid_device) );
+        // Create Interfaces list for a possibility to claim Interface
+        ESP_ERROR_CHECK( hid_host_interface_list_create(hid_device, config_desc) );
     } else {
         usb_host_device_close(s_hid_driver->client_handle, dev_hdl);
         ESP_LOGW(TAG, "No HID device at USB port %d", dev_addr);
@@ -1072,12 +1063,17 @@ static esp_err_t usb_class_request_get_descriptor(hid_device_t *hid_device, cons
     HID_RETURN_ON_INVALID_ARG(req);
     HID_RETURN_ON_INVALID_ARG(req->data);
 
+    // Get the EP0 MPS from the device descriptor for buffer DMA size alignment
+    const usb_device_desc_t *device_desc;
+    HID_RETURN_ON_ERROR( usb_host_get_device_descriptor(hid_device->dev_hdl, &device_desc),
+                         "Unable to get device descriptor");
+
     HID_RETURN_ON_ERROR( hid_device_try_lock(hid_device, DEFAULT_TIMEOUT_MS),
                          "HID Device is busy by other task");
 
     esp_err_t ret;
     const size_t ctrl_size = hid_device->ctrl_xfer->data_buffer_size;
-    const size_t required_size = USB_SETUP_PACKET_SIZE + req->wLength;
+    const size_t required_size = USB_SETUP_PACKET_SIZE + usb_round_up_to_mps(req->wLength, device_desc->bMaxPacketSize0);
 
     // Reallocate control transfer buffer if necessary
     if (ctrl_size < required_size) {
@@ -1321,7 +1317,6 @@ static esp_err_t hid_host_install_device(uint8_t dev_addr,
     HID_GOTO_ON_FALSE_CRITICAL( s_hid_driver, ESP_ERR_INVALID_STATE );
     HID_GOTO_ON_FALSE_CRITICAL( s_hid_driver->client_handle, ESP_ERR_INVALID_STATE );
     STAILQ_INSERT_TAIL(&s_hid_driver->hid_devices_tailq, hid_device, tailq_entry);
-    hid_device->in_list = true;
     HID_EXIT_CRITICAL();
 
     if (hid_device_handle) {
@@ -1339,19 +1334,11 @@ esp_err_t hid_host_uninstall_device(hid_device_t *hid_device)
 {
     HID_RETURN_ON_INVALID_ARG(hid_device);
 
-    /* Tolerate a device that failed part-way through install: the install path
-     * calls this on any failure, and a STAILQ_REMOVE of a non-member walks off
-     * the list and dereferences NULL. */
-    if (hid_device->ctrl_xfer != NULL) {
-        HID_RETURN_ON_ERROR( usb_host_transfer_free(hid_device->ctrl_xfer),
-                             "Unable to free transfer buffer for EP0");
-    }
-    if (hid_device->dev_hdl != NULL &&
-        s_hid_driver != NULL && s_hid_driver->client_handle != NULL) {
-        HID_RETURN_ON_ERROR( usb_host_device_close(s_hid_driver->client_handle,
-                                                   hid_device->dev_hdl),
-                             "Unable to close USB host");
-    }
+    HID_RETURN_ON_ERROR( usb_host_transfer_free(hid_device->ctrl_xfer),
+                         "Unable to free transfer buffer for EP0");
+    HID_RETURN_ON_ERROR( usb_host_device_close(s_hid_driver->client_handle,
+                                               hid_device->dev_hdl),
+                         "Unable to close USB host");
 
     if (hid_device->ctrl_xfer_done) {
         vSemaphoreDelete(hid_device->ctrl_xfer_done);
@@ -1365,10 +1352,7 @@ esp_err_t hid_host_uninstall_device(hid_device_t *hid_device)
              hid_device->dev_addr);
 
     HID_ENTER_CRITICAL();
-    if (hid_device->in_list) {
-        STAILQ_REMOVE(&s_hid_driver->hid_devices_tailq, hid_device, hid_host_device, tailq_entry);
-        hid_device->in_list = false;
-    }
+    STAILQ_REMOVE(&s_hid_driver->hid_devices_tailq, hid_device, hid_host_device, tailq_entry);
     HID_EXIT_CRITICAL();
 
     free(hid_device);
@@ -1383,6 +1367,7 @@ esp_err_t hid_host_install(const hid_host_driver_config_t *config)
 
     HID_RETURN_ON_INVALID_ARG(config);
     HID_RETURN_ON_INVALID_ARG(config->callback);
+    const bool host_uses_common_handling = HID_HOST_COMMON_CLIENT_HANDLING_ENABLED;
 
     if ( config->create_background_task ) {
         HID_RETURN_ON_FALSE(config->stack_size != 0,
@@ -1396,6 +1381,9 @@ esp_err_t hid_host_install(const hid_host_driver_config_t *config)
     HID_RETURN_ON_FALSE(!s_hid_driver,
                         ESP_ERR_INVALID_STATE,
                         "HID Host driver is already installed");
+    HID_RETURN_ON_FALSE(!(host_uses_common_handling && config->create_background_task),
+                        ESP_ERR_INVALID_ARG,
+                        "create_background_task must be false in all-clients mode");
 
     // Create HID driver structure
     hid_driver_t *driver = heap_caps_calloc(1, sizeof(hid_driver_t), MALLOC_CAP_DEFAULT);
@@ -1463,14 +1451,15 @@ fail:
 esp_err_t hid_host_uninstall(void)
 {
     esp_err_t ret = ESP_OK;
+    hid_driver_t *driver = s_hid_driver;
 
     // Make sure hid driver is installed,
-    HID_RETURN_ON_FALSE(s_hid_driver,
+    HID_RETURN_ON_FALSE(driver,
                         ESP_OK,
                         "HID Host driver was not installed");
 
     // Wait for all open/close calls to finish
-    SemaphoreHandle_t open_close_mutex = s_hid_driver->open_close_mutex;
+    SemaphoreHandle_t open_close_mutex = driver->open_close_mutex;
     xSemaphoreTake(open_close_mutex, portMAX_DELAY);
     HID_GOTO_ON_FALSE(s_hid_driver, ESP_OK, "HID Driver is not installed"); // Check again after acquiring mutex - driver may have been uninstalled
 
@@ -1478,22 +1467,36 @@ esp_err_t hid_host_uninstall(void)
     // not being uninstalled from other task
     // and no hid device is registered
     HID_ENTER_CRITICAL();
-    HID_GOTO_ON_FALSE_CRITICAL(!s_hid_driver->end_client_event_handling, ESP_ERR_INVALID_STATE);
-    HID_GOTO_ON_FALSE_CRITICAL(STAILQ_EMPTY(&s_hid_driver->hid_devices_tailq), ESP_ERR_INVALID_STATE);
-    HID_GOTO_ON_FALSE_CRITICAL(STAILQ_EMPTY(&s_hid_driver->hid_ifaces_tailq), ESP_ERR_INVALID_STATE);
-    s_hid_driver->end_client_event_handling = true;
+    driver = s_hid_driver;
+    HID_GOTO_ON_FALSE_CRITICAL(driver && !driver->end_client_event_handling, ESP_ERR_INVALID_STATE);
+    HID_GOTO_ON_FALSE_CRITICAL(STAILQ_EMPTY(&driver->hid_devices_tailq), ESP_ERR_INVALID_STATE);
+    HID_GOTO_ON_FALSE_CRITICAL(STAILQ_EMPTY(&driver->hid_ifaces_tailq), ESP_ERR_INVALID_STATE);
+    driver->end_client_event_handling = true;
     HID_EXIT_CRITICAL();
 
-    if (s_hid_driver->event_handling_started) {
-        ESP_ERROR_CHECK( usb_host_client_unblock(s_hid_driver->client_handle) );
-        // In case the event handling started, we must wait until it finishes
-        xSemaphoreTake(s_hid_driver->all_events_handled, portMAX_DELAY);
+    // Common mode deregisters directly; per-client mode first stops and joins the event task
+    if (HID_HOST_COMMON_CLIENT_HANDLING_ENABLED) {
+        ret = usb_host_client_deregister(driver->client_handle);
+        // Roll back the uninstall gate if deregistration fails
+        if (ret != ESP_OK) {
+            HID_ENTER_CRITICAL();
+            driver->end_client_event_handling = false;
+            HID_EXIT_CRITICAL();
+            goto fail;
+        }
+    } else {
+        // Wait only if the background event task was started
+        if (driver->event_handling_started) {
+            ESP_ERROR_CHECK( usb_host_client_unblock(driver->client_handle) );
+            // In case the event handling started, we must wait until it finishes
+            xSemaphoreTake(driver->all_events_handled, portMAX_DELAY);
+        }
+        ESP_ERROR_CHECK( usb_host_client_deregister(driver->client_handle) );
     }
-    ESP_ERROR_CHECK( usb_host_client_deregister(s_hid_driver->client_handle) );
 
     // Delete semaphores and free driver
-    vSemaphoreDelete(s_hid_driver->all_events_handled);
-    free(s_hid_driver);
+    vSemaphoreDelete(driver->all_events_handled);
+    free(driver);
     s_hid_driver = NULL;
     xSemaphoreGive(open_close_mutex); // Unblock any waiting tasks
     return ESP_OK;
@@ -1682,6 +1685,9 @@ esp_err_t hid_host_handle_events(uint32_t timeout)
     HID_RETURN_ON_FALSE(s_hid_driver != NULL,
                         ESP_ERR_INVALID_STATE,
                         "HID Driver is not installed");
+    HID_RETURN_ON_FALSE(!HID_HOST_COMMON_CLIENT_HANDLING_ENABLED,
+                        ESP_ERR_INVALID_STATE,
+                        "All-clients handling enabled");
 
     ESP_LOGD(TAG, "USB HID handling");
     s_hid_driver->event_handling_started = true;

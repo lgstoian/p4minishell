@@ -174,3 +174,57 @@ void test_csv_format_field(void)
     TEST_ASSERT_EQUAL_STRING("", out);
     TEST_ASSERT_EQUAL_UINT(strlen("\"a,b\"") + 1, csv_format_field("a,b", NULL, 0));
 }
+
+void test_csv_split_quoted_newline(void)
+{
+    char scratch[CSV_SCRATCH];
+    csv_field_t fields[CSV_MAXF];
+    int n = split("a,\"line1\nline2\",c", scratch, fields, CSV_MAXF);
+
+    TEST_ASSERT_EQUAL_INT(3, n);
+    TEST_ASSERT_EQUAL_STRING("a", scratch + fields[0].off);
+    TEST_ASSERT_EQUAL_STRING("line1\nline2", scratch + fields[1].off);
+    TEST_ASSERT_EQUAL_STRING("c", scratch + fields[2].off);
+}
+
+void test_csv_next_record_multiline(void)
+{
+    const char *buf = "name,url,username,password,note\r\n"
+                      "site,https://x,user,pass,\"line1\nline2\"\r\n"
+                      "second,,u2,p2,note2";
+    const char *p = buf;
+    const char *end = buf + strlen(buf);
+    char scratch[256];
+    char *fields[8];
+    int n;
+
+    n = csv_next_record(&p, end, scratch, sizeof(scratch), fields, 8);
+    TEST_ASSERT_EQUAL_INT(5, n);
+    TEST_ASSERT_EQUAL_STRING("name", fields[0]);
+    TEST_ASSERT_EQUAL_STRING("note", fields[4]);
+
+    n = csv_next_record(&p, end, scratch, sizeof(scratch), fields, 8);
+    TEST_ASSERT_EQUAL_INT(5, n);
+    TEST_ASSERT_EQUAL_STRING("site", fields[0]);
+    TEST_ASSERT_EQUAL_STRING("https://x", fields[1]);
+    TEST_ASSERT_EQUAL_STRING("line1\nline2", fields[4]);
+
+    n = csv_next_record(&p, end, scratch, sizeof(scratch), fields, 8);
+    TEST_ASSERT_EQUAL_INT(5, n);
+    TEST_ASSERT_EQUAL_STRING("second", fields[0]);
+    TEST_ASSERT_EQUAL_STRING("", fields[1]);
+    TEST_ASSERT_EQUAL_STRING("note2", fields[4]);
+
+    TEST_ASSERT_EQUAL_INT(0, csv_next_record(&p, end, scratch, sizeof(scratch), fields, 8));
+}
+
+void test_csv_quote_field_shared(void)
+{
+    char out[64];
+
+    TEST_ASSERT_EQUAL_UINT(strlen("\"a,b\"") + 1, csv_quote_field("a,b", NULL, 0));
+    csv_quote_field("a,b", out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("\"a,b\"", out);
+    csv_quote_field("say \"hi\"", out, sizeof(out));
+    TEST_ASSERT_EQUAL_STRING("\"say \"\"hi\"\"\"", out);
+}

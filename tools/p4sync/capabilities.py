@@ -164,6 +164,11 @@ COMMAND_REQUIREMENTS: Dict[str, Requirement] = {
     # Host-tooling diagnostics workbench (p4diag probes/profiles): like
     # `devices`, it has no per-command firmware capability gate.
     "diag": Requirement((), ""),
+    # Host-side flashing: esptool writes the image into the ROM download
+    # stub, so there is no running-firmware handshake or capability to gate.
+    "flash": Requirement((), ""),
+    # Encrypted vault backup/restore over the shared SDFX transfer path.
+    "vault": Requirement(("proto", "magic.sdfx"), "v1.8.0"),
     "status": Requirement(("proto", "board", "sd", "lock"), ""),
     "shell": Requirement(("proto", "magic.sdfx"), LEGACY_FLOOR),
     "push": Requirement(("proto", "magic.sdfx", "limit.transfer"), LEGACY_FLOOR),
@@ -195,7 +200,7 @@ CONTROL_COMMANDS: Tuple[str, ...] = ("cancel",)
 
 # Host-side expected firmware release. `tools/p4sync_gate.py --parity` asserts
 # this matches `p4minishell_config.h`; a drift is a release-blocking defect.
-HOST_FIRMWARE_VERSION = "v1.7.6"
+HOST_FIRMWARE_VERSION = "v1.8.0"
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _CONFIG_HEADER = os.path.join(_REPO_ROOT, "p4minishell_config.h")

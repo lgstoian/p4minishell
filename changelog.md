@@ -12,6 +12,145 @@ release. For the current feature set see [`readme.md`](readme.md), for the
 grouped history and future direction see [`roadmap.md`](roadmap.md), and for
 open bugs see [`bugs.md`](bugs.md).
 
+## [v1.8.0] - 2026-12-27
+
+> **Encrypted vault + shared CSV + renderer/scroll integrity release.** Adds a
+> device-rooted encrypted credential vault with browser CSV import/export,
+> fixes the PBKDF2 watchdog panic and long-prompt input truncation, restores
+> Tab5 ANSI colour and smooth scrolling, upgrades to ESP-IDF 5.5.7 + LVGL
+> 9.6.1, and makes `p4sync flash` the one deploy path.
+
+### Added
+- **Encrypted credential vault.** `components/p4crypto/` shares
+  PBKDF2-HMAC-SHA256, AES-256-GCM, random fill, secure wipe and key wrap/unwrap;
+  `components/vault/` stores a random DEK wrapped by a KEK derived from the
+  master password, with per-record AES-256-GCM, a MAC'd header and a hashed
+  index/record set on `sd:/VAULT/`. The `vault` command exposes
+  `status|state|create|open|close|lock|list|find|add|edit|get|totp|copy|rm|
+  passwd|gen|strength|autolock|verify|use|vaults|delete|export|import|
+  export-csv|import-csv`; `security lock`, boot lock and auto-lock close it.
+- **Vault integrity.** `vault open` verifies the header-MAC-covered index hash;
+  `vault get` verifies the stored record hash and the payload name, so a
+  swapped/rolled-back header, index or record is rejected. `vault verify`
+  re-checks the whole vault.
+- **Vault records & policy.** `edit` (keep-with-Enter prompts), RFC 6238
+  `totp`, clipboard `copy`, `find`, `strength`, runtime `autolock`, `verify`,
+  named vaults (`use`/`vaults`), YES-gated `delete`, and a RAM-only failed-open
+  backoff (1..64 s).
+- **Encrypted and browser CSV interchange.** `vault export`/`import` use the
+  streamed `P4VEXP1` container (passphrase + PBKDF2 + AES-256-GCM). `vault
+  export-csv`/`import-csv` speak the Chrome/Edge `name,url,username,password,
+  note` order plus Bitwarden (`login_*`) and Firefox (`url,username,password`)
+  headers. CSV export is explicitly PLAINTEXT and YES-gated; the encrypted
+  container is the default interchange.
+- **Shared CSV core.** `components/storage/storage_csv.c` now owns
+  `csv_quote_field`, `csv_write_field`, `csv_read_record` and
+  `csv_next_record` in addition to `csv_split_line`; quoted fields may contain
+  commas and newlines. `csv_format_field()` delegates to `csv_quote_field()`,
+  and the `csv` grid, `import`/`export`, the spreadsheet app and the vault all
+  use the one implementation.
+- **BLE HID device typing + shared HID sinks.** `components/usb/hid_type.c`
+  provides the ASCII -> boot-keyboard map and a sink registry. `bluetooth hid
+  on` registers a standard HID service (`0x1812`) with a boot-keyboard report
+  map and keyboard appearance, so a phone/PC can pair with the board; `vault
+  type <name>` and `hid type <text>` send reports to the paired host. The USB
+  sink reports `ESP_ERR_NOT_SUPPORTED` on these boards (no USB device/OTG path
+  to the host); a board with a USB device port can replace it.
+- **`test/main/test_p4crypto.c`, `test/main/test_vault.c`, `test/main/test_hid.c`
+  and new CSV cases.** Crypto round-trips, vault generation/guards,
+  quoted-newline parsing, the shared quoting helper and the HID map/registry.
+- **`p4sync flash`.** Bridge + CLI + GUI registry parity for flashing the
+  current IDF build with esptool from the build's own `flash_args`; the board
+  comes from `--board` or the USB-serial binding (never the running firmware,
+  so a misflashed board cannot choose its own next image), and a post-flash
+  boot probe proves the shell returned (`--build-dir`, `--no-verify`).
+
+### Changed
+- **ESP-IDF 5.5.7** (managed components, docs, sdkconfig, workflows, release tools).
+- **LVGL 9.6.1** (`main/idf_component.yml` pin; `ui_commands.c` uses the 9.6.1
+  buttonmatrix internals instead of the removed `get_button_area()`).
+- **Transcript rendering.** 64-row window, 192 px margin, 384-span cap; 16 ms
+  LVGL refresh; SCROLL rebuilds throttled to 16 ms with a trailing rebuild; a
+  plain-during-scroll fast path restores full colour after 150 ms of idle.
+- **`p4crypto` PBKDF2 yields** with `vTaskDelay(1)` so the idle task feeds the
+  task watchdog; the explicit `esp_task_wdt_reset()` call (which logged "task
+  not found" from the shell worker) is gone.
+
+### Fixed
+- **F46 PBKDF2 task-watchdog panic.** The derivation yields every 1 000
+  iterations, so `vault open/create` no longer panics `IDLE1`.
+- **F47 prompt lines over 16 chars lost their terminator.** Key queue 16 -> 256.
+- **F48 vault header/index written to the raw `sd:/VAULT` path.** All vault paths
+  now resolve through the VFS mount point.
+- **F49 Tab5 transcript rendered entirely uncoloured.** Span budget raised; the
+  wide-panel help window no longer falls back to plain.
+- **F50 Tab5 transcript scrolling jerky.** 16 ms refresh + larger window +
+  plain-during-scroll.
+- **CSV record parser dropped field separators.** `csv_next_record()` now
+  advances past each field's NUL; the new multiline test catches it.
+- **Encrypted import aborted on a duplicate name.** Imports now skip duplicates
+  unless `/replace` is given.
+- **Keyboard/batch input.** `shell_key_input_available()` includes USB/Tab5
+  physical keyboards, and `choice /T:key,0` keeps a persistent poll wait so a
+  batch app does not lose keys between frames.
+- **HID typing reordered a burst of keys (F51).** Every key was dispatched with
+  its own `lv_async_call()`; in LVGL 9 an async call is a period-0 timer and
+  `lv_timer_create()` inserts timers at the *head* of the list, so a burst
+  queued between two `lv_timer_handler()` passes ran in reverse order.
+  `hid type` sends one key every 6 ms, faster than the handler drains, so
+  `vault type` typed a scrambled password (`abcdefghij` -> `abcedfihg`,
+  `S3cret!Pass` corrupted). A bounded FIFO (`components/shell/shell_key_fifo.c`)
+  now queues the events and one async drain call consumes it oldest-first.
+  The control block is heap-allocated once in `shell_init()` (a static array
+  does not fit the diagnostic image's internal-SRAM budget).
+  Verified across boards: COM3 (HID device) typed into COM6 (BLE HID host)
+  exactly `abcdefghij`, `hello`, `TheQuickBrownFox` and `S3cret!Pass`.
+- **`test/main/test_shell_key_fifo.c`.** Seven cases for the FIFO: empty/null,
+  oldest-first order (the regression), modifiers, ring wrap, full-drop and
+  reset.
+- **Wi-Fi known-list could be lost to a save race.** The connect autosave and
+  a manual `wifi save` both rewrote `WIFI.KNOWN` and could interleave on the
+  shared `.tmp` path, leaving a header-only file and losing the saved
+  network after reboot. A dedicated save mutex now serialises the whole
+  open/write/rename sequence; four rapid connect+save cycles leave exactly
+  one entry and the board auto-connects after reboot.
+- **`wifi connect` ignored the saved known-list.** With no sdkconfig default it
+  only printed "credentials are not configured", even after `wifi save`.
+  It now reconnects to the preferred known-list entry (no scan; the stored
+  credentials are enough), so a plain `wifi connect` works after a manual
+  disconnect and on a board with no default profile.
+- **Wi-Fi reported `state: failed` while connected.** Any `esp_wifi_connect()`
+  failure was treated as a fatal init error. A redundant watchdog or
+  `wifi diag` call while already associating returns `ESP_ERR_WIFI_CONN`,
+  which left `wifi status` saying `state: failed` next to `connected: yes`.
+  A connect to the already-associated SSID now returns early,
+  `ESP_ERR_WIFI_CONN` is logged as a busy retry instead of a fatal error,
+  and `GOT_IP` clears the stale error and restores `started`. Verified after
+  `wifi diag` and an explicit reconnect on both boards.
+- **`wifi status` showed `default profile: missing` while connected.** It now
+  also prints `known-list: N saved network(s)` and `preferred: <ssid>`, so a
+  known-list auto-connect is visible.
+- **F52 `choice /T:key,0` left the key wait active forever.** The persistent
+  poll wait added for per-frame game polls was released only by
+  `shell_key_wait_poll_tick()`, which the input paths call. A batch app that
+  stopped polling with no further key (GFXTOOL's bounce leg, then `list`)
+  kept `s_key_wait_active` set, so the next modal never received a key and
+  the board went silent (reproduced on COM3 and COM6; `launch GFXTOOL` then
+  `2` then `3` hung, while `4` then `3` worked). A 100 ms FreeRTOS timer now
+  releases the poll 250 ms after the last keepalive; the bounce loop calls
+  `choice` every ~23 ms, so a live poll is never cut short.
+- **Vendored LVGL was missing `unscii-8.ttf`.** The manual LVGL 9.6.1
+  extraction left out `scripts/generators/built_in_font/unscii-8.ttf`, so
+  `tools/make_web_screenshots.py` and the visual-proof self-test failed. The
+  file is restored from the v9.6.1 tag (293 712 bytes).
+- **On-board test image link after the HID FIFO.** The test image links every
+  component and its internal SRAM was already full: `test_html.c` keeps seven
+  `css_ruleset_t` fixtures at ~44 KB each (~308 KB in `sram_high`). The FIFO's
+  code tipped `ld` into discarding newlib's `.sbss` sections
+  (`--enable-non-contiguous-regions discards section ...`). The test project
+  now compiles with `CSS_MAX_RULES=64` (still far above any test stylesheet),
+  freeing ~100 KB; the firmware keeps the 96-rule cap.
+
 ## [v1.7.6] - 2026-12-15
 
 > **Fuller webpages + touch modal GUI release.** Makes the browser/HTML path
@@ -1390,14 +1529,22 @@ open bugs see [`bugs.md`](bugs.md).
   frames with its echoes, 1 dropped**. `s14_apps` now asserts an animation's
   own `gfx stats` (average under 60 ms, fewer than 20 dropped), so a silent
   present slowdown fails the suite.
-- **`epub extract` now works, and `epub manifest` lists what it can take.**
-  The verb was registered and documented (`command.md`, `file_support.md`,
-  `SECURITY.md`) but its handler stopped at "extract not fully implemented":
-  every call failed. It now resolves the manifest index to a resource href and
-  extracts those bytes through `epub_extract_resource()`. `epub manifest`
-  prints the index, id and href of every item so the index is discoverable,
-  an out-of-range index is refused with the valid range, and `s07_data`
-  extracts the exported chapter and compares its bytes after `epub open`.
+- **`epub extract` now works, and `epub manifest` lists what it can take.**
+
+  The verb was registered and documented (`command.md`, `file_support.md`,
+
+  `SECURITY.md`) but its handler stopped at "extract not fully implemented":
+
+  every call failed. It now resolves the manifest index to a resource href and
+
+  extracts those bytes through `epub_extract_resource()`. `epub manifest`
+
+  prints the index, id and href of every item so the index is discoverable,
+
+  an out-of-range index is refused with the valid range, and `s07_data`
+
+  extracts the exported chapter and compares its bytes after `epub open`.
+
 - **Touch and mouse now switch automatically.** A finger press takes the
   pointer: it clears any stale HID mouse button (a lost button-up report, or
   the mouse's first report after attach) and hides the cursor; mouse motion,

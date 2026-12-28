@@ -10,7 +10,7 @@ dependencies:
       type: service
     version: 0.5.3
   espressif/eppp_link:
-    component_hash: c1369b37f2b0b427b198ae14e07e7547d3da92b95fe4dc7f949e5de560b35f21
+    component_hash: 37eec7e7e8316f530a9e5a5531339bf2c297540f57b1c1135158579434db45e1
     dependencies:
     - name: espressif/esp_serial_slave_link
       registry_url: https://components.espressif.com
@@ -22,7 +22,7 @@ dependencies:
     source:
       registry_url: https://components.espressif.com
       type: service
-    version: 1.1.6
+    version: 1.1.7
   espressif/esp_cam_sensor:
     component_hash: 80d07d12ac94b5bd02c0feb81a9d6500f8c2bcae1f2cbb6ad882e20c39a84d35
     dependencies:
@@ -165,22 +165,6 @@ dependencies:
     targets:
     - esp32p4
     version: 2.5.0
-  espressif/esp_lcd_ek79007:
-    component_hash: 8005700b7f10c7136b6e2a3f19a48f972aa1d13ed107ed298574e8d24d17ea83
-    dependencies:
-    - name: espressif/cmake_utilities
-      registry_url: https://components.espressif.com
-      require: private
-      version: 0.*
-    - name: idf
-      require: private
-      version: '>=5.3'
-    source:
-      registry_url: https://components.espressif.com/
-      type: service
-    targets:
-    - esp32p4
-    version: 1.0.4
   espressif/esp_lcd_ili9881c:
     component_hash: 0288df12755c95d406ccea245a427595f314df0b14a61846286d926ea6f3698e
     dependencies:
@@ -193,22 +177,6 @@ dependencies:
     targets:
     - esp32p4
     version: 1.1.0
-  espressif/esp_lcd_jd9165:
-    dependencies: []
-    source:
-      path: managed_components/espressif__esp_lcd_jd9165
-      type: local
-    version: 1.0.2
-  espressif/esp_lcd_lt8912b:
-    component_hash: e85b82fc4366dadff18af76df8584249df9df3326d44feb30888130e19930098
-    dependencies:
-    - name: idf
-      require: private
-      version: '>=5.3'
-    source:
-      registry_url: https://components.espressif.com/
-      type: service
-    version: 0.2.1
   espressif/esp_lcd_st7123:
     component_hash: 067236d959e1b4e51467708242083926d3fe898e071a5a92086c5a94f1c5dac7
     dependencies:
@@ -238,7 +206,7 @@ dependencies:
   espressif/esp_lcd_touch_gt911:
     dependencies: []
     source:
-      path: managed_components/espressif__esp_lcd_touch_gt911
+      path: D:\Code\new\p4minishell\managed_components\espressif__esp_lcd_touch_gt911
       type: local
     version: 1.2.0~1
   espressif/esp_lcd_touch_st7123:
@@ -262,7 +230,7 @@ dependencies:
   espressif/esp_lvgl_port:
     dependencies: []
     source:
-      path: managed_components/espressif__esp_lvgl_port
+      path: D:\Code\new\p4minishell\managed_components\espressif__esp_lvgl_port
       type: local
     version: 2.9.0
   espressif/esp_sccb_intf:
@@ -378,7 +346,7 @@ dependencies:
       type: service
     version: 3.1.1
   espressif/usb:
-    component_hash: 5bcbf1bde509faef0750bbae5595b38e91cbbbd9aa0e3d308be64f9279b78aa0
+    component_hash: aea02ec226fdd661ab7fed4e760436e5409773f23a70a42127df97508040a379
     dependencies:
     - name: idf
       require: private
@@ -393,9 +361,9 @@ dependencies:
     - esp32p4
     - esp32h4
     - linux
-    version: 1.6.1
+    version: 1.7.0
   espressif/usb_host_cdc_acm:
-    component_hash: 5bc1372b46de79ccae1dd17de48e30dfa1e8ab75269c2ebf54da01370f9e42fb
+    component_hash: adb13068187e723df8dbc2e42fcb15a765d4599a401e2e0385eff361d3fc5239
     dependencies:
     - name: idf
       require: private
@@ -417,9 +385,9 @@ dependencies:
     - esp32h4
     - esp32s31
     - linux
-    version: 2.4.1
+    version: 2.5.0
   espressif/usb_host_hid:
-    component_hash: 74b9c84cd2921a5e987f504c1713ca7819f7e8be80565e5253e9e9c7e07ab881
+    component_hash: a99a4cab4f80085626fbfb6794f5dcc1936c3f3aa7961dba0285d0bb80672d6f
     dependencies:
     - name: idf
       require: private
@@ -441,7 +409,7 @@ dependencies:
     - esp32h4
     - esp32s31
     - linux
-    version: 1.2.1
+    version: 1.3.0
   espressif/usb_host_msc:
     component_hash: 12d4b70d213c927f55539eeda42ef2e957be7ab0fdc127a3dfa394c40af19ec8
     dependencies:
@@ -517,13 +485,13 @@ dependencies:
   idf:
     source:
       type: idf
-    version: 5.5.6
+    version: 5.5.7
   lvgl/lvgl:
     dependencies: []
     source:
-      path: managed_components/lvgl__lvgl
+      path: D:\Code\new\p4minishell\managed_components\lvgl__lvgl
       type: local
-    version: 9.6.0~1
+    version: 9.6.1
 direct_dependencies:
 - espressif/cmake_utilities
 - espressif/esp_codec_dev
@@ -531,10 +499,7 @@ direct_dependencies:
 - espressif/esp_hosted
 - espressif/esp_io_expander
 - espressif/esp_io_expander_pi4ioe5v6408
-- espressif/esp_lcd_ek79007
 - espressif/esp_lcd_ili9881c
-- espressif/esp_lcd_jd9165
-- espressif/esp_lcd_lt8912b
 - espressif/esp_lcd_st7123
 - espressif/esp_lcd_touch
 - espressif/esp_lcd_touch_gt911
@@ -552,6 +517,6 @@ direct_dependencies:
 - espressif/zlib
 - idf
 - lvgl/lvgl
-manifest_hash: 25481ed03860d5c9922b2e70059dc228839db049e717c2ac187f3931c74da26a
+manifest_hash: cbfb062e49c924c0d524f47845629220d32c0d63d4cca8e2995f45de3183a33d
 target: esp32p4
 version: 2.0.0

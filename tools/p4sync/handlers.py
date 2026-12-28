@@ -873,6 +873,212 @@ class HandlerMixin:
         return {"port": port, "stages": [s for s, _ in pushers],
                 "ok": True, "output": results}
 
+    def cmd_flash(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
+        """Write the current IDF build to the board with esptool.
+
+        This is the one flashing path: it reuses ``make_release.BOARD_FLASH``
+        for the chip, ``BOARD_BUILD_DIR`` for the default build directory, and
+        the build's own ``flash_args`` for offsets/geometry, so it can never
+        drift from what ``idf.py flash``/``make_release bins`` produce.
+        """
+        port = self.port_for(req)
+        import make_release  # lazy: the ONE board/chip map
+
+        board = str(req.get("board") or "").strip()
+        if not board and self.mock:
+            board = "jc1060p470c"
+        if not board and not self.mock:
+            # Prefer the machine-local USB-serial binding: the running firmware
+            # can be the WRONG image (a misflash or a physical board swap), so
+            # its sysinfo slug must not decide what gets written next.
+            try:
+                import board_ports  # lazy: needs pyserial
+                info = board_ports._port_info(port)
+                serial = info.serial_number if info is not None else None
+                for slug, mapped in board_ports._load_map().items():
+                    if serial and mapped == serial:
+                        board = slug
+                        break
+            except Exception:  # noqa: BLE001 - mapping is best effort
+                board = ""
+            if not board:
+                try:
+                    import board_ports
+                    board = board_ports._probe_board_id(port) or ""
+                except Exception:  # noqa: BLE001
+                    board = ""
+            if not board:
+                raise BridgeError(
+                    P.ERR_UNSUPPORTED,
+                    "cannot identify the board on %s; pass --board explicitly" % port)
+        if board not in make_release.BOARD_FLASH:
+            raise BridgeError(P.ERR_UNSUPPORTED,
+                              "unknown board %r (expected one of %s)"
+                              % (board, ", ".join(sorted(make_release.BOARD_FLASH))))
+        chip = make_release.BOARD_FLASH[board]
+
+        build_dir = str(req.get("build_dir") or "").strip()
+        if not build_dir:
+            build_dir = make_release.BOARD_BUILD_DIR.get(board, "build")
+        build = os.path.join(ROOT_DIR, build_dir)
+        flash_args = os.path.join(build, "flash_args")
+
+        data: Dict[str, Any] = {"port": port, "board": board, "chip": chip,
+                                "build_dir": build_dir}
+        if self.mock:
+            data.update({
+                "ok": True, "rc": 0, "booted": True,
+                "output": "flash (mock): esptool --chip %s -p %s write_flash "
+                          "@%s" % (chip, port, os.path.join(build_dir, "flash_args")),
+            })
+            return data
+        if not os.path.isfile(flash_args):
+            raise BridgeError(
+                P.ERR_NOTFOUND,
+                "no %s - build first: idf.py -B %s -DP4_BOARD=%s build"
+                % (flash_args, build_dir, board))
+
+        # esptool needs exclusive access: drop any bridge-owned client first.
+        self.drop_client(port)
+        timeout = self.timeout_for(req, "flash")
+        cmd = [sys.executable, "-m", "esptool", "--chip", chip,
+               "-p", port, "-b", "460800", "--before", "default_reset",
+               "--after", "hard_reset", "write_flash", "@flash_args"]
+        try:
+            proc = subprocess.run(cmd, cwd=build, capture_output=True,
+                                  text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise BridgeError(P.ERR_TIMEOUT,
+                              "esptool timed out after %ss" % timeout)
+        ok = proc.returncode == 0
+        text = proc.stdout + proc.stderr
+        # Keep the tail: esptool's per-block progress is huge, while a failure
+        # (and the final "Hash of data verified") is at the end.
+        data.update({"ok": ok, "rc": proc.returncode,
+                     "output": text[-4000:] if len(text) > 4000 else text})
+        if not ok:
+            return data
+
+        # Prove the board came back: a successful write is not a running app.
+        data["booted"] = None
+        if req.get("verify", True):
+            data["booted"] = self._flash_boot_probe(port, data)
+        return data
+
+    @staticmethod
+    def _flash_boot_probe(port: str, data: Dict[str, Any]) -> bool:
+        """Read a short post-flash window and look for a shell prompt/banner."""
+        try:
+            from p4test.session import DeviceSession  # lazy: real board only
+        except Exception as exc:  # noqa: BLE001
+            data["boot_output"] = "probe unavailable: %s" % exc
+            return False
+        try:
+            session = DeviceSession(port, 115200)
+        except Exception as exc:  # noqa: BLE001
+            data["boot_output"] = "probe open failed: %s" % exc
+            return False
+        try:
+            session.reset_input()
+            text = session.read_for(3.0)
+        except Exception as exc:  # noqa: BLE001
+            data["boot_output"] = "probe read failed: %s" % exc
+            return False
+        finally:
+            try:
+                session.close()
+            except Exception:  # noqa: BLE001
+                pass
+        data["boot_output"] = text[-2000:]
+        return any(marker in text for marker in
+                   ("P4MiniShell", "PS ", "ready", "UART console ready"))
+
+    # -- encrypted vault backup/restore (no plaintext ever leaves the board) --
+    @staticmethod
+    def _vault_state(dev: Any) -> Tuple[Dict[str, str], str]:
+        out = dev.run("vault state", timeout=20)
+        state: Dict[str, str] = {}
+        for line in out.splitlines():
+            # The serial console can glue the prompt to the first output line.
+            line = re.sub(r"^\s*PS\s+\S+>\s*", "", line).strip()
+            if ":" not in line:
+                continue
+            key, _, value = line.partition(":")
+            key = key.strip().lower()
+            if key.startswith("vault."):
+                state[key[6:]] = value.strip()
+        return state, out
+
+    @staticmethod
+    def _vault_files(dev: Any) -> List[str]:
+        out = dev.run("dir /b sd:/VAULT", timeout=30)
+        names: List[str] = []
+        for line in out.splitlines():
+            line = re.sub(r"^\s*PS\s+\S+>\s*", "", line).strip()
+            base = line.replace("\\", "/").rsplit("/", 1)[-1]
+            if base.upper().endswith((".BIN", ".VLT")) and base not in names:
+                names.append(base)
+        return names
+
+    def cmd_vault(self, req: Dict[str, Any], ident: Any) -> Dict[str, Any]:
+        """Back up / restore the ENCRYPTED vault files only.
+
+        The host mirror holds HEADER.BIN, INDEX.BIN and R*.VLT exactly as the
+        device stores them: no plaintext, no DEK and no master password ever
+        cross the wire. Restore is refused while the vault is open and when a
+        vault already exists unless `replace` is set.
+        """
+        port = self.port_for(req)
+        action = str(req.get("action") or "status").lower()
+        mirror = str(req.get("dir") or "").strip()
+        replace = bool(req.get("replace", False))
+        if action not in ("status", "backup", "restore"):
+            raise BridgeError(P.ERR_IO, "vault action must be status|backup|restore")
+        if self.mock:
+            return {"port": port, "action": action, "ok": True, "dir": mirror,
+                    "state": {"name": "default", "exists": "yes", "open": "no",
+                              "records": "0"},
+                    "files": []}
+        session = self.session_for(port, req)
+        self.handshake(session, req, command="vault")
+        dev = session.client.dev
+        state, out = self._vault_state(dev)
+        if action == "status":
+            return {"port": port, "action": action, "ok": True, "state": state,
+                    "files": self._vault_files(dev), "output": out}
+        if not mirror:
+            raise BridgeError(P.ERR_IO, "vault backup/restore needs dir")
+        if action == "backup":
+            if state.get("exists") != "yes":
+                raise BridgeError(P.ERR_NOTFOUND, "no vault on the device")
+            os.makedirs(mirror, exist_ok=True)
+            files: List[Dict[str, Any]] = []
+            for name in self._vault_files(dev):
+                data = dev.pull_file("/sdcard/VAULT/" + name)
+                path = os.path.join(mirror, name)
+                with open(path, "wb") as handle:
+                    handle.write(data)
+                files.append({"name": name, "bytes": len(data), "path": path})
+            return {"port": port, "action": action, "ok": True, "dir": mirror,
+                    "state": state, "files": files}
+        if state.get("open") == "yes":
+            raise BridgeError(P.ERR_CONFLICT, "close the vault before restoring")
+        if state.get("exists") == "yes" and not replace:
+            raise BridgeError(P.ERR_CONFLICT, "vault exists; use --replace")
+        files = []
+        for name in sorted(os.listdir(mirror)):
+            if not name.upper().endswith((".BIN", ".VLT")):
+                continue
+            path = os.path.join(mirror, name)
+            if not os.path.isfile(path):
+                continue
+            with open(path, "rb") as handle:
+                data = handle.read()
+            dev.push_file("/sdcard/VAULT/" + name, data)
+            files.append({"name": name, "bytes": len(data)})
+        return {"port": port, "action": action, "ok": True, "dir": mirror,
+                "state": state, "files": files}
+
     # -- typed diagnostics surface (lazy p4diag package) -------------------
     @staticmethod
     def _load_p4diag():

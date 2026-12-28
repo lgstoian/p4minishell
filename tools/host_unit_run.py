@@ -23,7 +23,7 @@ finding.
 missing or non-executable host ELF is reported as a failure instead of being
 silently skipped (a fresh checkout must build first, or the gate is red).
 
-The build needs a POSIX host (Linux, macOS or WSL2) with ESP-IDF v5.5.6
+The build needs a POSIX host (Linux, macOS or WSL2) with ESP-IDF v5.5.7
 sourced, because the "linux" target is a preview host target.
 """
 import json

@@ -577,6 +577,8 @@ python tools/p4sync --port COM3 --json plan C:\sync /sdcard --apply
 python tools/p4sync --port COM3 pull /sdcard/NOTES.TXT C:\sync\NOTES.TXT
 python tools/p4sync --port COM3 verify /sdcard/NOTES.TXT --crc32 90e37ea3
 python tools/p4sync --port COM3 pkg list
+python tools/p4sync --port COM6 flash                            # write build-tab5 via esptool
+python tools/p4sync --port COM6 vault --action backup --dir C:\vault-backup  # encrypted files only
 python tools/p4sync --port COM3 --json full-image --mirror C:\sync --db demo
 python tools/p4sync/bridge.py --mock                      # JSON lines on stdin/stdout for the GUI
 python tools/p4sync_gate.py --check                       # gate; --self-test = red canaries

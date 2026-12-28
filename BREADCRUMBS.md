@@ -80,6 +80,7 @@ invert the only upward edges. Never add a trampoline.
 | nativeexec | leaf | app | the one fixed-ABI loader for opted-in signed native payloads | [t](test/main/test_native_exec.c), [t](tools/host_native_api_gate.py) | `ai-context.md#module-layering-rules` | `components/nativeexec` |
 | nativepay | leaf | app | opt-in signed native payload envelope parsing and verification | [t](test/main/test_native_payload.c) | `ai-context.md#module-layering-rules` | `components/nativepay` |
 | networking | leaf | net | Wi-Fi/BLE host, HTTP server, MQTT event service | [t](test/main/test_wifi_state.c), [t](test/main/test_netsvc.c), [t](test/main/test_tcpterm.c), [t](test/main/test_httpget.c) | `ai-context.md#module-layering-rules` | `components/networking` |
+| p4crypto | leaf | crypto | PBKDF2-SHA256, AES-256-GCM oneshot, random fill, secure wipe | [t](test/main/test_p4crypto.c), [t](test/main/test_crypt.c) | `ai-context.md#module-layering-rules` | `components/p4crypto` |
 | p4heap | leaf | core | PSRAM-first heap allocator + memory observability | [t](tools/host_mem_gate.py) | `ai-context.md#module-layering-rules` | `components/p4heap` |
 | pim | leaf | data | vCard/iCalendar codecs, sync merge, PIM records + agenda today view | [t](test/main/test_pim.c), [t](test/main/test_pim_carddav.c), [t](test/main/test_import.c) | `ai-context.md#module-layering-rules` | `components/pim` |
 | portal | leaf | net | first-run captive portal | [t](test/main/test_portal.c) | `ai-context.md#module-layering-rules` | `components/portal` |
@@ -95,6 +96,7 @@ invert the only upward edges. Never add a trampoline.
 | tui | leaf | ui | 100x30 cell buffer, draw primitives, workspace/pane/HUD | [t](test/main/test_tui.c) | `ai-context.md#module-layering-rules` | `components/tui` |
 | uitest | leaf | ui | synthetic LVGL pointer/keyboard test verbs | - | `ai-context.md#module-layering-rules` | `components/uitest` |
 | usb | leaf | platform | USB host: MSC/HID/CDC + userial | [t](test/main/test_userial.c) | `ai-context.md#module-layering-rules` | `components/usb` |
+| vault | leaf | crypto | encrypted password vault on SD | [t](test/main/test_vault.c) | `ai-context.md#module-layering-rules` | `components/vault` |
 | video | leaf | media | timed BMP/PNG/JPEG frame slideshow over the one decoder + one cell sampler | [t](test/main/test_video.c), [t](tools/host_video_gate.py) | `ai-context.md#module-layering-rules` | `components/video` |
 | windows | leaf | ui | LVGL window/screen lifecycle | [t](test/main/test_tui.c) | `ai-context.md#module-layering-rules` | `components/windows` |
 | zip | leaf | fs | the ONE ZIP reader | - | `ai-context.md#module-layering-rules` | `components/zip` |
@@ -249,6 +251,7 @@ Every source file's trail (also in `breadcrumbs.json`):
 - `components/command/ui_commands.c` :: module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules
 - `components/command/ui_commands.h` :: module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules
 - `components/command/userial_commands.c` :: module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules
+- `components/command/vault_commands.c` :: module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules
 - `components/command/video_commands.c` :: module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules
 - `components/command/webapp_commands.c` :: module=command :: layer=command :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_assoc.c,test/main/test_screen.c,test/main/test_config.c,test/main/test_breadcrumb.c :: rules=ai-context.md#module-layering-rules
 - `components/db/db.c` :: module=db :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_db.c :: rules=ai-context.md#module-layering-rules
@@ -418,6 +421,8 @@ Every source file's trail (also in `breadcrumbs.json`):
 - `components/networking/tcpterm.c` :: module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules
 - `components/networking/wifi_known.c` :: module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules
 - `components/networking/wifi_known.h` :: module=networking :: layer=leaf :: domain=net :: status=experimental :: tests=test/main/test_wifi_state.c,test/main/test_netsvc.c,test/main/test_tcpterm.c,test/main/test_httpget.c :: rules=ai-context.md#module-layering-rules
+- `components/p4crypto/include/p4crypto.h` :: module=p4crypto :: layer=leaf :: domain=crypto :: status=stable :: tests=test/main/test_p4crypto.c,test/main/test_crypt.c :: rules=ai-context.md#module-layering-rules
+- `components/p4crypto/p4crypto.c` :: module=p4crypto :: layer=leaf :: domain=crypto :: status=stable :: tests=test/main/test_p4crypto.c,test/main/test_crypt.c :: rules=ai-context.md#module-layering-rules
 - `components/p4heap/include/p4heap.h` :: module=p4heap :: layer=leaf :: domain=core :: status=stable :: tests=tools/host_mem_gate.py :: rules=ai-context.md#module-layering-rules
 - `components/p4heap/p4heap.c` :: module=p4heap :: layer=leaf :: domain=core :: status=stable :: tests=tools/host_mem_gate.py :: rules=ai-context.md#module-layering-rules
 - `components/pim/pim.h` :: module=pim :: layer=leaf :: domain=data :: status=stable :: tests=test/main/test_pim.c,test/main/test_pim_carddav.c,test/main/test_import.c :: rules=ai-context.md#module-layering-rules
@@ -453,6 +458,8 @@ Every source file's trail (also in `breadcrumbs.json`):
 - `components/shell/shell_core_internal.h` :: module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules
 - `components/shell/shell_debug.c` :: module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules
 - `components/shell/shell_debug.h` :: module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules
+- `components/shell/shell_key_fifo.c` :: module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules
+- `components/shell/shell_key_fifo.h` :: module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules
 - `components/shell/shell_log.c` :: module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules
 - `components/shell/shell_print.c` :: module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules
 - `components/shell/shell_transcript.c` :: module=shell :: layer=shell :: domain=core :: status=stable :: tests=test/main/test_shell_parser.c,test/main/test_shell_history.c,test/main/test_shell_prompt.c :: rules=ai-context.md#shell-core-rules
@@ -494,11 +501,15 @@ Every source file's trail (also in `breadcrumbs.json`):
 - `components/tui/tui_widgets.h` :: module=tui :: layer=leaf :: domain=ui :: status=stable :: tests=test/main/test_tui.c :: rules=ai-context.md#module-layering-rules
 - `components/uitest/include/ui_test.h` :: module=uitest :: layer=leaf :: domain=ui :: status=stable :: rules=ai-context.md#module-layering-rules
 - `components/uitest/ui_test.c` :: module=uitest :: layer=leaf :: domain=ui :: status=stable :: rules=ai-context.md#module-layering-rules
+- `components/usb/hid_type.c` :: module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules
+- `components/usb/hid_type.h` :: module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules
 - `components/usb/usb.c` :: module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules
 - `components/usb/usb.h` :: module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules
 - `components/usb/usb_hid_layout.c` :: module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules
 - `components/usb/usb_hid_layout.h` :: module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules
 - `components/usb/userial.c` :: module=usb :: layer=leaf :: domain=platform :: status=stable :: tests=test/main/test_userial.c :: rules=ai-context.md#module-layering-rules
+- `components/vault/vault.c` :: module=vault :: layer=leaf :: domain=crypto :: status=experimental :: tests=test/main/test_vault.c :: rules=ai-context.md#module-layering-rules
+- `components/vault/vault.h` :: module=vault :: layer=leaf :: domain=crypto :: status=experimental :: tests=test/main/test_vault.c :: rules=ai-context.md#module-layering-rules
 - `components/video/vga_adapter.c` :: module=video :: layer=leaf :: domain=media :: status=experimental :: tests=test/main/test_video.c,tools/host_video_gate.py :: rules=ai-context.md#module-layering-rules
 - `components/video/vga_adapter.h` :: module=video :: layer=leaf :: domain=media :: status=experimental :: tests=test/main/test_video.c,tools/host_video_gate.py :: rules=ai-context.md#module-layering-rules
 - `components/video/video.c` :: module=video :: layer=leaf :: domain=media :: status=experimental :: tests=test/main/test_video.c,tools/host_video_gate.py :: rules=ai-context.md#module-layering-rules

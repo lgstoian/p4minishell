@@ -126,6 +126,8 @@ public static class BridgeData
     {
         "devices||",
         "diag||",
+        "flash||",
+        "vault|proto,magic.sdfx|v1.8.0",
         "status|proto,board,sd,lock|",
         "shell|proto,magic.sdfx|v1.6.0",
         "push|proto,magic.sdfx,limit.transfer|v1.6.0",

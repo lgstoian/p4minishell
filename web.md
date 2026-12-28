@@ -384,7 +384,7 @@ shipped in vendored LVGL; it adds no new third-party source. See
 
 ### Offline Wikipedia host proof (no board)
 
-Linux/WSL2 with ESP-IDF v5.5.6 sourced. These commands open no serial port and
+Linux/WSL2 with ESP-IDF v5.5.7 sourced. These commands open no serial port and
 are **pre-gates only**:
 
 ```powershell

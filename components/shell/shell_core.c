@@ -1108,6 +1108,8 @@ const shell_help_entry_t shell_core_help_entries[] = {
     { "archive",  "archive create|extract|list|verify ... - USTAR backups with CRC manifest (ERRORLEVEL 0/1/2)" },
     { "backup",   "backup <file> [paths...] - archive DBS + alarms by default (ERRORLEVEL 0/1/2)" },
     { "crypt",    "crypt lock|unlock <src> <dst> [/p:pass|/ask] - password file encryption (ERRORLEVEL 0/1/2)" },
+    { "vault",    "vault status|state|create|open|close|list|find|add|edit|get|totp|copy|type|rm|passwd|gen|strength|autolock|verify|use|vaults|delete|export|import|export-csv|import-csv - encrypted credential vault (TOTP, browser CSV)" },
+    { "hid",      "hid status|select <ble|usb>|type <text> - type text through a BLE/USB HID sink" },
     { "hexview",  "hexview [/t:secs] <file> - 16-byte hex dump pager (ERRORLEVEL 0/1)" },
     { "image",    "image info <file.bmp> | image show [/t:secs] <file.bmp> - BMP metadata / fit-to-screen viewer (ERRORLEVEL 0/1/2)" },
     { "draw",     "draw <box|line|fill|text|bar|table|list|image|run|sprite|clear|window|save|restore|cursor|hold|alt-screen|close|refresh|fullscreen|vga> - TUI drawing; run accepts /fg|/bg (CSS/RGB/DOS), sprite draws an atlas cell (foreground only)" },

@@ -4,7 +4,7 @@ How P4MiniShell protects secrets, what the device lock actually enforces,
 and what is still missing. Read this before exposing a device to an
 untrusted network.
 
-- **Version:** v1.7.6 · **License:** MIT (see [`licence.md`](licence.md))
+- **Version:** v1.8.0 · **License:** MIT (see [`licence.md`](licence.md))
 - Related docs: [`command.md`](command.md) (`security`, `crypt`, `httpd`,
   `pkg`), [`ABI.md`](ABI.md) (package signing), [`readme.md`](readme.md),
   [`release.md`](release.md) (release gate and provisioning).
@@ -71,6 +71,14 @@ report. There is no bug-bounty program.
   **zeroed after every run**, and `/p:` passwords are masked like Wi-Fi
   credentials (`components/command/crypt_commands.c`).
 - Per-file encryption only: `crypt` protects chosen files, not the card.
+- `vault` keeps AES-256-GCM records under a random DEK wrapped by a
+  PBKDF2-SHA256 KEK. The master password and DEK never leave the device and are
+  zeroed on close/auto-lock. The header MAC covers the index hash and each
+  record hash, so a swapped or rolled-back header, index or record is rejected
+  before a secret is released. `vault export` writes the encrypted `P4VEXP1`
+  container. `vault export-csv` is the ONLY plaintext path: it writes every
+  password to the SD card after a YES confirmation, and that file must be
+  deleted as soon as it has been imported elsewhere.
 - The MQTT broker password (`net password`) is read hidden, never echoed,
   and its buffer is **zeroed after every run**; like the Wi-Fi known list it
   is stored on the SD card (`sd:/NET.INI`), readable on any host — the

@@ -12,7 +12,7 @@ only those CURRENT-state sources and rejects a tree where they disagree:
     sdkconfig.m5stack_tab5 must equal the ESP-IDF version in the
     `espressif/idf:vX.Y.Z` container used by .github/workflows/build.yml.
   * Curated current-state docs must not still carry the previous release
-    stamps (`v1.6.0` or `5.5.5`). Historical files (changelog.md,
+    stamps (`v1.6.0` or `5.5.6`). Historical files (changelog.md,
     RELEASE_NOTES_v1.6.0.md) are deliberately NOT read: they are allowed to
     describe the old release.
 
@@ -59,7 +59,7 @@ CURATED_DOCS = (
     "schematics.md",
     os.path.join("test", "README.md"),
 )
-STALE_TOKENS = ("v1.6.0", "5.5.5")  # "v5.5.5" contains "5.5.5"
+STALE_TOKENS = ("v1.6.0", "5.5.6")  # "v5.5.6" contains "5.5.6"
 
 # Legitimate historical/feature-origin mentions inside current-state docs.
 # A "New in v1.6.0" heading or a proof caption explaining that an image is
@@ -86,7 +86,7 @@ IDF_INIT_RE = re.compile(
     re.MULTILINE,
 )
 CI_IDF_RE = re.compile(r"espressif/idf:v(\d+\.\d+\.\d+)")
-STALE_RE = re.compile(r"v1\.6\.0|5\.5\.5")
+STALE_RE = re.compile(r"v1\.6\.0|5\.5\.6")
 # A `vX.Y.Z` stamp newer than the header is a future release: no historical
 # exemption can apply, because history never contains a version that has not
 # shipped yet. Past versions are left to STALE_RE/HISTORICAL_PHRASES so release
@@ -105,7 +105,7 @@ def future_stamps(text: str, current: str):
     """Yield (line_number, stamp) for stamps newer than ``current``.
 
     Only stamps on the header's own major line are considered. ESP-IDF and
-    third-party versions share the ``vX.Y.Z`` shape (``v5.5.6`` today), so a
+    third-party versions share the ``vX.Y.Z`` shape (``v5.5.7`` today), so a
     bare numeric comparison would call every IDF release a future firmware
     version; a firmware stamp carries the firmware major (``v1.7.1``).
     """
@@ -187,7 +187,7 @@ def required_sources():
     return [YAML_FILE, HEADER_FILE, CI_FILE] + list(SDKCONFIG_FILES) + curated_doc_paths()
 
 
-def clean_sources(project_version="1.7.0", idf_version="5.6.0"):
+def clean_sources(project_version="1.7.0", idf_version="5.5.7"):
     """A fully consistent in-memory tree, used as the --self-test green case."""
     sources = {
         YAML_FILE: 'config_version: "%s"\n' % project_version,
@@ -306,17 +306,17 @@ def self_test() -> int:
                   ["config_version"], False))
 
     stale_sdkconfig = clean_sources()
-    stale_sdkconfig[SDKCONFIG_FILES[0]] = 'CONFIG_IDF_INIT_VERSION="5.5.5"\n'
+    stale_sdkconfig[SDKCONFIG_FILES[0]] = 'CONFIG_IDF_INIT_VERSION="5.5.6"\n'
     cases.append(("stale sdkconfig version rejected", stale_sdkconfig,
                   ["CONFIG_IDF_INIT_VERSION"], False))
 
     wrong_ci = clean_sources(idf_version="5.6.0")
-    wrong_ci[CI_FILE] = "container: espressif/idf:v5.5.5\n"
+    wrong_ci[CI_FILE] = "container: espressif/idf:v5.5.6\n"
     cases.append(("wrong CI container tag rejected", wrong_ci,
                   ["espressif/idf"], False))
 
     stale_doc = clean_sources()
-    stale_doc["AGENTS.md"] = "# Version: v1.6.0 (ESP-IDF v5.5.5)\n"
+    stale_doc["AGENTS.md"] = "# Version: v1.6.0 (ESP-IDF v5.5.6)\n"
     cases.append(("stale doc stamp rejected", stale_doc,
                   ["stale doc stamp", "AGENTS.md"], False))
 

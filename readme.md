@@ -118,7 +118,7 @@ per-app proofs (including the browser, dashboard and live Wikipedia render) are
 in the [reference app gallery](docs/apps.md) and
 [`docs/assets/README.md`](docs/assets/README.md).
 
-Reproduce the HTML and visual proofs without a board (Linux/WSL2, ESP-IDF v5.5.6
+Reproduce the HTML and visual proofs without a board (Linux/WSL2, ESP-IDF v5.5.7
 sourced):
 
 ```powershell
@@ -194,18 +194,21 @@ background jobs, and a C app ABI included.
 
 ---
 
-## Current state (v1.7.6)
+## Current state (v1.8.0)
 
-v1.7.6 is frozen on **ESP-IDF v5.5.6**. It is the **diagnostics and renderer
-integrity release** on top of the verified v1.7.0–v1.7.2 line: the on-board
-Unity suite is green (**866 tests, 0 failures, 2 ignored** on each board), the
-v1.7.0 line passed three consecutive clean full `p4test` sweeps on both boards
-plus dogfood and 20/20 boot soaks (F27 closed), v1.7.1 fixed cold power-on on
-the JC1060P470C (the runtime GDB stub config), and v1.7.2 closed the last open
-entries in [`bugs.md`](bugs.md). The v1.7.3 work adds a real board-diagnostics
-layer (`tools/p4diag/`, the `s31`–`s34` suites and the `apps` sweep), fixes
-the TUI/gfx/display defects it exposed, and redesigns P4Sync as the diagnostics
-workbench (module split, typed `diag` command, GUI Diagnostics page). Both
+v1.8.0 is frozen on **ESP-IDF v5.5.7** and **LVGL 9.6.1**. It is the
+**encrypted vault and renderer-polish release** on top of the verified v1.7.x
+line: a device-rooted credential vault (`vault` command, AES-256-GCM records
+under a random DEK wrapped by a PBKDF2-HMAC-SHA256 KEK, no plaintext export),
+a watchdog-safe PBKDF2 path, a 256-deep key queue so long prompt lines are not
+truncated, the Tab5 ANSI-colour and scroll fixes (16 ms LVGL refresh, 64-row
+window, plain-during-scroll fast path), and `p4sync flash` as the one
+deployment path (esptool from the build's own `flash_args`, with a post-flash
+boot probe). The on-board Unity suite is green (**873 tests, 0 failures, 2
+ignored** on COM3, including the new `test_p4crypto.c`/`test_vault.c` cases);
+v1.7.1 fixed cold power-on on the JC1060P470C (the runtime GDB stub config);
+the v1.7.3 diagnostics layer (`tools/p4diag/`, the `s31`–`s34` suites and the
+`apps` sweep) and the P4Sync workbench remain in place. Both
 boards run the new default orientations: COM3 `jc1060p470c` portrait
 (`ROTATE=90`) and COM6 `m5stack_tab5` landscape (`ROTATE=90`). The genuine
 host pre-gates remain pre-gates only, never hardware sign-off (see
@@ -219,6 +222,44 @@ MIPI-CSI camera whose init is verified with `snap` still honest-failing and
 labelled experimental). See [`test/README.md`](test/README.md) for the current
 unit-test count and [`tools/README.md`](tools/README.md) for the hardware
 drivers.
+
+**New in v1.8.0 (all additive):**
+
+- **Encrypted credential vault.** `vault status|state|create|open|close|lock|
+  list|find|add|edit|get|totp|copy|rm|passwd|gen|strength|autolock|verify|use|
+  vaults|delete|export|import|export-csv|import-csv` keeps AES-256-GCM records on
+  `sd:/VAULT/` under a random DEK wrapped by a PBKDF2-HMAC-SHA256 KEK. The header
+  MAC covers the index hash (checked on open) and every record hash is checked on
+  get, so swapped or rolled-back data is rejected; `vault verify` re-checks the
+  whole vault. `security lock`, boot lock and auto-lock close it. See
+  [`vault.md`](vault.md) for the full password-manager tutorial.
+- **Encrypted and browser CSV interchange.** `vault export`/`import` use the
+  streamed `P4VEXP1` container (passphrase + PBKDF2 + AES-256-GCM).
+  `vault export-csv`/`import-csv` speak the Chrome/Edge
+  `name,url,username,password,note` order plus Bitwarden and Firefox headers;
+  CSV export is explicitly PLAINTEXT and YES-gated.
+- **One shared CSV core.** `components/storage/storage_csv.c` now owns quoting,
+  field writing, stream reading and in-memory record parsing (quoted newlines
+  included); the `csv` grid, `import`/`export`, the spreadsheet app and the
+  vault all use it.
+- **HID typing sinks.** A shared `hid_type` registry plus `hid_ascii_to_key()`
+  map text to boot-keyboard reports. `bluetooth hid on` advertises the board as
+  a BLE keyboard (HID service `0x1812`, keyboard appearance); `vault type
+  <name>` types a record's password to the paired host, and `hid type <text>`
+  does the same for arbitrary text. USB HID *device* mode is not wired on these
+  boards (USB-C is the USB-Serial/JTAG console, USB-A is the OTG host), so the
+  USB sink reports `ESP_ERR_NOT_SUPPORTED`; a board with a USB OTG device port
+  can replace it.
+- **Watchdog-safe crypto.** `components/p4crypto/` implements PBKDF2 itself and
+  yields every 1 000 iterations so the idle task feeds the task watchdog; a
+  100 000-iteration `vault open` no longer panics the board.
+- **`p4sync flash`.** The host CLI/bridge/GUI writes the current IDF build with
+  esptool from the build's own `flash_args`, resolves the board from `--board` or
+  the USB-serial binding (never the running firmware), and proves the shell came
+  back (`--build-dir`, `--no-verify`).
+- **Renderer/scroll integrity.** Tab5 ANSI colour restored (384-span window cap,
+  64-row window) and scrolling smoothed (16 ms LVGL refresh, 192 px margin,
+  plain-during-scroll fast path that restores colour at rest).
 
 **New in v1.6.0 (all additive):**
 
@@ -506,7 +547,7 @@ surfaces from every app.
 
 ### 1. Prerequisites
 
-- [ESP-IDF **v5.5.6**](https://docs.espressif.com/projects/esp-idf/) and the
+- [ESP-IDF **v5.5.7**](https://docs.espressif.com/projects/esp-idf/) and the
   `esp32p4` toolchain.
 - An ESP32-P4 board with a MIPI-DSI display and touch — the ESP32-P4 Function
   EV Board / JC1060P470C (JD9165 1024x600 + GT911) is the reference, and the
@@ -520,7 +561,7 @@ surfaces from every app.
 
 ```powershell
 # Source ESP-IDF (adjust the path to your install)
-$env:IDF_PATH = "<path-to-esp-idf-v5.5.6>"
+$env:IDF_PATH = "<path-to-esp-idf-v5.5.7>"
 . $env:IDF_PATH\export.ps1
 
 # From the repository root:
@@ -856,7 +897,7 @@ Two first-class board profiles ship under `boards/` (select with
 `-DP4_BOARD=<name>`, default `jc1060p470c`). Both are ESP32-P4 + ESP32-C6 with
 LVGL 9.6.0~1 (esp_lvgl_port 2.9.0), FATFS SD storage (255-char long filenames),
 USB host (MSC at `/usb0` + HID keyboard/mouse + lazy CDC-ACM serial), and
-ESP-IDF v5.5.6. Full bring-up checklist in [`PORTING.md`](PORTING.md).
+ESP-IDF v5.5.7. Full bring-up checklist in [`PORTING.md`](PORTING.md).
 
 | Component | JC1060P470C (reference) | M5Stack Tab5 |
 |-----------|-------------------------|--------------|
@@ -911,6 +952,7 @@ of truth is `sdkconfig.defaults`). Adding a board is documented in
 | [tutorial_native.md](tutorial_native.md) | Write a native `applib` app |
 | [tutorial_edit.md](tutorial_edit.md) | Complete `edit` editor guide |
 | [editor.md](editor.md) | `edit` quick reference |
+| [vault.md](vault.md) | Password-manager tutorial: create/open, records, TOTP, generator, auto-lock, named vaults, encrypted export, browser CSV import/export, P4Sync backup |
 | [command.md](command.md) | Complete command reference |
 | [batch.md](batch.md) | Batch app language spec (loops, arrays, strings, game kit) — the single file for writing `.bat` apps |
 | [architecture.md](architecture.md) | System views: context, runtime flows, concurrency, memory, power/reset domains, persistence, board layer, ADRs |
