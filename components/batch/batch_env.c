@@ -1035,6 +1035,7 @@ static const char *shell_expand_named_value(const char *token, char *errorlevel_
     if (shell_text_equals_ignore_case(token, "DATE") ||
         shell_text_equals_ignore_case(token, "TIME") ||
         shell_text_equals_ignore_case(token, "RANDOM") ||
+        strncasecmp(token, "RANDOM(", 7) == 0 ||
         shell_text_equals_ignore_case(token, "CD")) {
         /* DOS/cmd-style dynamic variables. They always win over a user
          * variable of the same name. */
@@ -1049,13 +1050,21 @@ static const char *shell_expand_named_value(const char *token, char *errorlevel_
                     int lo = (int)strtol(inner, NULL, 10);
                     int hi = (int)strtol(comma + 1, NULL, 10);
                     if (hi > lo) {
-                        int range = hi - lo + 1;
-                        /* Use rejection sampling to avoid modulo bias */
-                        int limit = (0x7FFF / range) * range;
-                        while (r >= limit) {
-                            r = (int)(esp_random() & 0x7FFF);
+                        /* %RANDOM% is 0..32767, so a span larger than that
+                         * cannot be sampled uniformly. Guard the subtraction
+                         * against overflow and skip the bounded form rather
+                         * than dividing by a zero rejection limit (endless
+                         * loop for a range > 32767). */
+                        long long span = (long long)hi - (long long)lo + 1;
+                        if (span > 0 && span <= 0x7FFF) {
+                            int range = (int)span;
+                            /* Rejection sampling avoids modulo bias. */
+                            int limit = (0x7FFF / range) * range;
+                            while (r >= limit) {
+                                r = (int)(esp_random() & 0x7FFF);
+                            }
+                            r = lo + (r % range);
                         }
-                        r = lo + (r % range);
                     }
                 }
             }
@@ -1217,6 +1226,19 @@ static const char *shell_expand_token_text(char *token, char *errorlevel_buf,
  * stay legal because `%VAR:old=new%` is a real token. */
 static bool shell_expand_name_like(const char *s, size_t len)
 {
+    /* `%RANDOM(min,max)%` is a documented bounded form whose parentheses and
+     * comma would otherwise be rejected as a "sentence between percents" and
+     * leave the token unexpanded. Accept exactly that shape: a `RANDOM(`
+     * prefix, a closing `)` and only digits/comma/space/minus inside. */
+    if (len > 7 && strncasecmp(s, "RANDOM(", 7) == 0 && s[len - 1] == ')') {
+        for (size_t i = 7; i + 1 < len; i++) {
+            unsigned char c = (unsigned char)s[i];
+            if (!(isdigit(c) || c == ',' || c == ' ' || c == '-')) {
+                return false;
+            }
+        }
+        return true;
+    }
     for (size_t i = 0; i < len; i++) {
         unsigned char c = (unsigned char)s[i];
 

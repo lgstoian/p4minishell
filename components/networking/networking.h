@@ -420,6 +420,14 @@ int networking_http_cookie_count(void);
 bool networking_http_cookie_at(int index, networking_cookie_t *out);
 
 /**
+ * True when @p cookie has an expiry at or before @p now. A 0 expiry is a
+ * session cookie and never expires. Pure: no jar access, so it is testable
+ * without a request.
+ */
+bool networking_cookie_is_expired(const networking_cookie_t *cookie,
+                                  uint32_t now);
+
+/**
  * Add (or replace) a cookie for @p domain. @p expires_ts is a unix
  * timestamp, or 0 for a session cookie. Returns false on OOM/bad input.
  */

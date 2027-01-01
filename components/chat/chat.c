@@ -45,6 +45,10 @@ typedef struct {
 
 struct chat_instance_s {
     chat_config_t config;
+    /* 802.11 SSID maximum (32 bytes). The handle owns this copy: the caller's
+     * argv buffer is not guaranteed to outlive chat_start(), and `chat status`
+     * reads config.ap_ssid long after the starting command has returned. */
+    char ap_ssid[32];
     esp_netif_t *ap_netif;
     httpd_handle_t httpd;
     int8_t saved_tx_power;
@@ -189,6 +193,10 @@ esp_err_t chat_start(const chat_config_t *config, chat_handle_t *out_handle)
     }
 
     h->config = *config;
+    if (config->ap_ssid != NULL) {
+        strlcpy(h->ap_ssid, config->ap_ssid, sizeof(h->ap_ssid));
+        h->config.ap_ssid = h->ap_ssid;
+    }
     h->inbox_cap = config->inbox_max;
     h->log_cap = config->log_max;
     h->inbox = calloc(config->inbox_max, sizeof(chat_msg_t));

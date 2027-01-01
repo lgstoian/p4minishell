@@ -3,8 +3,10 @@
 # The P4Sync desktop companion is hard-tied to the firmware release: the same
 # tag builds the firmware, packages the standalone P4Sync bundle, runs the
 # P4Sync release gate, and uploads every artifact (including the p4sync zip)
-# to the GitHub release. A board-free gate pass is a pre-gate only, never
-# hardware sign-off (harness.md §0/§2.2).
+# to the GitHub release. The Tab5 job also validates and stages the
+# burner.m5stack.com package (m5burner-*); the actual upload is a post-release
+# step, not part of CI (burner.md). A board-free gate pass is a pre-gate only,
+# never hardware sign-off (harness.md §0/§2.2).
 name: release
 
 on:
@@ -33,10 +35,23 @@ jobs:
         run: |
           . $IDF_PATH/export.sh
           python tools/make_release.py bins --board ${{ matrix.board }} --build-dir build
+      # burner.m5stack.com takes one merged .bin flashed at 0x0; only the Tab5
+      # is staged. The upload itself is a post-release step (burner.md).
+      - name: Validate/stage the M5Burner package (Tab5)
+        if: matrix.board == 'm5stack_tab5'
+        run: |
+          . $IDF_PATH/export.sh
+          python tools/make_release.py burner --board ${{ matrix.board }} --version "${GITHUB_REF_NAME}"
       - uses: actions/upload-artifact@v4
         with:
           name: firmware-${{ matrix.board }}
           path: release/p4minishell-${{ matrix.board }}.bin
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: matrix.board == 'm5stack_tab5'
+        with:
+          name: m5burner-tab5
+          path: release/m5burner/
           if-no-files-found: error
 
   c6:
@@ -82,6 +97,11 @@ jobs:
           . $IDF_PATH/export.sh
           python3 tools/host_all_gates.py --jobs 4
           python3 tools/green_guard.py --strict
+      - name: Credential and burner canaries
+        run: |
+          . $IDF_PATH/export.sh
+          python3 tools/secret_guard.py --check
+          python3 tools/make_release.py burner --self-test
 
   # Package the standalone P4Sync bundle, re-run the contract gates, and upload
   # every release artifact. The release gate opens the bundle and verifies the
@@ -103,6 +123,12 @@ jobs:
           pattern: c6-images
           path: release
           merge-multiple: true
+      - name: Download the M5Burner package
+        uses: actions/download-artifact@v4
+        with:
+          pattern: m5burner-tab5
+          path: release/m5burner
+          merge-multiple: true
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -113,6 +139,8 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Source archive
         run: python tools/make_release.py srczip
+      - name: Validate the M5Burner package
+        run: python tools/make_release.py burner --version "${{ github.ref_name }}" --check
       - name: Package the standalone P4Sync bundle
         run: python tools/make_release.py p4sync
       - name: Write SHA256SUMS
@@ -128,6 +156,8 @@ jobs:
             --generate-notes `
             release/p4minishell-jc1060p470c.bin `
             release/p4minishell-m5stack_tab5.bin `
+            release/m5burner/p4minishell-m5stack_tab5-${{ github.ref_name }}.bin `
+            release/m5burner/M5BURNER.json `
             release/esp32c6_hosted_slave-jc1060p470c.bin `
             release/esp32c6_hosted_slave-m5stack_tab5.bin `
             release/p4minishell-src.zip `

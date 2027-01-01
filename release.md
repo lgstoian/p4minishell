@@ -112,7 +112,7 @@ last campaign:
    python tools/host_audio_gate.py --check       # audio engine: 179 checks, +23 canaries
    python tools/host_video_gate.py --check       # video/EPUB/archive: 18 assertions, +15 canaries
    python tools/host_engine3d_gate.py --check    # 3D engine: 4 fixtures / 58 assertions, +16 canaries
-   python tools/host_all_gates.py                # 98 gates / 46 canaries, board-free
+   python tools/host_all_gates.py                # 104 gates / 50 canaries, board-free
    ```
 
    These v1.6 host gates and the visual proof gates compile or drive shipped
@@ -200,7 +200,7 @@ a raw serial port.
 |---|------|---------|----------------|
 | 0 | Static gates | `python tools/p4test_run.py --static` | green guard + comment index + breadcrumbs all OK |
 | 0b | Host unit lane (pre-gate) | `python3 tools/host_gen_runner.py --check && python3 tools/host_unit_run.py --static && python3 tools/host_unit_run.py --build` | up to date, manifest OK, 0 failures. Needs Linux/WSL2; **never** a substitute for step 2 |
-| 0c | v1.7 host gates + app/browser/visual pre-gates | `python tools/host_batch_run.py --check`, `host_webapp_gate.py --check`, `host_browser_gate.py --check`, `host_browser_app_gate.py --check`, `host_tui_gate.py --check`, `host_modal_gate.py --check`, `gfx_toolkit_test.py --host`, `host_apps_gate.py --check`, `host_app_coverage_gate.py --check`, `p4diag.py --self-test`, `host_diag_gate.py --check/--self-test`, `coverage_gate.py --check/--self-test`, `host_all_gates.py` (incl. `browser`/`browser_canary`, `visual`/`visual_canary`, `diag`/`diag_canary`, `coverage`/`coverage_canary`) | 21 apps, 659 host assertions PASS, 47 honest SKIPs; `host_all_gates.py` 98 gates (46 canaries, incl. `p4sync`, `os`, `power`, `audio`, `video`, `engine3d`, `lufa`, `diag`, `coverage` and their canaries); webapp gate 19 fixtures / 1040 assertions, browser gate 18 fixtures / 1003 assertions; no serial port, no hardware sign-off |
+| 0c | v1.7 host gates + app/browser/visual pre-gates | `python tools/host_batch_run.py --check`, `host_webapp_gate.py --check`, `host_browser_gate.py --check`, `host_browser_app_gate.py --check`, `host_tui_gate.py --check`, `host_modal_gate.py --check`, `gfx_toolkit_test.py --host`, `host_apps_gate.py --check`, `host_app_coverage_gate.py --check`, `p4diag.py --self-test`, `host_diag_gate.py --check/--self-test`, `coverage_gate.py --check/--self-test`, `host_all_gates.py` (incl. `browser`/`browser_canary`, `visual`/`visual_canary`, `diag`/`diag_canary`, `coverage`/`coverage_canary`) | 21 apps, 659 host assertions PASS, 47 honest SKIPs; `host_all_gates.py` 104 gates (50 canaries, incl. `p4sync`, `os`, `power`, `audio`, `video`, `engine3d`, `lufa`, `diag`, `coverage` and their canaries); webapp gate 19 fixtures / 1040 assertions, browser gate 18 fixtures / 1003 assertions; no serial port, no hardware sign-off |
 | 0d | Visual proof gates (pre-gate) | `python tools/make_web_screenshots.py --check`, `python tools/visual_proof_gate.py --check`, `python tools/visual_proof_gate.py --self-test` | DOS palette, CP437 box borders, ink bands, distinct screen signatures, red canaries all pass; host proofs only, no device capture or hardware sign-off |
 | 0e | P4Sync CLI/bridge + GUI (pre-gate) | `python tools/p4sync_gate.py --check`, `python tools/p4sync_gate.py --self-test`, `python tools/p4sync_gate.py --parity`; on Windows `dotnet build apps/p4sync_gui/P4SyncGui.sln -c Release` and `dotnet run --project apps/p4sync_gui/tests/P4SyncBridge.Tests` | 64 bridge/CLI checks + 25 red canaries + 78 parity checks; GUI build 0 warnings/0 errors, 24 console assertions; no serial port, no board, no firmware change |
 | 0f | Deep diagnostics (v1.7.3) | `python tools/p4diag.py --port COM3 --profile full --out screenshots/diag/<run>`, same on COM6; `python tools/p4test_run.py --boards COM3,COM6 --only s31_panel_truth,s32_tui_render,s33_gfx_conformance,s34_shell_display` | every probe PASS (panel/display/tui/gfx/layout/soak/apps 29/29 apps), `report.json`/`report.md` artifacts written, `s31`–`s34` green both boards; `setup_board.py --check` matches the per-board profile (COM3 portrait, COM6 landscape) |
@@ -217,6 +217,21 @@ After flashing the test app, **reflash the main firmware** before the next step.
 
 Steps 3–5 and 7 must pass on **both** boards. Step 5 is the F6/Tab5 hosted-SDIO
 storm gate (it counts the storm signatures, not just PASS/FAIL).
+
+**Shorter full sweep.** The full tier is ~2 h+ because `s14_apps`,
+`s25_apps_gallery`, `s27_apps_layout` and the live suites are long. Split the
+sorted suite list across the two boards and run them concurrently (roughly half
+the wall clock; every suite still runs once):
+
+```powershell
+python tools/p4test_run.py --port COM3 --shard 0/2 --keep-going --retry 1 --json screenshots/shard0.json
+python tools/p4test_run.py --port COM6 --shard 1/2 --keep-going --retry 1 --json screenshots/shard1.json
+```
+
+The sharded run gives up the same-suite-on-both-boards differential (each suite
+runs on one board); keep an unsharded `--boards COM3,COM6 --tier full` for the
+official two-board run, or follow the shards with `--boards COM3,COM6 --tier fast`
+for the differential.
 
 ---
 
@@ -243,10 +258,21 @@ python tools/make_release.py p4sync
 
 # SHA256SUMS over everything in release/, including the P4Sync zip
 python tools/make_release.py manifest
+
+# M5Stack burner package for the Tab5 (validate + stage release/m5burner/)
+python tools/make_release.py burner
 ```
 
 `python tools/make_release.py all` runs bins + c6 + srczip + p4sync + manifest
 in one step; pass `--skip-p4sync` on a host without the .NET 10 SDK.
+
+The M5Stack burner (burner.m5stack.com) takes a single merged `.bin` written at
+`0x0`. `make_release.py burner` validates the Tab5 image's shape (bootloader
+`0x2000`, partition magic `0xAA50` at `0x8000`, app magic `0xE9` at `0x10000`,
+16 MB flash), stages it as `release/m5burner/p4minishell-m5stack_tab5-<version>.bin`
+and writes `release/m5burner/M5BURNER.json`; `--check` validates without staging
+and `--self-test` is the red canary. The upload itself is a post-release browser
+step — see [`burner.md`](burner.md).
 
 Artifacts produced under `release/`:
 
@@ -257,6 +283,7 @@ Artifacts produced under `release/`:
 | `esp32c6_hosted_slave-<board>.bin` | ESP32-C6 co-processor app image (per board) | `make_release.py c6` |
 | `p4minishell-src.zip` | committed source tree minus `managed_components/`, plus `RESTORE.md` (`git archive`) | `make_release.py srczip` |
 | `p4sync-windows-x64-v1.7.3.zip` | standalone Windows 11 desktop companion: self-contained WPF GUI binary (`P4SyncGui.exe`), full agent CLI + JSON bridge, the harness modules it imports, launcher, guide and licence | `make_release.py p4sync` |
+| `m5burner/p4minishell-m5stack_tab5-<version>.bin` + `m5burner/M5BURNER.json` | burner.m5stack.com package for the Tab5 (single merged `.bin` written at `0x0`, plus the developer-upload manifest) | `make_release.py burner` |
 | `SHA256SUMS` | checksums of the above, including the P4Sync zip | `make_release.py manifest` |
 
 The source zip is the committed tree: the P4Sync host CLI/bridge
@@ -282,6 +309,8 @@ repository root; the tag must already be pushed):
 gh release create v1.7.3 --title "v1.7.3" --notes-file RELEASE_NOTES_v1.7.3.md `
   release/p4minishell-jc1060p470c.bin `
   release/p4minishell-m5stack_tab5.bin `
+  release/m5burner/p4minishell-m5stack_tab5-v1.7.3.bin `
+  release/m5burner/M5BURNER.json `
   release/esp32c6_hosted_slave-*.bin `
   release/p4minishell-src.zip `
   release/p4sync-windows-x64-v1.7.3.zip `
@@ -395,7 +424,13 @@ the archive tool, not a golden image.
   demand and ignored (`*.priv.pem`); the committed native fixture ships only
   the public half. P4Sync GUI credentials stay in Windows Credential Manager
   (DPAPI fallback under `%APPDATA%`), never in the tree or the zip. `pkg`
-  signing keys stay with the distributor.
+  signing keys stay with the distributor. `python tools/secret_guard.py --check`
+  scans the tracked tree for a likely credential (PEM key, known token shapes, a
+  literal secret assigned to a credential-looking key, an e-mail + password
+  pair, or a tracked `.env`/`.pem`/`*credential*`/`wifi_local.json` file) and
+  refuses the release if one is present; `--self-test` is the red canary. The
+  burner account is provided from the environment or a secret store, never the
+  repository ([`burner.md`](burner.md) §4).
 - **SPDX headers** on every source file; run the AI-comment sweep again after the
   final doc pass.
 

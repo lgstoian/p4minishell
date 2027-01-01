@@ -196,6 +196,7 @@ extern void test_batch_fora_collect(void);
 extern void test_batch_switch_select(void);
 extern void test_batch_shift_parse_start(void);
 extern void test_batch_forf_option_defaults(void);
+extern void test_batch_str_split_and_bounded_random(void);
 
 extern void test_debug_log_push_and_read(void);
 extern void test_debug_log_warning_count(void);
@@ -867,6 +868,7 @@ extern void test_locale_parse_names_and_codes(void);
 extern void test_cookie_store_and_scope(void);
 extern void test_cookie_delete_and_clear(void);
 extern void test_cookie_rejects_malformed_headers(void);
+extern void test_cookie_expiry_is_honoured(void);
 extern void test_cookie_capacity_eviction(void);
 extern void test_error_code_string_known(void);
 extern void test_error_code_string_unknown(void);
@@ -1179,6 +1181,7 @@ void app_main(void)
     RUN_TEST(test_batch_switch_select);
     RUN_TEST(test_batch_shift_parse_start);
     RUN_TEST(test_batch_forf_option_defaults);
+    RUN_TEST(test_batch_str_split_and_bounded_random);
     UNITY_END();
 
     /* Variable expansion tests */
@@ -2008,6 +2011,7 @@ void app_main(void)
     RUN_TEST(test_cookie_store_and_scope);
     RUN_TEST(test_cookie_delete_and_clear);
     RUN_TEST(test_cookie_rejects_malformed_headers);
+    RUN_TEST(test_cookie_expiry_is_honoured);
     RUN_TEST(test_cookie_capacity_eviction);
     RUN_TEST(test_error_code_string_known);
     RUN_TEST(test_error_code_string_unknown);

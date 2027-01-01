@@ -128,6 +128,10 @@ void shell_command_str(int argc, char **argv)
     bool is_rev = (strcasecmp(argv[1], "/rev") == 0);
     /* `/pad` shares P with `/split`: match its full switch text too. */
     bool is_pad = (strcasecmp(argv[1], "/pad") == 0);
+    /* `/split` shares the leading `s` with `/sub` (flag 'S'), so it must be
+     * matched by its full switch text; the old `flag == 'P'` test could never
+     * match and the split branch was unreachable. */
+    bool is_split = (strcasecmp(argv[1], "/split") == 0);
     /* `/lower` shares L with `/len`; the length branch below would otherwise
      * catch it first (the old `flag == 'W'` test could never match). */
     bool is_lower = (strcasecmp(argv[1], "/lower") == 0);
@@ -331,11 +335,19 @@ void shell_command_str(int argc, char **argv)
     }
 
     /* /split VAR DELIM DEST — split VAR on DELIM, emit DEST[0..n-1] */
-    if (flag == 'P' && argc >= 5) {
+    if (is_split && argc >= 5) {
         const char *val = str_read_var(argv[2]);
         const char *delim = argv[3];
         const char *dest_name = argv[4];
         size_t dlen = strlen(delim);
+
+        /* An empty delimiter makes strstr() return p forever, so the split
+         * loop never advances. Reject it instead of hanging the worker. */
+        if (dlen == 0) {
+            shell_print_error("str /split: delimiter must not be empty");
+            batch_set_errorlevel(1);
+            return;
+        }
 
         /* Clear any existing dest array */
         char len_name[P4_CONFIG_ENV_NAME_BYTES];

@@ -1,4 +1,4 @@
-# P4MiniShell Unit Tests (firmware v1.8.0)
+# P4MiniShell Unit Tests (firmware v1.8.1)
 
 This directory contains the unit tests for the P4MiniShell components. They use
 the Unity framework (included in ESP-IDF) and run in two places:
@@ -13,12 +13,13 @@ Last recorded hardware baseline (v1.8.0, 2026-12-27): **888 tests, 0 failures,
 The host lane generates **402 cases**; the last recorded host run was 395/0/0
 (WSL2 lane, before the v1.8.0 additions). The new `test_shell_key_fifo.c` cases
 are host-capable and must be run on Linux/WSL2 before quoting a host number. The current static case
-count is **888** (what `tools/green_guard.py` sees in `test/main/test_*.c`:
+count is **890** (what `tools/green_guard.py` sees in `test/main/test_*.c`:
 `RUN_TEST` registrations + self-registering `TEST_CASE`s, including the v1.6
 native-payload/loader, gfx toolkit, TUI frame/widget, modal and HTML/JS cases,
-the v1.7.6 modal-grid and CSS-layout cases, and the v1.8.0 `test_p4crypto.c`,
+the v1.7.6 modal-grid and CSS-layout cases, the v1.8.0 `test_p4crypto.c`,
 `test_vault.c`, shared-CSV multiline/quoted cases and `test_hid.c` HID
-map/registry cases), and the generated host runner expects **402** cases
+map/registry cases, the new HTTP cookie-expiry case and the batch `str /split`
+/ `%RANDOM` regression case), and the generated host runner expects **402** cases
 (`tools/host_test_manifest.json`). Refresh the hardware and host run counts with `tools/unit_run.py`
 and `tools/host_unit_run.py` before quoting them as verified; the difference
 between the static target count and a hardware run is cases that only compile
@@ -241,7 +242,7 @@ serial port:
   saved fixture, not live HTTPS or the 2000-row device page. Live input and
   glass taps remain DEVICE-ONLY. `tools/host_browser_app_gate.py --check` adds
   the browser app scene + 15 wiring checks (9 canaries).
-  `python tools/host_all_gates.py` now reports **98 gates, 46 canaries**
+  `python tools/host_all_gates.py` now reports **104 gates, 50 canaries**
   (`browser`/`browser_canary`, `browser_app`, `visual`/`visual_canary`,
   `p4sync`/`p4sync_canary`, the new `os`/`power`/`audio`/`video`/
   `engine3d` gates plus their canaries, and the v1.7.3 `diag`/`diag_canary`

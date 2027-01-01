@@ -12,7 +12,24 @@ See [`readme.md`](readme.md) for the feature tour and
 
 ---
 
-## Current state and deferred work (after v1.7.3)
+## Current state and deferred work (after v1.8.0)
+
+### Shipped in v1.8.0 — encrypted vault, shared CSV, renderer integrity
+
+- **Encrypted credential vault**: `components/p4crypto` (PBKDF2-HMAC-SHA256,
+  AES-256-GCM, secure wipe) + `components/vault` (random DEK wrapped by a KEK;
+  header-MAC-covered index hash and per-record hash; `vault`
+  status/create/open/list/add/edit/get/totp/copy/rm/passwd/gen/strength/
+  autolock/verify/use/vaults/delete/export/import/export-csv/import-csv).
+- **Shared CSV core**: `components/storage/storage_csv.c` owns quoting, field
+  writing, stream reading and multiline record parsing; the `csv` grid,
+  `import`/`export`, SHEET and the vault all use it.
+- **BLE HID typing + key FIFO**: `components/usb/hid_type.c` registers a
+  boot-keyboard HID service; `vault type`/`hid type` send ordered reports via
+  `components/shell/shell_key_fifo.c`.
+- **Renderer/scroll integrity**: Tab5 ANSI colour (F49) and smoothed scroll
+  (F50); 256-deep key queue (F47); `p4sync flash`.
+- **ESP-IDF 5.5.7 + LVGL 9.6.1** on both board profiles.
 
 ### Shipped in v1.7.3 — diagnostics and renderer integrity
 
@@ -31,7 +48,7 @@ See [`readme.md`](readme.md) for the feature tour and
 - **Default board orientations**: COM3 `jc1060p470c` portrait (`ROTATE=90`),
   COM6 `m5stack_tab5` landscape (`ROTATE=90`).
 
-### Deferred hardware / verification (after v1.7.3)
+### Deferred hardware / verification (after v1.8.0)
 
 - **Plug-in actor experiment** ([`bugs.md`](bugs.md) V24): determine whether
   the Windows driver or an auto-opening process asserts DTR/RTS at

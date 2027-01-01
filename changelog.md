@@ -12,6 +12,57 @@ release. For the current feature set see [`readme.md`](readme.md), for the
 grouped history and future direction see [`roadmap.md`](roadmap.md), and for
 open bugs see [`bugs.md`](bugs.md).
 
+## [v1.8.1] - 2027-01-01
+
+> **Toolchain freeze + release-integrity release.** Freezes ESP-IDF 5.5.7 and
+> LVGL 9.6.1 across the host, test and ESP32-C6 projects, adds a
+> managed-version gate, fixes a set of batch/networking/chat defects, and fixes
+> the gallery streaming-capture stall.
+
+### Added
+- `tools/managed_versions_gate.py` (wired into `host_all_gates.py`): enforces
+  IDF 5.5.7 / LVGL 9.6.1 / `esp_hosted` 3.1.0 parity across `main`, `test` and
+  the C6 project, exact manifest-vs-lock versions, stale toolchain tokens and
+  `licence.md` coverage (17 canaries).
+- `tools/burner_upload.py`, `tools/secret_guard.py` and `burner.md`: the
+  Tab5 burner staging/upload helper, secret guard and runbook (upload gated on
+  the published v1.8.1 GitHub release).
+- `tools/make_release.py burner`: validates and stages the merged Tab5 image +
+  `M5BURNER.json` for burner.m5stack.com.
+- `--shard INDEX/TOTAL` in `p4test_run.py`: split the sorted suite list across
+  the two boards to roughly halve a release gate's wall clock.
+
+### Changed
+- **ESP-IDF 5.5.7 / LVGL 9.6.1** pinned across `main`, `test`, the ESP32-C6
+  project, CI and docs; `esp_hosted` pinned to 3.1.0; the coprocessor lock
+  regenerated; `release_cut.py` derives its IDF stamps from one constant.
+- `managed_versions_gate` and doc stamps refreshed; `roadmap.proposed.md`
+  marked superseded; host gate count 104/50.
+- Console task priority raised 1 -> 3 (above the command worker) and the USJ TX
+  drain hardened, fixing the gallery streaming-capture truncation.
+
+### Fixed
+- V55 chat instance owns its SSID (dangling read in `chat status`).
+- V56 cross-domain `Set-Cookie: Domain=` rejected (RFC 6265 section 5.3).
+- V57 cookie expiry honoured (expired cookies no longer replayed).
+- V58 `str /split` unreachable switch (`flag == 'P'`) fixed; empty delimiter
+  rejected with ERRORLEVEL 1.
+- V59 `%RANDOM(lo,hi)` overflow / zero rejection limit fixed.
+- V60/V61 bounded `%RANDOM(lo,hi)%` expansion (name-like gate + outer RANDOM
+  check).
+- V62 gallery streaming BMPX truncation: console task priority + hardware-
+  robust USJ TX drain.
+
+### Verification
+- ESP-IDF v5.5.7 builds: firmware + test for `jc1060p470c` and `m5stack_tab5`,
+  and the ESP32-C6 `esp32c6_hosted_slave`; zero project warnings.
+- On-board Unity **890 tests, 0 failures, 2 ignored** on COM3 and COM6.
+- `green_guard --strict` 890/0/0; `release_cut check` PASS; `managed_versions`
+  PASS; `idf_version` PASS; `config_yaml` PASS; `comment_index` 0 errors.
+- Hardware: COM6 landscape `s25_apps_gallery` **98/98**; s26-s34 PASS; fast
+  tier PASS. The full sweep hit its 3 h timeout (the long suites) with COM3
+  `display`/`perf` flaky failures (COM6 passes both in isolation).
+
 ## [v1.8.0] - 2026-12-27
 
 > **Encrypted vault + shared CSV + renderer/scroll integrity release.** Adds a

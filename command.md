@@ -2,7 +2,7 @@
 
 Complete reference for all shell commands available in P4MiniShell.
 
-> **Applies to firmware v1.8.0** (ESP-IDF v5.5.7, ESP32-P4 + ESP32-C6). This is
+> **Applies to firmware v1.8.1** (ESP-IDF v5.5.7, ESP32-P4 + ESP32-C6). This is
 > the authoritative command reference; the on-device `help /all` mirrors it.
 > Current verified test baselines live in [`test/README.md`](test/README.md).
 > Hardware-free pre-gates (`tools/host_batch_run.py` for real `.bat` fixtures,
@@ -345,7 +345,7 @@ project's `managed_components/` directories.
 ### Header long-press
 
 Pressing and holding anywhere on the top status bar shows a transient banner
-with the build identity: `P4MiniShell v1.8.0 | built <date> <time> | git
+with the build identity: `P4MiniShell v1.8.1 | built <date> <time> | git
 <hash>`. The same identity is reported by `version`, `about`, and `sysinfo`.
 
 ### header — responsive status bar

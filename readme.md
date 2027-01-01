@@ -9,7 +9,7 @@ self-contained computer: a persistent command shell, a real batch-file
 language, an SD-card application ecosystem, a native C app SDK, and a
 display/TUI/GFX stack you can build on.
 
-**Version:** 1.7.0 · **Target:** ESP32-P4 + ESP32-C6 (ESP-Hosted SDIO) · **Display:** JD9165 1024x600 MIPI-DSI · **License:** MIT
+**Version:** 1.8.0 · **Target:** ESP32-P4 + ESP32-C6 (ESP-Hosted SDIO) · **Display:** JD9165 1024x600 MIPI-DSI · **License:** MIT
 
 | Shell | TUI apps |
 |---|---|
@@ -194,9 +194,9 @@ background jobs, and a C app ABI included.
 
 ---
 
-## Current state (v1.8.0)
+## Current state (v1.8.1)
 
-v1.8.0 is frozen on **ESP-IDF v5.5.7** and **LVGL 9.6.1**. It is the
+v1.8.1 is frozen on **ESP-IDF v5.5.7** and **LVGL 9.6.1**. It is the
 **encrypted vault and renderer-polish release** on top of the verified v1.7.x
 line: a device-rooted credential vault (`vault` command, AES-256-GCM records
 under a random DEK wrapped by a PBKDF2-HMAC-SHA256 KEK, no plaintext export),
@@ -204,7 +204,7 @@ a watchdog-safe PBKDF2 path, a 256-deep key queue so long prompt lines are not
 truncated, the Tab5 ANSI-colour and scroll fixes (16 ms LVGL refresh, 64-row
 window, plain-during-scroll fast path), and `p4sync flash` as the one
 deployment path (esptool from the build's own `flash_args`, with a post-flash
-boot probe). The on-board Unity suite is green (**873 tests, 0 failures, 2
+boot probe). The on-board Unity suite is green (**888 tests, 0 failures, 2
 ignored** on COM3, including the new `test_p4crypto.c`/`test_vault.c` cases);
 v1.7.1 fixed cold power-on on the JC1060P470C (the runtime GDB stub config);
 the v1.7.3 diagnostics layer (`tools/p4diag/`, the `s31`–`s34` suites and the
@@ -324,7 +324,7 @@ drivers.
   networking seam; extended power-wake and USB MSC host checks are board-free,
   with physical USB attach an explicit SKIP. CAS/ZIP/math stubs are implemented
   or report an honest "not implemented".
-- **Verification.** `tools/host_all_gates.py` runs **98 gates / 46 canaries**
+- **Verification.** `tools/host_all_gates.py` runs **104 gates / 50 canaries**
   (94/44 at v1.7.0 before the v1.7.3 diagnostics/coverage gates);
   `green_guard.py --strict` reports **866 tests, 0 errors, 0 warnings**; the host
   Unity lane has **395 cases**; the app proof gate covers **21 apps / 659 host
@@ -387,7 +387,7 @@ drivers.
 - **Tooling.** `tools/coverage_gate.py` component→test coverage registry
   (4 documented gaps); `tools/setup_board.py` per-board `CONFIG.SYS`
   provisioning; `tools/release_cut.py` automates version stamps, build,
-  package and publish; host pre-gates grew to **98 gates / 46 canaries**.
+  package and publish; host pre-gates grew to **104 gates / 50 canaries**.
 
 **Visual redesign (verified in v1.7.3).** The reference apps were redrawn as
 distinct DOS dashboards (boxed panels, status bars, ASCII/CP437 charts, one
@@ -895,7 +895,7 @@ See [documentation.md](documentation.md) for the full module map and
 
 Two first-class board profiles ship under `boards/` (select with
 `-DP4_BOARD=<name>`, default `jc1060p470c`). Both are ESP32-P4 + ESP32-C6 with
-LVGL 9.6.0~1 (esp_lvgl_port 2.9.0), FATFS SD storage (255-char long filenames),
+LVGL 9.6.1 (esp_lvgl_port 2.9.0), FATFS SD storage (255-char long filenames),
 USB host (MSC at `/usb0` + HID keyboard/mouse + lazy CDC-ACM serial), and
 ESP-IDF v5.5.7. Full bring-up checklist in [`PORTING.md`](PORTING.md).
 
@@ -963,6 +963,7 @@ of truth is `sdkconfig.defaults`). Adding a board is documented in
 | [roadmap.md](roadmap.md) | Feature history and future direction |
 | [changelog.md](changelog.md) | Version history |
 | [release.md](release.md) | Pre-public-release gate: version freeze, artifacts, verification ladder, packaging, sign-off |
+| [burner.md](burner.md) | M5Stack burner (burner.m5stack.com) publishing: staging/validation, browser upload, full-erase warning, C6 step, review, credentials |
 | [bugs.md](bugs.md) | Bug campaign template and known quirks |
 | [ai-context.md](ai-context.md) | Working rules for AI-assisted development |
 | [licence.md](licence.md) | MIT license + third-party notices |
@@ -1031,7 +1032,7 @@ of truth is `sdkconfig.defaults`). Adding a board is documented in
   `gallery_audit.py`, `gallery_audit_selftest.py`) and the visual proof gates
   (`python tools/make_web_screenshots.py --check`,
   `python tools/visual_proof_gate.py --check` / `--self-test`).
-  `python tools/host_all_gates.py` runs 98 gates / 46 canaries; a pass is never
+  `python tools/host_all_gates.py` runs 104 gates / 50 canaries; a pass is never
   hardware sign-off (`harness.md` §0/§2.2); the app transcript goldens were
   re-captured on board (20/20 apps, 0 diffs).
 

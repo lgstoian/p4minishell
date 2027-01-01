@@ -4,7 +4,7 @@
  */
 /**
  * @file event_bus.c
- * @brief Lightweight pub/sub event bus — static storage, ISR-safe.
+ * @brief Lightweight pub/sub event bus — lazy PSRAM tables, task-context only.
  */
 
 #include "event_bus.h"

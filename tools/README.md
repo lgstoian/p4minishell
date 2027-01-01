@@ -155,6 +155,12 @@ These are the host-side systems behind [`AGENTS.md`](../AGENTS.md),
   gaps: camera, event_bus, state_machine, tab5kbd). Fails on an unowned
   module, empty reason, unknown registry key, stale gap or empty module list;
   `--self-test` runs 9 canaries.
+- `managed_versions_gate.py` — managed-component freeze/parity gate: IDF 5.5.7
+  (CI container, root sdkconfigs, coprocessor lock), LVGL 9.6.1 (main/test
+  manifests + vendored tree), `esp_hosted` 3.1.0 host/co-processor parity,
+  exact manifest pins vs `dependencies.lock`, no stale `5.5.5`/`5.5.6`/`9.5.0`
+  token in current-state sources, and `licence.md` coverage of every vendored
+  `managed_components/` directory; `--self-test` runs 17 canaries.
 - `setup_board.py` — per-board `CONFIG.SYS` provisioning (byte-exact
   pull/modify/push): COM3 `jc1060p470c` portrait (`ROTATE=90`), COM6
   `m5stack_tab5` landscape (`ROTATE=90`), optional theme/brightness;
@@ -195,7 +201,7 @@ These are the host-side systems behind [`AGENTS.md`](../AGENTS.md),
   58 assertions over the Q16 math and one `gfx_surface` raster path;
   `--self-test` runs 16 red canaries. Gate ids `engine3d`/`engine3d_canary`.
 
-`python tools/host_all_gates.py` now runs **98 gates / 46 canaries**; a pass is
+`python tools/host_all_gates.py` now runs **104 gates / 50 canaries**; a pass is
 a board-free pre-gate only, never hardware sign-off (`harness.md` §0/§2.2).
 
 The p4test runner also treats a zero-assertion `Checklist`/`SuiteResult` as a

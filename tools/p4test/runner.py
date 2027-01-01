@@ -992,6 +992,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--tier", default="full", choices=("fast", "full"),
                     help="fast: per-area smoke subset for feature delivery; "
                          "full: every suite for releases (implies --quick when fast)")
+    ap.add_argument("--shard", default=None, metavar="INDEX/TOTAL",
+                    help="run only this shard of the sorted suite list (e.g. "
+                         "0/2); run two boards on 0/2 and 1/2 concurrently to "
+                         "halve a release gate's wall clock")
     ap.add_argument("--fail-fast", action="store_true", default=False,
                     help="stop remaining suites at the first failure")
     ap.add_argument("--keep-going", action="store_true", default=False,
@@ -1051,6 +1055,16 @@ def main(argv: Optional[List[str]] = None) -> int:
                 or needle in getattr(m, "NAME", "").lower()]
     if not args.only and not args.tag and not args.replay:
         mods = _filter_tier(mods, args.tier)
+    if args.shard:
+        try:
+            shard_i, shard_n = (int(x) for x in args.shard.split("/", 1))
+        except (ValueError, AttributeError):
+            print("--shard wants INDEX/TOTAL")
+            return 2
+        if shard_n < 2 or not (0 <= shard_i < shard_n):
+            print("--shard wants 0 <= INDEX < TOTAL with TOTAL >= 2")
+            return 2
+        mods = [m for i, m in enumerate(mods) if i % shard_n == shard_i]
     mods = group_clean_boot(mods)
     quick = args.quick or (args.tier == "fast"
                            and not args.only and not args.tag)

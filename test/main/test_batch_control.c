@@ -507,3 +507,42 @@ void test_shell_parser_echo_glued(void)
     TEST_ASSERT_FALSE(shell_command_echo_glued(NULL, NULL, NULL));
     TEST_ASSERT_FALSE(shell_command_echo_glued(NULL, &sep, &rest));
 }
+
+/**
+ * v1.8.1 regression: `str /split` was keyed on `flag == 'P'`, which no switch
+ * produces (`/split` and `/sub` both start with 's'), so the split branch was
+ * unreachable and printed "unknown switch /split". `%RANDOM(lo,hi)%` was also
+ * blocked by `shell_expand_name_like` (it rejected the parentheses) and
+ * printed literally. Both now behave.
+ */
+void test_batch_str_split_and_bounded_random(void)
+{
+    char *split_argv[] = {"str", "/split", "SPL", ",", "DST"};
+    char *empty_argv[] = {"str", "/split", "SPL", "", "BAD"};
+    char out[64];
+
+    shell_env_set("SPL", "a,b,c");
+    batch_set_errorlevel(0);
+    shell_command_str(5, split_argv);
+    TEST_ASSERT_EQUAL_INT(0, batch_get_errorlevel());
+    TEST_ASSERT_EQUAL_STRING("a", shell_env_get("DST[0]"));
+    TEST_ASSERT_EQUAL_STRING("b", shell_env_get("DST[1]"));
+    TEST_ASSERT_EQUAL_STRING("c", shell_env_get("DST[2]"));
+    TEST_ASSERT_EQUAL_STRING("3", shell_env_get("DST.__len"));
+
+    /* An empty delimiter is an explicit error, never a strstr() spin. */
+    batch_set_errorlevel(0);
+    shell_command_str(5, empty_argv);
+    TEST_ASSERT_EQUAL_INT(1, batch_get_errorlevel());
+
+    /* %RANDOM(lo,hi)% expands to one digit inside [1,6], not the literal. */
+    shell_expand_variables("%RANDOM(1,6)%", out, sizeof(out));
+    TEST_ASSERT_EQUAL_INT(1, (int)strlen(out));
+    TEST_ASSERT_TRUE(out[0] >= '1' && out[0] <= '6');
+
+    /* An oversized span stays numeric and cannot divide by a zero limit. */
+    shell_expand_variables("%RANDOM(0,99999)%", out, sizeof(out));
+    TEST_ASSERT_TRUE(strlen(out) > 0);
+    TEST_ASSERT_TRUE(out[0] >= '0' && out[0] <= '9');
+    shell_env_set("SPL", NULL);
+}

@@ -9,7 +9,7 @@
 > rules live in [`ai-context.md`](ai-context.md); open bugs in
 > [`bugs.md`](bugs.md).
 
-- **Version:** v1.8.0 · **Targets:** ESP32-P4 + ESP32-C6
+- **Version:** v1.8.1 · **Targets:** ESP32-P4 + ESP32-C6
 - **Boards:** `jc1060p470c` (reference, e.g. COM3) and `m5stack_tab5` (COM6)
 
 ---
@@ -111,6 +111,8 @@ python tools/host_diag_gate.py --check        # v1.7.3 diagnostics package + CLI
 python tools/host_diag_gate.py --self-test    # diagnostics gate red canaries
 python tools/coverage_gate.py --check         # v1.7.3 component coverage registry (4 gaps)
 python tools/coverage_gate.py --self-test     # coverage gate red canaries
+python tools/managed_versions_gate.py --check # IDF 5.5.7 / LVGL 9.6.1 / esp_hosted 3.1.0 parity
+python tools/managed_versions_gate.py --self-test # managed-version red canaries
 python tools/host_os_gate.py --check          # v1.6: os facade, 14 cases / 144 checks
 python tools/host_os_gate.py --self-test      # os facade red canaries (no board)
 python tools/host_power_gate.py --check       # v1.6: power/sleep, 300 checks, 4 board profiles
@@ -140,7 +142,7 @@ fixtures (the ESP32 wiki proof, four DOS pages and ten common-webpage pages): 10
 exact baselines captured from that renderer, plus 28 labelled STATIC wiring
 checks; `--self-test` runs 111 red canaries. It proves no device behaviour:
 live HTTPS, the full 2000-row page, real LVGL input and glass taps remain
-DEVICE-ONLY. `host_all_gates.py` now runs **98 gates / 46 canaries** (the gate
+DEVICE-ONLY. `host_all_gates.py` now runs **104 gates / 50 canaries** (the gate
 ids include `os`, `power`, `audio`, `video`, `engine3d`, `diag`/`diag_canary`,
 `coverage`/`coverage_canary`, alongside `batch`, `browser`, `visual` and
 `p4sync`/`p4sync_canary`). A pass is a board-free pre-gate only, never
@@ -411,7 +413,7 @@ python tools/host_batch_run.py --check    # real .bat fixture pre-gate (separate
 ## 3. Layer 1 — on-target unit tests (Unity)
 
 Pure/headless logic runs on the P4 in `test/` (Unity; the static case count is
-**888** in the current tree - the v1.4.3 browser-cache, grid-resolve and
+**890** in the current tree - the v1.4.3 browser-cache, grid-resolve and
 interactive-`for` cases, the `trap` cases in `test/main/test_trap.c`, the
 v1.6 native-payload/loader, gfx toolkit, TUI frame/widget, modal, HTML/CSS/JS
 and batch-expression cases, the v1.7.0 PIM db-key sanitizer case in
@@ -457,6 +459,10 @@ python tools/p4test_run.py --boards COM3,COM6 --tier fast --fail-fast
 # gate a feature on both boards in parallel (minutes)
 python tools/p4test_run.py --boards COM3,COM6    # full release gate, merged table
 python tools/p4test_run.py --boards m5stack_tab5 --only s12_power_audio
+# shorter full sweep: split the sorted suite list across the two boards and
+# run them concurrently (~half the wall clock; every suite still runs once)
+python tools/p4test_run.py --port COM3 --shard 0/2 --keep-going --retry 1
+python tools/p4test_run.py --port COM6 --shard 1/2 --keep-going --retry 1
 # slugs work too (resolved via tools/board_ports.py)
 ```
 

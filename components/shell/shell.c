@@ -3545,7 +3545,11 @@ void shell_uart_console_start(void)
                     "shell_uart",
                     SHELL_UART_CONSOLE_TASK_STACK_BYTES,
                     NULL,
-                    tskIDLE_PRIORITY + 1,
+                    /* Priority 3 sits above the command worker (2) so a long
+                     * framed stream run on this task (screenshot/send) is not
+                     * starved by the app; the console task blocks on the UART
+                     * read the rest of the time. */
+                    tskIDLE_PRIORITY + 3,
                     &s_uart_console_task_handle,
                     MALLOC_CAP_SPIRAM) != pdPASS) {
         shell_record_errorf("uart", ESP_FAIL, "Failed to start UART console task");
@@ -3769,22 +3773,26 @@ static void shell_uart_console_tx_drain(uint32_t budget_ms)
         return;
     }
     s_uart_tx_drain_rearms = 0;
-    while (esp_timer_get_time() < deadline_us) {
-        if (usb_serial_jtag_wait_tx_done(
-                pdMS_TO_TICKS(P4_CONFIG_UART_TX_DRAIN_TICK_MS)) == ESP_OK) {
-            s_uart_tx_drain_rearms++;
-            usb_serial_jtag_ll_ena_intr_mask(
-                USB_SERIAL_JTAG_INTR_SERIAL_IN_EMPTY);
-            if (usb_serial_jtag_wait_tx_done(
-                    pdMS_TO_TICKS(P4_CONFIG_UART_TX_DRAIN_TICK_MS)) == ESP_OK) {
-                return;
-            }
-            continue;
-        }
-        s_uart_tx_drain_rearms++;
+    /* The IDF driver's tx_idle_sem can be stale: its ISR "no data" branch
+     * (which disables SERIAL_IN_EMPTY) races a concurrent write_bytes
+     * re-enable, so a wait_tx_done OK is not proof the ring is empty. Re-arm
+     * the TX interrupt and yield a few ticks so the ISR drains any ring tail
+     * before we finish; then flush the TX FIFO to release a final partial or
+     * full USB packet. */
+    for (int i = 0; i < 4 && esp_timer_get_time() < deadline_us; i++) {
         usb_serial_jtag_ll_ena_intr_mask(
             USB_SERIAL_JTAG_INTR_SERIAL_IN_EMPTY);
+        vTaskDelay(1);
+        s_uart_tx_drain_rearms++;
     }
+    /* A last bounded wait: an already-drained ring answers at once. */
+    if (usb_serial_jtag_wait_tx_done(
+            pdMS_TO_TICKS(P4_CONFIG_UART_TX_DRAIN_TICK_MS)) == ESP_OK) {
+        s_uart_tx_drain_rearms++;
+    }
+    usb_serial_jtag_ll_ena_intr_mask(
+        USB_SERIAL_JTAG_INTR_SERIAL_IN_EMPTY);
+    usb_serial_jtag_ll_txfifo_flush();
 }
 #endif /* CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG */
 

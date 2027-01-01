@@ -169,18 +169,6 @@ typedef struct {
     sw_gcm_ctx_t sw_ctx;
 } p4crypto_gcm_t;
 
-static void gcm_init(p4crypto_gcm_t *c)
-{
-    c->hw = true;
-    mbedtls_gcm_init(&c->hw_ctx);
-}
-
-static int gcm_setkey(p4crypto_gcm_t *c, const uint8_t key[P4CRYPTO_AES256_KEY_BYTES])
-{
-    return mbedtls_gcm_setkey(&c->hw_ctx, MBEDTLS_CIPHER_ID_AES, key,
-                              P4CRYPTO_AES256_KEY_BYTES * 8);
-}
-
 static int gcm_update_all(mbedtls_gcm_context *ctx, const uint8_t *in, size_t len,
                           uint8_t *out, size_t *olen_out)
 {

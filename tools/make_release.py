@@ -14,6 +14,9 @@ Subcommands:
              via esptool, from an existing `idf.py` build directory.
     c6       Stage the per-board ESP32-C6 slave app images (esp32c6_hosted_slave-<board>.bin)
              from the coprocessor build dirs.
+    burner   Validate and stage the single-file burner.m5stack.com package for the
+             M5Stack Tab5 (merged .bin flashed at 0x0 + M5BURNER.json). The upload
+             itself is a post-release step (burner.md, tools/burner_upload.py).
     srczip   `git archive` the committed tree into a clean source zip, leaving
              out the 430 MB refetchable managed_components/ (RESTORE.md says
              how to get them back from dependencies.lock).
@@ -29,6 +32,8 @@ Subcommands:
 Usage:
     python tools/make_release.py bins   [--board jc1060p470c] [--build-dir build] [--out release] [--test-bin PATH]
     python tools/make_release.py c6     [--out release]
+    python tools/make_release.py burner [--src release/p4minishell-m5stack_tab5.bin]
+                                        [--version VERSION] [--check] [--self-test]
     python tools/make_release.py srczip [--out release]
     python tools/make_release.py p4sync [--out release] [--skip-publish]
     python tools/make_release.py push   COM6 [--sign NAME.priv.pem]
@@ -46,6 +51,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -263,6 +269,50 @@ BOARD_BUILD_DIR = {
     "m5stack_tab5": "build-tab5",
 }
 
+# --- M5Stack burner (burner.m5stack.com) --------------------------------
+# burner.m5stack.com flashes a single merged .bin at offset 0x0 and auto-detects
+# the chip; the Tab5 image already has that shape (bootloader 0x2000, partition
+# table 0x8000, factory app 0x10000, 16 MB flash, no OTA slots). `burner`
+# validates that shape, stages the upload file and writes the developer-upload
+# manifest. It never logs in, uploads or touches a board: the upload itself is a
+# post-release step (burner.md, tools/burner_upload.py).
+BURNER_BOARD = "m5stack_tab5"
+BURNER_DEVICE = "M5Stack Tab5"
+BURNER_CHIP = "esp32p4"
+BURNER_FLASH_BYTES = 16 * 1024 * 1024
+BURNER_BOOT_OFFSET = 0x2000
+BURNER_PART_OFFSET = 0x8000
+BURNER_APP_OFFSET = 0x10000
+BURNER_IMAGE_MAGIC = 0xE9
+# Partition-table header magic (bytes AA 50 at the partition-table offset).
+BURNER_PART_MAGIC = b"\xaa\x50"
+# Bootloader/app image header byte 3: high nibble = flash size, low nibble =
+# flash frequency (ESP-IDF esp_image_header_t). 4 == 16 MB, 0xF == 80 MHz.
+BURNER_FLASH_SIZE_MB = {0: 1, 1: 2, 2: 4, 3: 8, 4: 16}
+BURNER_FLASH_FREQ_MHZ = {0: 40, 1: 26, 2: 20, 0xF: 80}
+BURNER_COVER_IMAGE = "docs/assets/shell-idle.png"
+BURNER_REPO_URL = "https://github.com/lgstoian/p4minishell"
+BURNER_OUT_DIR = "release/m5burner"
+BURNER_BIN_NAME = "p4minishell-m5stack_tab5-%s.bin"
+BURNER_MANIFEST = "M5BURNER.json"
+BURNER_UPLOAD_URL = "https://burner.m5stack.com/developer/firmware/upload"
+
+BURNER_UPLOAD_NOTES = (
+    "Single merged .bin written at flash offset 0x0; the burner auto-detects the "
+    "ESP32-P4 and the 16 MB flash.",
+    "Full erase: burner wipes the whole 16 MB flash, so the SPIFFS data partition "
+    "(user files, the vault, installed apps) is erased too. Back up first.",
+    "The ESP32-C6 co-processor is NOT in this image. After flashing, push "
+    "esp32c6_hosted_slave-m5stack_tab5.bin to the SD root as "
+    "esp32c6_hosted_slave.bin and run `c6ota default` (apps/push_c6.py does this).",
+    "A public listing is reviewed by M5Stack; an uploaded version stays "
+    "private/draft (or share-code only) until the review passes.",
+    "Credentials: M5STACK_EMAIL / M5STACK_PASSWORD come from the environment or a "
+    "release-only secret store, never from the repository. The burner API needs a "
+    "logged-in browser session plus a signed request, so the upload is driven from "
+    "the browser (burner.md).",
+)
+
 
 def log(msg):
     print("[release] " + msg)
@@ -343,6 +393,240 @@ def cmd_c6(args):
             shutil.copyfile(src, dst)
             log("wrote " + dst)
     return rc
+
+
+def inspect_merged_image(path):
+    """Read the merged image's flash layout, or raise ValueError on a mismatch.
+
+    This is the burner's shape check (offsets, magics, flash geometry) - the
+    same fields `esptool image-info` reports, read straight from the merged
+    file because a merged image starts with 0xFF and esptool cannot parse it.
+    It is not a second esptool: nothing here is used to flash.
+    """
+    size = os.path.getsize(path)
+    if size > BURNER_FLASH_BYTES:
+        raise ValueError("image is %d bytes, larger than the %d-byte flash"
+                         % (size, BURNER_FLASH_BYTES))
+    if size <= BURNER_APP_OFFSET:
+        raise ValueError("image is only %d bytes; the app must start at 0x%X"
+                         % (size, BURNER_APP_OFFSET))
+    with open(path, "rb") as fh:
+        blob = fh.read()
+    first = next((i for i, byte in enumerate(blob) if byte != 0xFF), None)
+    if first != BURNER_BOOT_OFFSET:
+        shown = "none" if first is None else "0x%X" % first
+        raise ValueError("first non-0xFF byte is %s, expected the bootloader at 0x%X"
+                         % (shown, BURNER_BOOT_OFFSET))
+    if blob[BURNER_BOOT_OFFSET] != BURNER_IMAGE_MAGIC:
+        raise ValueError("no ESP image magic 0x%02X at 0x%X"
+                         % (BURNER_IMAGE_MAGIC, BURNER_BOOT_OFFSET))
+    if blob[BURNER_APP_OFFSET] != BURNER_IMAGE_MAGIC:
+        raise ValueError("no ESP image magic 0x%02X at 0x%X (factory app)"
+                         % (BURNER_IMAGE_MAGIC, BURNER_APP_OFFSET))
+    if blob[BURNER_PART_OFFSET:BURNER_PART_OFFSET + 2] != BURNER_PART_MAGIC:
+        raise ValueError("partition-table magic %s not found at 0x%X"
+                         % (BURNER_PART_MAGIC.hex(), BURNER_PART_OFFSET))
+    header = blob[BURNER_BOOT_OFFSET + 3]
+    flash_nibble = (header >> 4) & 0x0F
+    flash_mb = BURNER_FLASH_SIZE_MB.get(flash_nibble)
+    if flash_mb != 16:
+        raise ValueError("bootloader header declares flash size %s MB (nibble %d), "
+                         "expected 16 MB" % (flash_mb if flash_mb else "?", flash_nibble))
+    with open(path, "rb") as fh:
+        digest = hashlib.sha256(fh.read()).hexdigest()
+    return {
+        "size": size,
+        "sha256": digest,
+        "flash_mb": flash_mb,
+        "flash_mhz": BURNER_FLASH_FREQ_MHZ.get(header & 0x0F),
+    }
+
+
+def _burner_write_image(path, **overrides):
+    """Build a minimal merged-image shape for the burner self-test canaries."""
+    values = {
+        "boot_offset": BURNER_BOOT_OFFSET,
+        "boot_magic": BURNER_IMAGE_MAGIC,
+        "part_offset": BURNER_PART_OFFSET,
+        "part_magic": BURNER_PART_MAGIC,
+        "app_offset": BURNER_APP_OFFSET,
+        "app_magic": BURNER_IMAGE_MAGIC,
+        "flash_nibble": 4,
+        "size": BURNER_APP_OFFSET + 0x1000,
+    }
+    values.update(overrides)
+    blob = bytearray(b"\xff" * values["size"])
+    if values["boot_offset"] < len(blob):
+        blob[values["boot_offset"]] = values["boot_magic"]
+        blob[values["boot_offset"] + 3] = (values["flash_nibble"] << 4) | 0x0F
+    if values["part_offset"] + 2 <= len(blob):
+        blob[values["part_offset"]:values["part_offset"] + 2] = values["part_magic"]
+    if values["app_offset"] < len(blob):
+        blob[values["app_offset"]] = values["app_magic"]
+        blob[values["app_offset"] + 3] = (values["flash_nibble"] << 4) | 0x0F
+    with open(path, "wb") as fh:
+        fh.write(blob)
+
+
+def burner_self_test():
+    """Red canary: a well-formed merged image passes, wrong shapes go red."""
+    stage = tempfile.mkdtemp(prefix="burner-selftest-")
+    failures = []
+    try:
+        good = os.path.join(stage, "good.bin")
+        _burner_write_image(good)
+        try:
+            info = inspect_merged_image(good)
+            if info["flash_mb"] != 16:
+                failures.append("good image did not report 16 MB flash")
+        except ValueError as exc:
+            failures.append("good image was rejected: %s" % exc)
+
+        cases = [
+            ("bad boot offset", {"boot_offset": 0x1000}, "0x%X" % BURNER_BOOT_OFFSET),
+            ("bad app magic", {"app_magic": 0x00}, "0x%02X" % BURNER_IMAGE_MAGIC),
+            ("bad partition magic", {"part_magic": b"\x00\x00"}, BURNER_PART_MAGIC.hex()),
+            ("bad flash size", {"flash_nibble": 3}, "16 MB"),
+            ("truncated", {"size": BURNER_APP_OFFSET}, "app must start"),
+            ("too large", {"size": BURNER_FLASH_BYTES + 1}, "larger than"),
+        ]
+        for label, overrides, needle in cases:
+            path = os.path.join(stage, "bad.bin")
+            try:
+                _burner_write_image(path, **overrides)
+                try:
+                    inspect_merged_image(path)
+                    failures.append("%s: a bad image was accepted" % label)
+                except ValueError as exc:
+                    if needle not in str(exc):
+                        failures.append("%s: rejected for the wrong reason (%s)"
+                                        % (label, exc))
+            finally:
+                if os.path.exists(path):
+                    os.remove(path)
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+    if failures:
+        for failure in failures:
+            log("SELF-TEST FAIL: " + failure)
+        return 1
+    log("burner self-test: good image accepted, %d bad shapes rejected" % len(cases))
+    return 0
+
+
+def normalize_version(version):
+    """A burner version always carries exactly one leading 'v'."""
+    version = (version or "").strip()
+    if not version:
+        raise RuntimeError("empty version")
+    if not version.startswith("v"):
+        version = "v" + version
+    return version
+
+
+def burner_description(version):
+    return ("P4MiniShell %s - a DOS-style shell with a batch language, TUI apps, "
+            "a password vault and a browser for the M5Stack Tab5 (ESP32-P4)."
+            % version)
+
+
+def burner_manifest(version, staged_bin, info):
+    """The developer-upload manifest burner.m5stack.com asks for."""
+    rel_bin = os.path.relpath(staged_bin, ROOT).replace(os.sep, "/")
+    return {
+        "name": "P4MiniShell",
+        "firmwareName": "P4MiniShell",
+        "version": version,
+        "versionName": version,
+        "description": burner_description(version),
+        "firmwareDescription": burner_description(version),
+        "versionDescription": "Merged M5Stack Tab5 (ESP32-P4) firmware image, "
+                              "flashed at offset 0x0.",
+        "repository": BURNER_REPO_URL,
+        "sourceUrl": BURNER_REPO_URL,
+        "device": BURNER_DEVICE,
+        "deviceSlug": "tab5",
+        "chip": BURNER_CHIP,
+        "flashSize": "16MB",
+        "flashOffset": "0x0",
+        "binFile": rel_bin,
+        "binSha256": info["sha256"],
+        "coverImage": BURNER_COVER_IMAGE,
+        "uploadUrl": BURNER_UPLOAD_URL,
+        "visibility": "PRIVATE",
+        "notes": list(BURNER_UPLOAD_NOTES),
+    }
+
+
+def cmd_burner(args):
+    if args.self_test:
+        return burner_self_test()
+    if args.board != BURNER_BOARD:
+        log("burner packaging is Tab5-specific: --board %s (got %r)"
+            % (BURNER_BOARD, args.board))
+        return 2
+    version = normalize_version(args.version or release_version())
+    out_dir = os.path.join(ROOT, args.out)
+    staged_bin = os.path.join(out_dir, BURNER_BIN_NAME % version)
+    manifest = os.path.join(out_dir, BURNER_MANIFEST)
+    src_rel = args.src or ("release/p4minishell-%s.bin" % BURNER_BOARD)
+    src = src_rel if os.path.isabs(src_rel) else os.path.join(ROOT, src_rel)
+    if not os.path.isfile(src):
+        log("no merged image at %s - run: make_release.py bins --board %s --build-dir %s"
+            % (src, BURNER_BOARD, BOARD_BUILD_DIR.get(BURNER_BOARD, "build")))
+        return 1
+    try:
+        info = inspect_merged_image(src)
+    except ValueError as exc:
+        log("burner validation failed for %s: %s" % (src, exc))
+        return 1
+    log("validated %s: %d bytes, bootloader 0x%X, partition table 0x%X, "
+        "app 0x%X, %d MB / %s MHz flash (sha256=%s)"
+        % (src, info["size"], BURNER_BOOT_OFFSET, BURNER_PART_OFFSET,
+           BURNER_APP_OFFSET, info["flash_mb"],
+           info["flash_mhz"] if info["flash_mhz"] else "?",
+           info["sha256"][:16]))
+
+    if args.check:
+        if os.path.isfile(staged_bin):
+            try:
+                staged = inspect_merged_image(staged_bin)
+            except ValueError as exc:
+                log("staged burner image %s is invalid: %s" % (staged_bin, exc))
+                return 1
+            if staged["sha256"] != info["sha256"]:
+                log("staged burner image differs from %s; re-stage it" % src)
+                return 1
+            log("staged %s matches the source (sha256=%s)"
+                % (staged_bin, staged["sha256"][:16]))
+        else:
+            log("no staged burner image yet (%s)" % staged_bin)
+        if os.path.isfile(manifest):
+            try:
+                with open(manifest, "r", encoding="utf-8") as fh:
+                    data = json.load(fh)
+            except (OSError, ValueError) as exc:
+                log("staged %s is unreadable: %s" % (manifest, exc))
+                return 1
+            if data.get("version") != version:
+                log("staged %s names version %r, expected %r"
+                    % (manifest, data.get("version"), version))
+                return 1
+            log("staged %s names version %s" % (manifest, version))
+        return 0
+
+    if args.dry_run:
+        log("DRY-RUN: copy %s -> %s" % (src, staged_bin))
+        log("DRY-RUN: write %s" % manifest)
+        return 0
+    os.makedirs(out_dir, exist_ok=True)
+    shutil.copyfile(src, staged_bin)
+    with open(manifest, "w", newline="\n", encoding="utf-8") as fh:
+        json.dump(burner_manifest(version, staged_bin, info), fh, indent=2)
+        fh.write("\n")
+    log("wrote %s (%d bytes)" % (staged_bin, info["size"]))
+    log("wrote %s" % manifest)
+    return 0
 
 
 def verify_srczip(out):
@@ -585,6 +869,22 @@ def main():
     p_c6 = sub.add_parser("c6", help="stage the per-board ESP32-C6 slave images")
     p_c6.add_argument("--out", default="release")
     p_c6.set_defaults(func=cmd_c6)
+
+    p_burner = sub.add_parser("burner",
+                              help="validate/stage the M5Stack burner package")
+    p_burner.add_argument("--board", default=BURNER_BOARD,
+                          help="board whose merged image is staged (Tab5 only)")
+    p_burner.add_argument("--src", default=None,
+                          help="merged image to validate/stage "
+                               "(default release/p4minishell-<board>.bin)")
+    p_burner.add_argument("--version", default=None,
+                          help="override the staged version (e.g. v1.8.1-rc1)")
+    p_burner.add_argument("--out", default=BURNER_OUT_DIR)
+    p_burner.add_argument("--check", action="store_true",
+                          help="validate only; never stage")
+    p_burner.add_argument("--self-test", action="store_true",
+                          help="run the red canary and exit")
+    p_burner.set_defaults(func=cmd_burner)
 
     p_src = sub.add_parser("srczip", help="archive the source tree")
     p_src.add_argument("--out", default="release")

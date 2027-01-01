@@ -52,7 +52,12 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_H = os.path.join(ROOT, "p4minishell_config.h")
 CONFIG_YAML = os.path.join(ROOT, "p4minishell_config.yaml")
-DEFAULT_IDF = os.environ.get("IDF_PATH") or r"C:\esp\v5.5.7\esp-idf"
+# The single ESP-IDF version the release tooling and every current-state stamp
+# use. A toolchain bump is one edit here: the IDF-shaped stamp patterns below
+# are derived from it, so `check` cannot silently go red when the docs move.
+IDF_VERSION = os.environ.get("P4_IDF_VERSION") or "5.5.7"
+IDF_RE = IDF_VERSION.replace(".", r"\.")
+DEFAULT_IDF = os.environ.get("IDF_PATH") or r"C:\esp\v%s\esp-idf" % IDF_VERSION
 BOARDS = (("jc1060p470c", "build"), ("m5stack_tab5", "build-tab5"))
 TEST_BOARDS = (("jc1060p470c", "test\\build"),
                ("m5stack_tab5", "test\\build-tab5"))
@@ -82,14 +87,14 @@ STAMPS = [
     ("p4minishell_config.yaml", r'value: "P4MiniShell {v} ready'),
     ("p4minishell_config.yaml", r'"P4MiniShell/{v} httpget"'),
     ("readme.md", r"## Current state \({v}\)"),
-    ("readme.md", r"{v} is frozen on \*\*ESP-IDF v5\.5\.6\*\*\."),
+    ("readme.md", r"{v} is frozen on \*\*ESP-IDF v" + IDF_RE + r"\*\*"),
     ("ai-context.md", r"\| Version \| \*\*{v}\*\*"),
     ("harness.md", r"- \*\*Version:\*\* {v}"),
     ("test/README.md", r"# P4MiniShell Unit Tests \(firmware {v}\)"),
     ("PORTING.md", r"- \*\*Version:\*\* {v}"),
-    ("SDK.md", r"- \*\*Version:\*\* {v} \(ESP-IDF v5\.5\.6\)"),
+    ("SDK.md", r"- \*\*Version:\*\* {v} \(ESP-IDF v" + IDF_RE + r"\)"),
     ("documentation.md", r"- \*\*Version:\*\* {v}"),
-    ("schematics.md", r"- \*\*Firmware:\*\* {v} \(ESP-IDF v5\.5\.6\)"),
+    ("schematics.md", r"- \*\*Firmware:\*\* {v} \(ESP-IDF v" + IDF_RE + r"\)"),
     ("SECURITY.md", r"- \*\*Version:\*\* {v}"),
     ("command.md", r"> \*\*Applies to firmware {v}\*\*"),
     ("command.md", r"`P4MiniShell {v} \| built <date>"),
@@ -98,7 +103,7 @@ STAMPS = [
     ("API.md", r"> \*\*Current public API reference \({v}\)\.\*\*"),
     ("ABI.md", r"# P4MiniShell Application ABI & Package Trust \(firmware {v}\)"),
     ("editor.md", r"> \*\*Current source build \({v}\):\*\*"),
-    ("bugs.md", r"- \*\*Firmware:\*\* {v} \(ESP-IDF v5\.5\.6\)"),
+    ("bugs.md", r"- \*\*Firmware:\*\* {v} \(ESP-IDF v" + IDF_RE + r"\)"),
     ("tools/p4sync/capabilities.py", r'HOST_FIRMWARE_VERSION = "{v}"'),
     ("tools/p4sync/bridge.py", r'"sync\.version: {v}",'),
 ]
@@ -219,18 +224,18 @@ def rewrite_text_for_version(text: str, old: tuple, new: tuple) -> str:
                     r'value: "P4MiniShell {v} ready',
                     r'"P4MiniShell/{v} httpget"',
                     r"## Current state \({v}\)",
-                    r"{v} is frozen on \*\*ESP-IDF v5\.5\.6\*\*\.",
+                    r"{v} is frozen on \*\*ESP-IDF v" + IDF_RE + r"\*\*",
                     r"\| Version \| \*\*{v}\*\*",
                     r"- \*\*Version:\*\* {v}",
                     r"# P4MiniShell Unit Tests \(firmware {v}\)",
-                    r"- \*\*Version:\*\* {v} \(ESP-IDF v5\.5\.6\)",
-                    r"- \*\*Firmware:\*\* {v} \(ESP-IDF v5\.5\.6\)",
+                    r"- \*\*Version:\*\* {v} \(ESP-IDF v" + IDF_RE + r"\)",
+                    r"- \*\*Firmware:\*\* {v} \(ESP-IDF v" + IDF_RE + r"\)",
                     r"> \*\*Applies to firmware {v}\*\*",
                     r"`P4MiniShell {v} \| built <date>",
                     r"> \*\*Current public API reference \({v}\)\.\*\*",
                     r"# P4MiniShell Application ABI & Package Trust \(firmware {v}\)",
                     r"> \*\*Current source build \({v}\):\*\*",
-                    r"- \*\*Firmware:\*\* {v} \(ESP-IDF v5\.5\.6\)",
+                    r"- \*\*Firmware:\*\* {v} \(ESP-IDF v" + IDF_RE + r"\)",
                     r'HOST_FIRMWARE_VERSION = "{v}"',
                     r'"sync\.version: {v}",'):
         old_re = _fmt_regex(pattern, old)
@@ -611,6 +616,18 @@ def self_test():
        ch2.index("## [v1.7.2] - 2026-12-14"))
     ck("changelog insertion idempotent",
        add_changelog_section(ch2, (1, 7, 3), "2026-12-31") == ch2)
+    # IDF stamp derivation: one constant, and a wrong toolchain must not match
+    ck("idf version is frozen at 5.5.7", IDF_VERSION == "5.5.7")
+    idf_stamp = _fmt_regex(
+        r"- \*\*Firmware:\*\* {v} \(ESP-IDF v" + IDF_RE + r"\)", (1, 8, 0))
+    ck("idf stamp matches the current toolchain",
+       re.search(idf_stamp, "- **Firmware:** v1.8.0 (ESP-IDF v5.5.7)")
+       is not None)
+    ck("idf stamp rejects a stale toolchain",
+       re.search(idf_stamp, "- **Firmware:** v1.8.0 (ESP-IDF v5.5.6)")
+       is None)
+    ck("every IDF-shaped stamp uses the derived version",
+       all(IDF_RE in pat for _file, pat in STAMPS if "ESP-IDF" in pat))
     # stamp check fails on a missing stamp pair
     bad = stamp_missing((99, 99, 99))
     ck("stamp check reports stale version", len(bad) == len(STAMPS))

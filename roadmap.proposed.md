@@ -1,5 +1,9 @@
 # P4MiniShell Roadmap
 
+> **Superseded (2026-12-30):** this was the board-free v1.7.0 release-candidate
+> plan. The current, maintained roadmap is [`roadmap.md`](roadmap.md); this file
+> is kept only as the historical planning record.
+
 P4MiniShell is a **software framework for building palmtops, PDAs,
 writerdecks, and similar handhelds on the ESP32-P4 + ESP32-C6**. This document
 records where the project is, what must still happen before the current release

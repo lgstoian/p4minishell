@@ -1,4 +1,4 @@
-# P4MiniShell - Bug Log (v1.7.5)
+# P4MiniShell - Bug Log (v1.8.1 dev)
 
 This file is the working log for bug hunting and hardware stress testing. It
 was reset for the v1.2.0 campaign (the two-board release) and carried into
@@ -7,7 +7,7 @@ v1.3.0, so it reflects what is **still open**.
 Fixed entries are removed at each reset (their history lives in
 [`changelog.md`](changelog.md) and git).
 
-- **Firmware:** v1.8.0 (ESP-IDF v5.5.7)
+- **Firmware:** v1.8.1 (ESP-IDF v5.5.7)
 - **Boards under test (in parallel):**
   - `jc1060p470c` — ESP32-P4 Function EV Board (COM3), ESP32-C6 co-processor,
     JD9165 1024x600, GT911 touch, SD card present.
@@ -17,6 +17,32 @@ Fixed entries are removed at each reset (their history lives in
 > Before you start, read the working rules in
 > [`ai-context.md`](ai-context.md) and the module you are about to touch. A bug
 > is only closed when the fix is verified on hardware.
+
+## v1.8.1 campaign (2026-12-30, board-free pass)
+
+Fixes landed before the v1.8.1 board pass. Each needs the on-board unit suite
+(or the named board check) before it is closed; the code-level verification is
+listed with each row.
+
+| ID | Summary | Code verification |
+|----|---------|-------------------|
+| V55 | `chat host` stored the caller's argv `ssid` pointer in the instance config, and `chat status` read it after the start command returned (dangling read). The handle now owns a 32-byte SSID copy. | Compile; `chat status` on a board |
+| V56 | `Set-Cookie: Domain=` was accepted for a host it did not match, allowing cross-domain cookie injection. RFC 6265 §5.3 domain-match is now enforced after normalisation (leading dot stripped). | On-target `test_cookie_rejects_malformed_headers` case added |
+| V57 | Stored cookie expiry was never checked, so an expired cookie replayed forever. The send path now skips cookies whose `expires_ts` is in the past via the pure `networking_cookie_is_expired()`. | On-target `test_cookie_expiry_is_honoured` case added |
+| V58 | `str /split VAR "" DEST` looped forever (`strstr(p, "")` never advances the cursor). An empty delimiter is now an explicit error with ERRORLEVEL 1. | Compile; batch fixture run pending |
+| V59 | `!RANDOM(lo,hi)!` with a span over 32767 computed a zero rejection limit and looped forever (and `hi - lo + 1` could overflow). The bounded form now runs only for a sane 1..32767 span, computed in `long long`. | Compile; batch fixture run pending |
+| V60 | `str /split` was keyed on `flag == 'P'`, which no switch produces (`/split` and `/sub` both start with `s`), so the split branch was unreachable and printed "unknown switch /split". Now matched by its full switch text. | On-target/host `test_batch_str_split_and_bounded_random` added; batch spot-check on COM3 |
+| V61 | `%RANDOM(lo,hi)%` was rejected by `shell_expand_name_like` (it rejects parentheses), so the documented bounded form printed literally. The `RANDOM(...,...)` shape is now accepted by the name-like gate. | Same regression case; batch spot-check on COM3 |
+| V62 | `screenshot`/gallery streaming BMPX captures were truncated by `13 mod 64` bytes then stalled: the stream runs on the UART console task at priority 1 while the command worker (the app) is priority 2, so the app preempted it (the console task was starved for >90 s), and the IDF USJ ISR/enable RMW race + stale `tx_idle_sem` left the ring tail undrained. Fixed: console task priority 3 (above the worker) plus a hardware-robust `shell_uart_console_tx_drain` (re-arm, yield ticks, `txfifo_flush`). | COM6 landscape gallery PASS 98/98, RESULT OK |
+
+**Toolchain / release integrity (also this pass):**
+`release_cut.py` now derives its IDF-shaped stamp patterns from one
+`IDF_VERSION` constant (the old hard-coded `5.5.6` patterns made `check` red at
+the v1.8.0 tag); `test/main` pins LVGL 9.6.1 (was 9.5.0); the ESP32-C6 project
+is rebuilt on ESP-IDF 5.5.7 (its lock said 5.5.6) with `esp_hosted` pinned to
+3.1.0; and a new board-free `tools/managed_versions_gate.py` (wired into
+`host_all_gates.py`) enforces IDF 5.5.7 / LVGL 9.6.1 / `esp_hosted` 3.1.0,
+manifest-vs-lock parity, stale-token absence and `licence.md` coverage.
 
 **v1.4.3 round (2026-11-17):** firmware and `test/` build clean on both board
 profiles; on-board unit suite **699/0/2 on COM3 and COM6**; host lane 285/285

@@ -92,6 +92,40 @@ void test_cookie_rejects_malformed_headers(void)
     TEST_ASSERT_FALSE(networking_http_cookie_add("host.test", "", "b", 0));
     TEST_ASSERT_FALSE(networking_http_cookie_add("", "a", "b", 0));
     TEST_ASSERT_EQUAL_INT(0, networking_http_cookie_count());
+
+    /* RFC 6265 section 5.3: a Domain attribute the request host does not
+     * domain-match is rejected, so a server cannot plant a cookie for an
+     * unrelated domain. */
+    TEST_ASSERT_FALSE(networking_http_cookie_store_header(
+        "evil.test", "x=1; Domain=other.test"));
+    TEST_ASSERT_EQUAL_INT(0, networking_http_cookie_count());
+}
+
+void test_cookie_expiry_is_honoured(void)
+{
+    networking_cookie_t cookie;
+
+    clear_jar();
+    TEST_ASSERT_TRUE(networking_http_cookie_add("host.test", "old", "1", 1000));
+    TEST_ASSERT_TRUE(networking_http_cookie_add("host.test", "sess", "2", 0));
+    TEST_ASSERT_TRUE(networking_http_cookie_add("host.test", "future", "3",
+                                                0xFFFFFFFFu));
+    TEST_ASSERT_EQUAL_INT(3, networking_http_cookie_count());
+
+    TEST_ASSERT_TRUE(networking_http_cookie_at(0, &cookie));
+    TEST_ASSERT_TRUE(networking_cookie_is_expired(&cookie, 2000));
+    TEST_ASSERT_FALSE(networking_cookie_is_expired(&cookie, 500));
+
+    /* A 0 expiry is a session cookie: never expired. */
+    TEST_ASSERT_TRUE(networking_http_cookie_at(1, &cookie));
+    TEST_ASSERT_FALSE(networking_cookie_is_expired(&cookie, 0xFFFFFFFFu));
+
+    TEST_ASSERT_TRUE(networking_http_cookie_at(2, &cookie));
+    TEST_ASSERT_FALSE(networking_cookie_is_expired(&cookie, 1000));
+    TEST_ASSERT_TRUE(networking_cookie_is_expired(&cookie, 0xFFFFFFFFu));
+
+    TEST_ASSERT_FALSE(networking_cookie_is_expired(NULL, 2000));
+    clear_jar();
 }
 
 void test_cookie_capacity_eviction(void)

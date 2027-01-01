@@ -82,7 +82,7 @@ Regenerate the committed manifests after changing tags or components:
 
 ## 1. Project snapshot
 
-**v1.7.3 diagnostics + renderer integrity release.** The v1.7.0 line shipped
+**v1.8.0 encrypted-vault + renderer-integrity release.** The v1.7.0 line shipped
 the signed native payload (`components/nativeexec`, launched only by a `.bat`
 shim through `natrun`), AA/gradient/atlas/composite gfx, batch
 `func`/`return`/`for /K`/`trap`/`str`/`map`, HTML5/CSS/JS, the TUI cell frame and
@@ -95,20 +95,26 @@ ghost-free present, layout, soak, apps sweep over all 29 `.bat` apps; suites
 `s31`-`s34`; 98 host gates / 46 canaries), the rotated-display gfx ghosting fix
 (V34), TUI/HTML Latin-1 rendering (V35), the bounce demo fix (V36), the audit
 2.4 UI/gfx/display burn-down (V37) and the P4Sync diagnostics workbench (`diag`
-command, module split, GUI Diagnostics page). On-board Unity is 864/0/2 on both
-boards; the three-sweep F27 gate is closed. Everything host-side is a pre-gate;
-the on-board suites remain the authority (`harness.md` §0/§2.2). See
-[`changelog.md`](changelog.md) and [`architecture.md`](architecture.md)
-ADR-15..17.
+command, module split, GUI Diagnostics page). v1.8.0 adds the device-rooted
+encrypted credential vault (`components/p4crypto` + `components/vault`:
+AES-256-GCM records under a PBKDF2-HMAC-SHA256-wrapped DEK; `vault` with
+encrypted `P4VEXP1` and browser-CSV interchange, RFC 6238 `totp` and a bounded
+failed-open backoff), the shared CSV core (`components/storage/storage_csv.c`),
+BLE HID device typing (`components/usb/hid_type.c`) behind a bounded key FIFO,
+the Tab5 ANSI-colour and scroll fixes (F49/F50), the 256-deep key queue (F47)
+and `p4sync flash`. On-board Unity is 888/0/2 on both boards; the three-sweep
+F27 gate is closed. Everything host-side is a pre-gate; the on-board suites
+remain the authority (`harness.md` §0/§2.2). See [`changelog.md`](changelog.md)
+and [`architecture.md`](architecture.md) ADR-15..17.
 
 | Field | Value |
 |-------|-------|
 | Name | P4MiniShell |
-| Version | **v1.8.0** (`p4minishell_config.h` version macros; config header/yaml are updated by the build owner, not the docs pass) |
+| Version | **v1.8.1** (`p4minishell_config.h` version macros; config header/yaml are updated by the build owner, not the docs pass) |
 | Type | Embedded shell + application framework (palmtop / PDA / writerdeck) |
 | Target | ESP32-P4 (host) + ESP32-C6 (co-processor over ESP-Hosted SDIO) |
 | Framework | ESP-IDF v5.5.7 |
-| UI | LVGL 9.6.0~1 / esp_lvgl_port 2.9.0; reference: JD9165 1024x600 + GT911; Tab5: ILI9881C/ST7123 720x1280 + integrated touch |
+| UI | LVGL 9.6.1 / esp_lvgl_port 2.9.3; reference: JD9165 1024x600 + GT911; Tab5: ILI9881C/ST7123 720x1280 + integrated touch |
 | License | MIT (Copyright (c) 2026 Stoian Alexandru); vendored Tab5 BSP and `tools/font_subset.py` are Apache-2.0 (see `licence.md`) |
 | Boards | `boards/jc1060p470c/` (reference, ESP32-P4 Function EV Board) and `boards/m5stack_tab5/` (M5Stack Tab5); serial port `<COM_PORT>` (e.g. `COM3`/`COM6` during development) |
 

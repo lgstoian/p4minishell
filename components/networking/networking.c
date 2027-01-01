@@ -3458,6 +3458,13 @@ bool networking_http_cookie_at(int index, networking_cookie_t *out)
     return true;
 }
 
+bool networking_cookie_is_expired(const networking_cookie_t *cookie,
+                                  uint32_t now)
+{
+    return cookie != NULL && cookie->expires_ts != 0 &&
+           cookie->expires_ts <= now;
+}
+
 bool networking_http_cookie_add(const char *domain, const char *name,
                                 const char *value, uint32_t expires_ts)
 {
@@ -3588,6 +3595,14 @@ bool networking_http_cookie_store_header(const char *host, const char *header)
                 const char *d = pair + 7;
                 while (*d == ' ') d++;
                 networking_copy_capped(cookie_domain, sizeof(cookie_domain), d);
+                networking_host_normalize(cookie_domain);
+                /* RFC 6265 section 5.3: a Domain attribute the request host
+                 * does not domain-match is ignored. Without this a server can
+                 * plant a cookie for an unrelated domain (cross-domain cookie
+                 * injection). */
+                if (!networking_host_in_domain(host, cookie_domain)) {
+                    return false;
+                }
             } else if (strncasecmp(pair, "max-age=", 8) == 0) {
                 long age = strtol(pair + 8, NULL, 10);
                 if (age <= 0) {
@@ -3665,6 +3680,7 @@ static void networking_http_apply_cookies(esp_http_client_handle_t client,
 {
     char header[600];
     size_t used = 0;
+    uint32_t now = (uint32_t)time(NULL);
     int i;
 
     if (client == NULL || s_cookies == NULL || s_cookie_count == 0) {
@@ -3675,6 +3691,10 @@ static void networking_http_apply_cookies(esp_http_client_handle_t client,
         int written;
 
         if (!networking_host_in_domain(host, s_cookies[i].domain)) {
+            continue;
+        }
+        /* An expired cookie is never replayed. */
+        if (networking_cookie_is_expired(&s_cookies[i], now)) {
             continue;
         }
         written = snprintf(header + used, sizeof(header) - used, "%s%s=%s",
